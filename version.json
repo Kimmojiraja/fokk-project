@@ -1,6 +1,6 @@
 {
-  "versionCode": 308,
-  "versionName": "3.0.8",
-  "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.0.8/app-debug.apk",
-  "changelog": "- Brand Identity: Rebranded to Fokk Nox — an ultra-sleek, luxury midnight edition built for stealth, speed, and focus.\n- Nox Midnight UI: Refined dark theme palette to deep obsidian (#07080C), starlight white typography, and subtle nebula violet glass pill accents.\n- Viewport Insets & Webpage View: Fixed layout logic so the docked command bar never obscures webpage headers or navigation bar whether docked top or bottom.\n- Smooth Webpage Expansion: Added smooth animated viewport transitions when the command bar collapses and expands on scroll.\n- Stealth Incognito Mode: Guaranteed strict dark stealth theme for private tabs even when daylight mode is selected."
+  "versionCode": 309,
+  "versionName": "3.0.9",
+  "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.0.9/app-debug.apk",
+  "changelog": "- Fokk Sovereign Vault: Zero-Knowledge RFC 6238 2FA Authenticator (rolling TOTP codes with live countdown), AES-256-GCM credentials locker, high-entropy password generator, stealth decoy calculator integration, and encrypted .fokkvault backup export/import.\n- Fokk Media Engine: Decoupled background audio playback with CPU wake locks, 1-tap offline stream vault & playlist manager, and native in-browser WebTorrent P2P streamer.\n- Mobile UI & Navigation Polish: Purged legacy local search engine to eliminate layout viewport scaling anomalies, streamlined docked command bar actions, and resolved missing thumbnail previews.\n- Sentinel Node Scanner: Hardened dual-hop mesh node publishing pipeline with isolated branch environments."
 }

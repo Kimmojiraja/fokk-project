@@ -2630,17 +2630,37 @@ function openFeatureHub(hubId) {
         renderShieldBody();
 
     } else if (hubId === 'media') {
-        featureModalTitle.textContent = 'Media & Picture-in-Picture';
+        featureModalTitle.textContent = 'Fokk Media Engine & Stream Vault';
         featureModalBody.innerHTML = `
             <div class="modal-form-group">
-                <label class="modal-form-label">Picture-in-Picture</label>
-                <span class="modal-form-sub">Detach video on active tab into floating window</span>
-                <button class="modal-btn" id="btnPopPiP">Pop Active Video to PiP</button>
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                    <label class="modal-form-label" style="margin:0;">Offline Stream Vault &amp; PiP</label>
+                    <span style="background: rgba(245,158,11,0.15); color: #F59E0B; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px;">MEDIA ENGINE</span>
+                </div>
+                <span class="modal-form-sub">Detach video on active tab into floating window or save to stream vault</span>
+                <div style="display: flex; gap: 8px; margin-top: 8px;">
+                    <button class="modal-btn" id="btnPopPiP" style="flex: 1;">Pop Active Video to PiP</button>
+                    <button class="modal-btn secondary" id="btnSniffMedia" style="flex: 1;">📥 Sniff &amp; Save Stream</button>
+                </div>
             </div>
-            <div class="modal-toggle-row">
+
+            <!-- In-Browser WebTorrent Streamer -->
+            <div class="modal-form-group" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                    <label class="modal-form-label" style="margin:0;">WebTorrent P2P Streamer</label>
+                    <span style="background: rgba(124,58,237,0.15); color: #A78BFA; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px;">P2P WEBRTC</span>
+                </div>
+                <p style="font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); margin-bottom: 10px;">Stream full HD/4K video directly in-browser via WebRTC peers without waiting for file download.</p>
+                <div style="display: flex; gap: 8px;">
+                    <input type="text" id="inputDesktopMagnet" placeholder="Paste magnet:?xt=urn:btih:... or torrent URL" style="flex: 1; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 10px; color: #FFF; font-size: 12px;">
+                    <button class="modal-btn" id="btnLaunchWebTorrent" style="font-size: 11.5px; padding: 6px 12px; background: #7C3AED;">⚡ Stream</button>
+                </div>
+            </div>
+
+            <div class="modal-toggle-row" style="margin-top: 12px;">
                 <div class="modal-toggle-text">
-                    <div class="modal-toggle-title">Background Audio Playback</div>
-                    <div class="modal-toggle-desc">Continue playing media when navigating between tabs</div>
+                    <div class="modal-toggle-title">Background Audio Decoupler</div>
+                    <div class="modal-toggle-desc">Continue playing media when navigating between tabs or minimizing</div>
                 </div>
                 <input type="checkbox" checked disabled>
             </div>
@@ -2667,14 +2687,72 @@ function openFeatureHub(hubId) {
             featureHubModal.classList.add('hidden');
         };
 
+        const btnSniff = document.getElementById('btnSniffMedia');
+        if (btnSniff) {
+            btnSniff.onclick = async () => {
+                const active = getActiveWebview();
+                if (active) {
+                    try {
+                        const mediaSrc = await active.executeJavaScript(`
+                            (function() {
+                                const v = document.querySelector('video, audio');
+                                return v ? (v.currentSrc || v.src || '') : '';
+                            })()
+                        `);
+                        if (mediaSrc) {
+                            const vault = JSON.parse(localStorage.getItem('fokk_media_vault') || '[]');
+                            vault.unshift({
+                                url: mediaSrc,
+                                title: document.title || 'Saved Stream',
+                                timestamp: Date.now()
+                            });
+                            localStorage.setItem('fokk_media_vault', JSON.stringify(vault));
+                            showToast('Stream saved to Offline Media Vault!');
+                        } else {
+                            showToast('No active video or audio element detected on this tab');
+                        }
+                    } catch (e) {
+                        showToast('Unable to inspect media: ' + e.message);
+                    }
+                }
+                featureHubModal.classList.add('hidden');
+            };
+        }
+
+        const btnTorrent = document.getElementById('btnLaunchWebTorrent');
+        if (btnTorrent) {
+            btnTorrent.onclick = () => {
+                const magnet = (document.getElementById('inputDesktopMagnet')?.value || '').trim();
+                if (magnet) {
+                    featureHubModal.classList.add('hidden');
+                    createTab(uiPageUrl('fokk_webtorrent.html') + '#' + encodeURIComponent(magnet));
+                } else {
+                    showToast('Please paste a magnet:? URL first');
+                }
+            };
+        }
+
     } else if (hubId === 'privacy-policy') {
         featureHubModal.classList.add('hidden');
         createTab(uiPageUrl('fokk_privacy.html'));
         return;
 
     } else if (hubId === 'privacy') {
-        featureModalTitle.textContent = 'Privacy Vault & Purge';
+        featureModalTitle.textContent = 'Fokk Sovereign Vault & Privacy';
         featureModalBody.innerHTML = `
+            <!-- Sovereign Vault Password Generator Tool -->
+            <div class="modal-form-group" style="margin-bottom: 18px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
+                    <label class="modal-form-label" style="margin:0;">Sovereign Password Generator</label>
+                    <span style="background: rgba(16,185,129,0.15); color: #10B981; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px;">HIGH ENTROPY</span>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <input type="text" id="generatedPasswordBox" readonly value="" placeholder="Tap Generate for secure password" style="flex: 1; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 10px; color: #34D399; font-family: monospace; font-size: 13px; font-weight: bold;">
+                    <button class="modal-btn" id="btnGenPassword" style="font-size: 11.5px; padding: 6px 10px; background: #0E7490;">Generate</button>
+                    <button class="modal-btn secondary" id="btnCopyGenPassword" style="font-size: 11.5px; padding: 6px 10px;">Copy</button>
+                </div>
+            </div>
+
             <div class="modal-form-group">
                 <label class="modal-form-label">Selective Data Purge</label>
                 <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">
@@ -2689,10 +2767,10 @@ function openFeatureHub(hubId) {
             <!-- AES-256 Encrypted Offline Vault Backup (Pro Feature) -->
             <div class="modal-form-group" style="margin-top: 22px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08);">
                 <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                    <label class="modal-form-label" style="margin:0;">AES-256 Offline Vault Backup</label>
-                    <span style="background: rgba(0,229,255,0.15); color: #00E5FF; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px;">PRO ENCRYPTED</span>
+                    <label class="modal-form-label" style="margin:0;">AES-256 Sovereign Vault Backup</label>
+                    <span style="background: rgba(0,229,255,0.15); color: #00E5FF; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 4px;">ZERO-KNOWLEDGE</span>
                 </div>
-                <p style="font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); margin-bottom: 12px;">Export or restore an encrypted (.fokkvault) backup of all your bookmarks, shortcuts, and settings with zero cloud dependency.</p>
+                <p style="font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); margin-bottom: 12px;">Export or restore an encrypted (.fokkvault) package of your credentials, 2FA tokens, bookmarks, and settings with zero cloud dependency.</p>
                 <div style="display: flex; gap: 8px;">
                     <button class="modal-btn" id="btnExportVault" style="flex: 1; font-size: 11.5px; padding: 6px 10px;">Export .fokkvault</button>
                     <button class="modal-btn secondary" id="btnImportVaultTrigger" style="flex: 1; font-size: 11.5px; padding: 6px 10px;">Import .fokkvault</button>
@@ -2705,6 +2783,31 @@ function openFeatureHub(hubId) {
                 <button class="modal-btn secondary" id="btnOpenPrivacyPolicyPage" style="font-size: 11px; padding: 4px 10px;">Read Privacy Policy</button>
             </div>
         `;
+
+        function genPassword(len = 16) {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*()-_=+';
+            const arr = new Uint8Array(len);
+            window.crypto.getRandomValues(arr);
+            return Array.from(arr).map(x => chars[x % chars.length]).join('');
+        }
+
+        const btnGen = document.getElementById('btnGenPassword');
+        const passBox = document.getElementById('generatedPasswordBox');
+        const btnCopyGen = document.getElementById('btnCopyGenPassword');
+        if (btnGen && passBox) {
+            passBox.value = genPassword(16);
+            btnGen.onclick = () => {
+                passBox.value = genPassword(16);
+            };
+        }
+        if (btnCopyGen && passBox) {
+            btnCopyGen.onclick = () => {
+                if (passBox.value) {
+                    navigator.clipboard.writeText(passBox.value);
+                    showToast('Strong password copied to clipboard!');
+                }
+            };
+        }
 
         const btnPrivacyDoc = document.getElementById('btnOpenPrivacyPolicyPage');
         if (btnPrivacyDoc) {
