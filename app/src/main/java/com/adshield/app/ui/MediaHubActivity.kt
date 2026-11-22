@@ -292,20 +292,16 @@ open class MediaHubActivity : AppCompatActivity() {
     private var lastBottomSheetOpenTimestamp = 0L
 
     fun shouldOpenBottomSheet(tag: String): Boolean {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastBottomSheetOpenTimestamp < 250L && activeBottomSheetTag == tag) return false
-        lastBottomSheetOpenTimestamp = now
         if (isFinishing || isDestroyed) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        // Only block rapid duplicate taps on the SAME sheet within 400ms
+        if (now - lastBottomSheetOpenTimestamp < 400L && activeBottomSheetTag == tag) return false
+        lastBottomSheetOpenTimestamp = now
         val current = activeBottomSheetDialog
         if (current != null && current.isShowing) {
-            if (activeBottomSheetTag == tag) {
-                try { current.dismiss() } catch (_: Exception) {}
-                activeBottomSheetDialog = null
-                activeBottomSheetTag = null
-                return false
-            } else {
-                try { current.dismiss() } catch (_: Exception) {}
-            }
+            // Always dismiss existing sheet first, then allow new one to open
+            try { current.dismiss() } catch (_: Exception) {}
+            activeBottomSheetDialog = null
         }
         activeBottomSheetTag = tag
         return true
@@ -2916,6 +2912,26 @@ open class MediaHubActivity : AppCompatActivity() {
 
         when (uri.scheme?.lowercase(Locale.ROOT)) {
             "about", "data", "blob", "javascript" -> return false
+            "fokk" -> {
+                // fokk://action/<name> — startpage button actions via URL scheme (100% reliable, no bridge timing issues)
+                val path = (uri.host?.lowercase(Locale.ROOT) ?: "") + (uri.path ?: "")
+                runOnUiThread {
+                    when {
+                        path.contains("tabs") -> showTabSwitcherDialog()
+                        path.contains("ghost") || path.contains("incognito") -> toggleGhostModeState()
+                        path.contains("menu") -> showBrowserMenuDialog()
+                        path.contains("favorites") || path.contains("bookmarks") -> showSavedPagesDialog()
+                        path.contains("shield") -> openShieldDashboard()
+                        path.contains("settings") -> showGeneralSettingsDialog()
+                        path.contains("history") -> showHistoryDialog()
+                        path.contains("downloads") -> showDownloadsDialog()
+                        path.contains("burn") -> burnSession()
+                        path.contains("newtab") -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
+                        else -> {} // unknown fokk:// — ignore silently
+                    }
+                }
+                return true
+            }
             "file" -> {
                 if (rawUrl.startsWith("file:///android_asset/")) {
                     if (webView != null) {
