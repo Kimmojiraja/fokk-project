@@ -287,6 +287,37 @@ open class MediaHubActivity : AppCompatActivity() {
     private var aiSummaryWatchdog: Runnable? = null
     private var pendingAiSummaryInitialTab: Int = 0
     private var activeAiSummarySheetDialog: BottomSheetDialog? = null
+    private var activeBottomSheetDialog: BottomSheetDialog? = null
+    private var activeBottomSheetTag: String? = null
+    private var lastBottomSheetOpenTimestamp = 0L
+
+    fun shouldOpenBottomSheet(tag: String): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastBottomSheetOpenTimestamp < 350L && activeBottomSheetTag == tag) return false
+        lastBottomSheetOpenTimestamp = now
+        if (isFinishing || isDestroyed) return false
+        val current = activeBottomSheetDialog
+        if (current != null && current.isShowing) {
+            if (activeBottomSheetTag == tag) {
+                return false
+            } else {
+                try { current.dismiss() } catch (_: Exception) {}
+            }
+        }
+        activeBottomSheetTag = tag
+        return true
+    }
+
+    fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
+        activeBottomSheetDialog = dialog
+        activeBottomSheetTag = tag
+        dialog.setOnDismissListener {
+            if (activeBottomSheetDialog === dialog) {
+                activeBottomSheetDialog = null
+                activeBottomSheetTag = null
+            }
+        }
+    }
     private val aiChatSessions = LinkedHashMap<String, AiChatSession>()
     private var lastChatSessionLeftForSource: AiChatSession? = null
     private var pendingAiReturnState: AiSourceReturnState? = null
@@ -521,21 +552,41 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun getCustomWallpaperDataUri(): String {
         return try {
-            val prefWp = prefs.getString("fokk_custom_wallpaper", "")
-            if (!prefWp.isNullOrBlank()) {
-                return prefWp
-            }
             val file = File(filesDir, "custom_wallpaper.jpg")
             if (file.exists() && file.length() > 0) {
                 val bytes = file.readBytes()
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 "data:image/jpeg;base64,$b64"
             } else {
-                ""
+                prefs.getString("fokk_custom_wallpaper", "") ?: ""
             }
         } catch (e: Exception) {
             ""
         }
+    }
+
+    fun saveCustomWallpaperFromWeb(dataUri: String) {
+        Thread {
+            try {
+                if (dataUri.startsWith("data:image")) {
+                    val b64 = dataUri.substringAfter(",")
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    val wpFile = File(filesDir, "custom_wallpaper.jpg")
+                    FileOutputStream(wpFile).use { it.write(bytes) }
+                }
+                runOnUiThread {
+                    prefs.edit().putString("fokk_custom_wallpaper", dataUri).putString(PREF_ACTIVE_THEME, "custom").apply()
+                    tabs.forEach { tab ->
+                        tab.webView?.evaluateJavascript(
+                            "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '');",
+                            null
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error saving custom wallpaper from web", e)
+            }
+        }.start()
     }
 
     private var activeAccountDialogBinding: SheetPrivacyAccountBinding? = null
@@ -618,7 +669,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val uri = result.data?.data ?: return@registerForActivityResult
             Thread {
                 try {
-                    val maxDim = 1920
+                    val maxDim = 1280
                     var sampleSize = 1
 
                     contentResolver.openInputStream(uri)?.use { inputStream ->
@@ -640,7 +691,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (bitmap != null) {
                             val wpFile = File(filesDir, "custom_wallpaper.jpg")
                             FileOutputStream(wpFile).use { fos ->
-                                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 75, fos)
                                 fos.flush()
                             }
                             bitmap.recycle()
@@ -650,14 +701,24 @@ open class MediaHubActivity : AppCompatActivity() {
                             val dataUri = "data:image/jpeg;base64,$b64"
 
                             runOnUiThread {
-                                prefs.edit().putString(PREF_ACTIVE_THEME, "custom").apply()
+                                prefs.edit().putString("fokk_custom_wallpaper", dataUri).putString(PREF_ACTIVE_THEME, "custom").apply()
                                 tabs.forEach { tab ->
                                     tab.webView?.evaluateJavascript(
-                                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '$dataUri');",
+                                        """(function() {
+                                            var d = (window.FokkShieldBridge && typeof window.FokkShieldBridge.getCustomWallpaperData === 'function')
+                                                ? window.FokkShieldBridge.getCustomWallpaperData() : '';
+                                            if (d) {
+                                                try { localStorage.setItem('fokk_custom_wallpaper', d); } catch(e) {}
+                                                try { localStorage.setItem('fokk_global_theme', 'custom'); } catch(e) {}
+                                            }
+                                            if (typeof applyThemeFromNative === 'function') {
+                                                applyThemeFromNative('custom', d);
+                                            }
+                                        })();""".trimIndent(),
                                         null
                                     )
                                 }
-                                Toast.makeText(this, "Wallpaper updated for all tabs", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "Wallpaper applied to all tabs", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -2057,6 +2118,11 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getCustomWallpaperData(): String {
             return activity.getCustomWallpaperDataUri()
+        }
+
+        @JavascriptInterface
+        fun saveCustomWallpaper(dataUri: String) {
+            activity.saveCustomWallpaperFromWeb(dataUri)
         }
 
         @JavascriptInterface
@@ -5894,7 +5960,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showExtensionsManagerDialog() {
+        if (!shouldOpenBottomSheet("extensions")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
         if (isAppInLightMode()) {
@@ -5984,7 +6052,9 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, "Browsing history is unavailable in private tabs", Toast.LENGTH_SHORT).show()
             return
         }
+        if (!shouldOpenBottomSheet("history")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("history", dialog)
         val sheetBinding = SheetHistoryBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
         dialog.setOnShowListener {
@@ -6353,8 +6423,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showTabSwitcherDialog() {
-        if (isFinishing || isDestroyed) return
+        if (!shouldOpenBottomSheet("tabs")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("tabs", dialog)
         val sheetBinding = SheetTabSwitcherBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
         val isLight = isAppInLightMode()
@@ -7135,9 +7206,10 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showBrowserMenuDialog() {
-        if (isFinishing || isDestroyed) return
+        if (!shouldOpenBottomSheet("menu")) return
         flushFilteredRequestCounts()
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("menu", dialog)
         val sheetBinding = SheetBrowserMenuBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
         if (isAppInLightMode()) {
@@ -7374,6 +7446,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // --- Opera-Style Top Quick Squircles & Actions ---
         val isQuickVpnActive = activeVpnMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF
+        sheetBinding.imgMenuMeshIcon.setImageResource(R.drawable.ic_mesh_shield)
+        sheetBinding.imgMenuMeshIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isQuickVpnActive) "#00E5FF" else "#8E8E93"))
         sheetBinding.textMenuQuickVpnStatus.text = if (isQuickVpnActive) "Protected" else "Off"
         sheetBinding.textMenuQuickVpnStatus.setTextColor(android.graphics.Color.parseColor(if (isQuickVpnActive) "#00E5FF" else "#8E8E93"))
         sheetBinding.btnMenuQuickVpn.setOnClickListener {
@@ -7431,10 +7505,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val isSystemSync = prefs.getBoolean(PREF_THEME_SYSTEM_SYNC, true)
         val isCurrentLight = isAppInLightMode()
-        sheetBinding.imgMenuNightIcon.setImageResource(if (isCurrentLight) R.drawable.ic_light_mode else R.drawable.ic_dark_mode)
-        sheetBinding.imgMenuNightIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isCurrentLight) "#F59E0B" else "#818CF8"))
-        sheetBinding.textMenuQuickNightTitle.text = if (isSystemSync) "Theme mode" else if (isCurrentLight) "Light mode" else "Night mode"
-        sheetBinding.textMenuQuickNightStatus.text = if (isSystemSync) "Auto (System)" else if (isCurrentLight) "Day" else "Night"
+        sheetBinding.imgMenuNightIcon.setImageResource(if (isCurrentLight) R.drawable.ic_light_mode else R.drawable.ic_menu_crescent_moon)
+        sheetBinding.imgMenuNightIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isCurrentLight) "#F59E0B" else "#C4B5FD"))
+        sheetBinding.textMenuQuickNightTitle.text = "Night mode"
+        sheetBinding.textMenuQuickNightStatus.text = if (isSystemSync) "Auto" else if (isCurrentLight) "Day" else "Night"
         sheetBinding.textMenuQuickNightStatus.setTextColor(Color.parseColor(if (isCurrentLight) "#F59E0B" else "#818CF8"))
         sheetBinding.btnMenuQuickNight.setOnClickListener {
             val nextLight = !isAppInLightMode()
@@ -7869,7 +7943,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showGeneralSettingsDialog() {
+        if (!shouldOpenBottomSheet("general_settings")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("general_settings", dialog)
         val b = SheetGeneralSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -7965,7 +8041,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showShieldSettingsDialog() {
+        if (!shouldOpenBottomSheet("shield_settings")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("shield_settings", dialog)
         val b = SheetShieldSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8022,7 +8100,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showMediaSettingsDialog() {
+        if (!shouldOpenBottomSheet("media_settings")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("media_settings", dialog)
         val b = SheetMediaHubSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8078,7 +8158,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun openSovereignVaultSheet(isDecoy: Boolean) {
+        if (!shouldOpenBottomSheet("vault")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("vault", dialog)
         val b = SheetSovereignVaultBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8504,7 +8586,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showMediaHubDialog() {
+        if (!shouldOpenBottomSheet("media_hub")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("media_hub", dialog)
         val b = SheetMediaHubBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8639,7 +8723,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showAboutCommunityDialog() {
+        if (!shouldOpenBottomSheet("about")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("about", dialog)
         val b = SheetAboutCommunityBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8689,7 +8775,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showVpnModeSelector() {
+        if (!shouldOpenBottomSheet("vpn_selector")) return
         val sheetDialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("vpn_selector", sheetDialog)
         val b = SheetVpnGatewayBinding.inflate(layoutInflater)
         sheetDialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -8889,7 +8977,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showVpnProDialog() {
+        if (!shouldOpenBottomSheet("vpn_pro")) return
         val sheetDialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("vpn_pro", sheetDialog)
         val b = com.adshield.app.databinding.SheetVpnProBinding.inflate(layoutInflater)
         sheetDialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -9107,7 +9197,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showDedicatedRegionOrCustomDialog(onApplied: (String) -> Unit) {
+        if (!shouldOpenBottomSheet("vpn_location")) return
         val sheetDialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("vpn_location", sheetDialog)
         val b = com.adshield.app.databinding.SheetVpnLocationPickerBinding.inflate(layoutInflater)
         sheetDialog.setContentView(b.root)
         if (isAppInLightMode()) {
@@ -11873,7 +11965,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showSavedSummariesDialog() {
+        if (!shouldOpenBottomSheet("saved_summaries")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("saved_summaries", dialog)
         val b = SheetSavedSummariesBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         val isLight = isAppInLightMode()
@@ -12538,11 +12632,17 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWebView?.resumeTimers()
         activeWebView?.evaluateJavascript(
             """(function() {
-                if (typeof window.__fokk_endBackgroundPlayback === 'function') {
+                window.__fokk_is_background = false;
+                if (typeof window.__fokk_returnToForeground === 'function') {
+                    window.__fokk_returnToForeground();
+                } else if (typeof window.__fokk_endBackgroundPlayback === 'function') {
                     window.__fokk_endBackgroundPlayback();
-                } else {
-                    window.__fokk_is_background = false;
                 }
+                document.querySelectorAll('audio, video').forEach(function(m) {
+                    if (m && !m.ended && m.paused && m._fokkWasPlaying) {
+                        try { m.play().catch(function() {}); } catch (e) {}
+                    }
+                });
                 if (typeof window.__fokk_resyncPlayback === 'function') {
                     window.__fokk_resyncPlayback();
                 }
@@ -13003,7 +13103,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showPrivacyAccountDialog() {
+        if (!shouldOpenBottomSheet("privacy_account")) return
         val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("privacy_account", dialog)
         val sheetBinding = SheetPrivacyAccountBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
         activeAccountDialogBinding = sheetBinding

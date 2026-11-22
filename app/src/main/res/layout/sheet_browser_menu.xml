@@ -165,9 +165,10 @@
                 android:padding="6dp">
 
                 <ImageView
+                    android:id="@+id/imgMenuMeshIcon"
                     android:layout_width="24dp"
                     android:layout_height="24dp"
-                    android:src="@drawable/ic_fokk_relay"
+                    android:src="@drawable/ic_mesh_shield"
                     app:tint="#00E5FF" />
 
                 <TextView
@@ -183,8 +184,8 @@
                     android:id="@+id/textMenuQuickVpnStatus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Off"
-                    android:textColor="@color/text_secondary"
+                    android:text="Protected"
+                    android:textColor="#00E5FF"
                     android:textSize="9.5sp" />
             </LinearLayout>
 
@@ -283,15 +284,15 @@
                     android:id="@+id/imgMenuNightIcon"
                     android:layout_width="24dp"
                     android:layout_height="24dp"
-                    android:src="@drawable/ic_dark_mode"
-                    app:tint="#FFFFFF" />
+                    android:src="@drawable/ic_menu_crescent_moon"
+                    app:tint="#C4B5FD" />
 
                 <TextView
                     android:id="@+id/textMenuQuickNightTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="5dp"
-                    android:text="Theme"
+                    android:text="Night mode"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -300,8 +301,8 @@
                     android:id="@+id/textMenuQuickNightStatus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Dark"
-                    android:textColor="@color/text_secondary"
+                    android:text="Night"
+                    android:textColor="#818CF8"
                     android:textSize="9.5sp" />
             </LinearLayout>
         </LinearLayout>
