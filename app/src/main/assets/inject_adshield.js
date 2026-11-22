@@ -1029,8 +1029,10 @@
     } catch (e) {}
     window.__fokk_prepareBackgroundPlayback = function() {
         let hasLiveMedia = false;
+        window.__fokk_is_background = true;
         document.querySelectorAll('audio, video').forEach(function(media) {
             if (!media.ended && (!media.paused || media.currentTime > 0)) {
+                media._fokkWasPlaying = true;
                 fokkBackgroundMedia.add(media);
             }
         });
@@ -1047,12 +1049,21 @@
         });
         return hasLiveMedia;
     };
-    window.__fokk_endBackgroundPlayback = function() {
+    window.__fokk_returnToForeground = function() {
         window.__fokk_is_background = false;
         fokkBackgroundMedia.forEach(function(media) {
-            try { media.pause(); } catch (e) {}
+            if (media && !media.ended && media.paused) {
+                try { media.play().catch(function() {}); } catch (e) {}
+            }
         });
-        fokkBackgroundMedia.clear();
+        document.querySelectorAll('audio, video').forEach(function(media) {
+            if (media && !media.ended && media.paused && media._fokkWasPlaying) {
+                try { media.play().catch(function() {}); } catch (e) {}
+            }
+        });
+    };
+    window.__fokk_endBackgroundPlayback = function() {
+        window.__fokk_returnToForeground();
     };
 
         // 2. Network Hook: XHR response text interceptor (Response.prototype.json handles fetch in memory)

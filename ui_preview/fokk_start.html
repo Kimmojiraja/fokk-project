@@ -3068,6 +3068,295 @@
             .home-essential { width: 46px; height: 46px; min-width: 46px; min-height: 46px; }
         }
 
+        /* OPEN-WORLD WALLPAPER STUDIO & LIVE BACKDROP LAYERS */
+        .wallpaper-backdrop-layer {
+            position: fixed;
+            top: -30px; left: -30px; right: -30px; bottom: -30px;
+            z-index: 0;
+            pointer-events: none;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            opacity: 0;
+            transition: opacity 0.4s ease, filter 0.15s ease;
+            will-change: filter, transform;
+        }
+        .wallpaper-scrim-layer {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: 0;
+            pointer-events: none;
+            background: linear-gradient(180deg, rgba(10, 14, 24, 0.25) 0%, rgba(10, 14, 24, 0.55) 50%, rgba(10, 14, 24, 0.85) 100%);
+            transition: background 0.2s ease;
+        }
+        body.light-theme .wallpaper-scrim-layer {
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.28) 100%);
+        }
+
+        .visual-hub-screen.open-world-studio {
+            background: rgba(7, 10, 19, 0.82) !important;
+            backdrop-filter: blur(35px) saturate(180%) !important;
+            -webkit-backdrop-filter: blur(35px) saturate(180%) !important;
+        }
+        body.light-theme .visual-hub-screen.open-world-studio {
+            background: rgba(248, 250, 252, 0.85) !important;
+            backdrop-filter: blur(35px) saturate(160%) !important;
+            -webkit-backdrop-filter: blur(35px) saturate(160%) !important;
+        }
+        .open-world-bar {
+            background: rgba(13, 19, 31, 0.65) !important;
+            backdrop-filter: blur(20px) !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        }
+        body.light-theme .open-world-bar {
+            background: rgba(255, 255, 255, 0.75) !important;
+            border-bottom: 1px solid rgba(15, 23, 42, 0.08) !important;
+        }
+        .open-world-title-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-left: 8px;
+        }
+        .open-world-badge {
+            font-size: 10px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            color: #00E5FF;
+            background: rgba(0, 229, 255, 0.12);
+            border: 1px solid rgba(0, 229, 255, 0.3);
+            border-radius: 6px;
+            padding: 2px 7px;
+        }
+        .studio-nav-dock {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 16px;
+            background: rgba(255, 255, 255, 0.03);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .studio-nav-dock::-webkit-scrollbar { display: none; }
+        .studio-dock-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 16px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+        .studio-dock-btn.active {
+            background: linear-gradient(135deg, rgba(0, 229, 255, 0.2), rgba(59, 130, 246, 0.2));
+            border-color: #00E5FF;
+            color: #FFFFFF;
+            box-shadow: 0 0 12px rgba(0, 229, 255, 0.25);
+        }
+        body.light-theme .studio-dock-btn.active {
+            background: #00E5FF;
+            color: #0F172A;
+            border-color: #00E5FF;
+        }
+        .open-world-content {
+            max-width: 100% !important;
+            padding: 16px 20px 48px 20px !important;
+        }
+        .studio-panel {
+            display: none;
+            width: 100%;
+        }
+        .studio-panel.active {
+            display: block;
+            animation: studioFadeIn 0.25s ease forwards;
+        }
+        @keyframes studioFadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .studio-tuning-card {
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 22px;
+            max-width: 640px;
+            margin: 0 auto;
+            backdrop-filter: blur(20px);
+        }
+        body.light-theme .studio-tuning-card {
+            background: #FFFFFF;
+            border-color: #E2E8F0;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+        }
+        .studio-tuning-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+        .studio-card-title {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .studio-card-sub {
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin-bottom: 20px;
+            line-height: 1.5;
+        }
+        .studio-reset-btn {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 8px;
+            color: var(--text-primary);
+            font-size: 11.5px;
+            padding: 5px 12px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .studio-slider-row {
+            margin-bottom: 18px;
+        }
+        .studio-slider-info {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+        .studio-slider-label {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        .studio-slider-val {
+            font-size: 12px;
+            font-weight: 700;
+            color: #00E5FF;
+            font-family: monospace;
+        }
+        .studio-slider {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            background: rgba(255, 255, 255, 0.12);
+            outline: none;
+            -webkit-appearance: none;
+        }
+        body.light-theme .studio-slider {
+            background: #E2E8F0;
+        }
+        .studio-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #00E5FF;
+            box-shadow: 0 0 10px rgba(0, 229, 255, 0.6);
+            cursor: pointer;
+        }
+        .studio-toggle-switch {
+            position: relative;
+            display: inline-block;
+            width: 44px;
+            height: 24px;
+        }
+        .studio-toggle-switch input { opacity: 0; width: 0; height: 0; }
+        .studio-toggle-slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255, 255, 255, 0.16);
+            border-radius: 24px;
+            transition: 0.3s;
+        }
+        .studio-toggle-slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background: #FFFFFF;
+            border-radius: 50%;
+            transition: 0.3s;
+        }
+        .studio-toggle-switch input:checked + .studio-toggle-slider {
+            background: #00E5FF;
+        }
+        .studio-toggle-switch input:checked + .studio-toggle-slider:before {
+            transform: translateX(20px);
+            background: #0A0D14;
+        }
+        .studio-section-label {
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .studio-interval-pills {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .interval-pill {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 8px 16px;
+            color: var(--text-secondary);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .interval-pill.active {
+            background: rgba(0, 229, 255, 0.15);
+            border-color: #00E5FF;
+            color: #00E5FF;
+            box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
+        }
+        .studio-action-btn {
+            width: 100%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 13px 18px;
+            background: linear-gradient(135deg, #00E5FF, #3B82F6);
+            border: none;
+            border-radius: 14px;
+            color: #0A0D14;
+            font-weight: 700;
+            font-size: 13.5px;
+            cursor: pointer;
+            box-shadow: 0 4px 18px rgba(0, 229, 255, 0.3);
+            transition: transform 0.15s ease;
+        }
+        .studio-action-btn:active { transform: scale(0.97); }
+        .open-world-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 12px;
+            width: 100%;
+        }
+        @media (min-width: 600px) {
+            .open-world-grid {
+                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+                gap: 16px;
+            }
+        }
+
         /* IN-APP VISUAL DISCOVERY & MEDIA VIDEO HUBS */
         .visual-hub-screen, .video-hub-screen {
             position: fixed;
@@ -4167,57 +4456,71 @@
     <script>
         // 0ms Instant Actions - Defined in <head> so buttons respond immediately upon rendering
         (function() {
-            var lastActionTime = 0;
-            function debounceSafe(fn, e) {
+            var lastActionTimes = {};
+            function throttleAction(key, delayMs) {
                 var now = Date.now();
-                if (now - lastActionTime < 100) return;
-                lastActionTime = now;
-                fn(e);
+                if (lastActionTimes[key] && now - lastActionTimes[key] < delayMs) return false;
+                lastActionTimes[key] = now;
+                return true;
+            }
+
+            function invokeBridgeWithRetry(methodName, maxRetries) {
+                var retries = 0;
+                function attempt() {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge[methodName] === 'function') {
+                        try { window.FokkShieldBridge[methodName](); } catch(e) {}
+                        return;
+                    }
+                    if (retries < (maxRetries || 12)) {
+                        retries++;
+                        setTimeout(attempt, 35);
+                    }
+                }
+                attempt();
             }
 
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                debounceSafe(function() {
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                        window.FokkShieldBridge.openMenu();
-                        return;
-                    }
-                    var pop = document.getElementById('commandMenuPopover');
-                    var engPop = document.getElementById('engineDropdownPopover');
-                    if (engPop) engPop.classList.remove('active');
-                    if (pop) pop.classList.toggle('active');
-                }, e);
+                if (!throttleAction('menu', 450)) return;
+
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
+                    window.FokkShieldBridge.openMenu();
+                    return;
+                }
+                invokeBridgeWithRetry('openMenu', 15);
             };
 
             window.triggerTabsAction = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                debounceSafe(function() {
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
-                        window.FokkShieldBridge.openTabs();
-                        return;
-                    }
-                }, e);
+                if (!throttleAction('tabs', 450)) return;
+
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
+                    window.FokkShieldBridge.openTabs();
+                    return;
+                }
+                invokeBridgeWithRetry('openTabs', 15);
             };
 
             window.toggleGhostMode = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                debounceSafe(function() {
-                    var btn = document.getElementById('heroGhostBtn');
-                    if (btn) {
-                        btn.style.transform = 'scale(0.92)';
-                        setTimeout(function() { btn.style.transform = ''; }, 160);
-                    }
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
-                        window.FokkShieldBridge.toggleGhostMode();
-                        return;
-                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
-                        window.FokkShieldBridge.openPrivateTabs();
-                        return;
-                    }
-                }, e);
+                if (!throttleAction('ghost', 450)) return;
+
+                var btn = document.getElementById('heroGhostBtn');
+                if (btn) {
+                    btn.style.transform = 'scale(0.92)';
+                    setTimeout(function() { btn.style.transform = ''; }, 160);
+                }
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
+                    window.FokkShieldBridge.toggleGhostMode();
+                    return;
+                } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
+                    window.FokkShieldBridge.openPrivateTabs();
+                    return;
+                }
+                invokeBridgeWithRetry('toggleGhostMode', 15);
             };
 
             window.updateTabBadgeFromNative = function(cnt) {
@@ -4238,8 +4541,17 @@
                 if (el && !el._hasInstantHandler) {
                     el._hasInstantHandler = true;
                     el.addEventListener('pointerdown', function(e) {
+                        el._lastPointerDown = Date.now();
                         el.style.transform = 'scale(0.92)';
                         setTimeout(function() { el.style.transform = ''; }, 160);
+                        handler(e);
+                    }, { passive: false });
+                    el.addEventListener('click', function(e) {
+                        if (el._lastPointerDown && Date.now() - el._lastPointerDown < 500) {
+                            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                            if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                            return;
+                        }
                         handler(e);
                     }, { passive: false });
                 }
@@ -4258,6 +4570,9 @@
     </script>
 </head>
 <body id="pageBody">
+    <!-- Live Wallpaper Backdrop & Scrim Layers for Open-World Visuals -->
+    <div id="wallpaperBackdropLayer" class="wallpaper-backdrop-layer"></div>
+    <div id="wallpaperScrimLayer" class="wallpaper-scrim-layer"></div>
 
     <div class="main-container">
         <!-- Prominent top controls: Cyber Ghost and Truth Pulse with distinctive icons matching reference image -->
@@ -4296,8 +4611,7 @@
                 <img src="fokk_logo.png" alt="Fokk Nox Logo" class="brand-logo-img" onerror="this.src='ic_fokk_logo.png'">
             </div>
             <div class="brand-title-group">
-                <span class="brand-title-hero">FOKK</span>
-                <span class="brand-nox-pill">NOX</span>
+                <span class="brand-title-hero">FOKK NOX</span>
             </div>
         </div>
 
@@ -4603,48 +4917,162 @@
         </div>
     </div>
 
-    <!-- 1. IN-APP VISUAL DISCOVERY & 4K WALLPAPER STUDIO MODAL -->
-    <div class="visual-hub-screen" id="visualHubModal">
-        <div class="visual-hub-bar">
+    <!-- 1. IN-APP OPEN-WORLD 4K WALLPAPER STUDIO & ROTATION ENGINE MODAL -->
+    <div class="visual-hub-screen open-world-studio" id="visualHubModal">
+        <div class="visual-hub-bar open-world-bar">
             <button class="pulse-back-btn" onclick="closeVisualHub()">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 <span>Back</span>
             </button>
-            <span class="pulse-bar-title">Visuals &amp; Wallpapers</span>
+            <div class="open-world-title-wrap">
+                <span class="pulse-bar-title">Wallpaper Studio</span>
+                <span class="open-world-badge">Open World</span>
+            </div>
             <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
-                <button class="pulse-customize-btn" onclick="triggerCustomWallpaperUpload()" style="display:inline-flex; align-items:center; gap:5px; background:rgba(0,229,255,0.16) !important; color:#00E5FF !important; border:1px solid rgba(0,229,255,0.35) !important;" title="Upload image from device to set as wallpaper">
+                <button class="pulse-customize-btn studio-upload-btn" onclick="triggerCustomWallpaperUpload()" style="display:inline-flex; align-items:center; gap:5px; background:rgba(0,229,255,0.16) !important; color:#00E5FF !important; border:1px solid rgba(0,229,255,0.35) !important;" title="Upload image from device to set as wallpaper">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Upload Image</span>
                 </button>
-                <button class="pulse-customize-btn" onclick="openDialUrl('https://unsplash.com')" title="Explore 4K Library">Unsplash 4K</button>
             </div>
         </div>
-        <div class="visual-scroll-content" id="visualScrollContent">
-            <div class="visual-search-box">
-                <input type="text" id="visualSearchInput" class="visual-search-input" placeholder="Search unlimited 4K visuals, cyberpunk, lo-fi, nature..." onkeydown="if(event.key==='Enter') searchVisuals()">
-                <button class="visual-search-go" onclick="searchVisuals()">Search</button>
+
+        <!-- Studio Dock Navigation: 4K Panorama, Tuning & FX, Auto Rotate -->
+        <div class="studio-nav-dock">
+            <button class="studio-dock-btn active" id="btnStudioTabGallery" onclick="switchStudioTab('gallery')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                <span>4K Panorama</span>
+            </button>
+            <button class="studio-dock-btn" id="btnStudioTabTuning" onclick="switchStudioTab('tuning')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2m10-10h-2M4 12H2m15.07-7.07-1.41 1.41M5.34 18.66l-1.41 1.41m14.14 0-1.41-1.41M5.34 5.34 3.93 6.75"/></svg>
+                <span>Tuning &amp; FX</span>
+            </button>
+            <button class="studio-dock-btn" id="btnStudioTabAuto" onclick="switchStudioTab('auto')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                <span>Auto Rotate</span>
+            </button>
+        </div>
+
+        <div class="visual-scroll-content open-world-content" id="visualScrollContent">
+            <!-- PANEL 1: 4K Open-World Gallery -->
+            <div id="studioPanelGallery" class="studio-panel active">
+                <div class="visual-search-box">
+                    <input type="text" id="visualSearchInput" class="visual-search-input" placeholder="Search unlimited 4K visuals, cyberpunk, lo-fi, nature..." onkeydown="if(event.key==='Enter') searchVisuals()">
+                    <button class="visual-search-go" onclick="searchVisuals()">Search</button>
+                </div>
+                <div class="visual-tags-strip" style="margin-top: 10px;">
+                    <button class="visual-tag-btn" onclick="triggerCustomWallpaperUpload()" style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(59, 130, 246, 0.18)); border-color: rgba(0, 229, 255, 0.45); color: #E0F2FE;">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle; margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload Image
+                    </button>
+                    <button class="visual-tag-btn active" onclick="filterVisuals('all', this)">All 4K</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('sailboats', this)">Sail &amp; Horizon</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('wallpapers', this)">Wallpapers</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('cyberpunk', this)">Cyberpunk &amp; Neon</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('nature', this)">Ethereal Nature</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('space', this)">Deep Cosmos</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('architecture', this)">Architecture</button>
+                    <button class="visual-tag-btn" onclick="filterVisuals('minimal', this)">Minimal OLED</button>
+                </div>
+                <div id="visualCuratedShelf" class="visual-curated-shelf" style="display:none;"></div>
+                <div class="visual-grid open-world-grid" id="visualGridContainer">
+                    <!-- Edge-to-edge fluid panoramic gallery -->
+                </div>
+                <div id="visualInfiniteLoader" class="visual-infinite-spinner" style="opacity:0;">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                    <span>Loading more visuals...</span>
+                </div>
             </div>
-            <div class="visual-tags-strip">
-                <button class="visual-tag-btn" onclick="triggerCustomWallpaperUpload()" style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(59, 130, 246, 0.18)); border-color: rgba(0, 229, 255, 0.45); color: #E0F2FE;">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle; margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload from Device
-                </button>
-                <button class="visual-tag-btn active" onclick="filterVisuals('all', this)">All Feeds</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('sailboats', this)">Sail &amp; Horizon</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('wallpapers', this)">4K Wallpapers</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('cyberpunk', this)">Cyberpunk &amp; Neon</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('nature', this)">Ethereal Nature</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('space', this)">Deep Cosmos</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('anime', this)">Anime Concept</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('architecture', this)">Architecture</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('minimal', this)">Minimal OLED</button>
+
+            <!-- PANEL 2: Studio Visual Adjustments (Brightness, Contrast, Blur, Vignette, Saturation) -->
+            <div id="studioPanelTuning" class="studio-panel">
+                <div class="studio-tuning-card">
+                    <div class="studio-tuning-header">
+                        <span class="studio-card-title">Backdrop Optics &amp; Atmospheric Tuning</span>
+                        <button class="studio-reset-btn" onclick="resetStudioAdjustments()">Reset Defaults</button>
+                    </div>
+                    <p class="studio-card-sub">Fine-tune wallpaper brightness, contrast, blur, and vignette dimming in real-time without obscuring text.</p>
+
+                    <!-- Brightness -->
+                    <div class="studio-slider-row">
+                        <div class="studio-slider-info">
+                            <span class="studio-slider-label">Brightness</span>
+                            <span class="studio-slider-val" id="valWpBrightness">100%</span>
+                        </div>
+                        <input type="range" class="studio-slider" id="sliderWpBrightness" min="40" max="160" value="100" oninput="updateStudioSlider('brightness', this.value)">
+                    </div>
+
+                    <!-- Contrast -->
+                    <div class="studio-slider-row">
+                        <div class="studio-slider-info">
+                            <span class="studio-slider-label">Contrast</span>
+                            <span class="studio-slider-val" id="valWpContrast">100%</span>
+                        </div>
+                        <input type="range" class="studio-slider" id="sliderWpContrast" min="50" max="160" value="100" oninput="updateStudioSlider('contrast', this.value)">
+                    </div>
+
+                    <!-- Atmosphere Blur -->
+                    <div class="studio-slider-row">
+                        <div class="studio-slider-info">
+                            <span class="studio-slider-label">Atmosphere Blur (Frosted)</span>
+                            <span class="studio-slider-val" id="valWpBlur">0px</span>
+                        </div>
+                        <input type="range" class="studio-slider" id="sliderWpBlur" min="0" max="25" value="0" oninput="updateStudioSlider('blur', this.value)">
+                    </div>
+
+                    <!-- Vignette Dim -->
+                    <div class="studio-slider-row">
+                        <div class="studio-slider-info">
+                            <span class="studio-slider-label">Vignette / Darkness Scrim</span>
+                            <span class="studio-slider-val" id="valWpDim">25%</span>
+                        </div>
+                        <input type="range" class="studio-slider" id="sliderWpDim" min="0" max="80" value="25" oninput="updateStudioSlider('dim', this.value)">
+                    </div>
+
+                    <!-- Saturation -->
+                    <div class="studio-slider-row">
+                        <div class="studio-slider-info">
+                            <span class="studio-slider-label">Color Saturation</span>
+                            <span class="studio-slider-val" id="valWpSaturation">100%</span>
+                        </div>
+                        <input type="range" class="studio-slider" id="sliderWpSaturation" min="40" max="180" value="100" oninput="updateStudioSlider('saturation', this.value)">
+                    </div>
+                </div>
             </div>
-            <div id="visualCuratedShelf" class="visual-curated-shelf" style="display:none;"></div>
-            <div class="visual-grid" id="visualGridContainer">
-                <!-- Staggered Pinterest masonry cards dynamically loaded -->
-            </div>
-            <div id="visualInfiniteLoader" class="visual-infinite-spinner" style="opacity:0;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                <span>Loading more ultra visuals...</span>
+
+            <!-- PANEL 3: Scheduled Auto Wallpaper Rotation Engine -->
+            <div id="studioPanelAuto" class="studio-panel">
+                <div class="studio-tuning-card">
+                    <div class="studio-tuning-header">
+                        <span class="studio-card-title">Scheduled Auto Wallpaper Rotation</span>
+                        <label class="studio-toggle-switch">
+                            <input type="checkbox" id="toggleAutoWp" onchange="toggleAutoWallpaperSetting(this.checked)">
+                            <span class="studio-toggle-slider"></span>
+                        </label>
+                    </div>
+                    <p class="studio-card-sub">Automatically change your startpage wallpaper on a timer or every new tab with fresh inspiring 4K visuals.</p>
+
+                    <div class="studio-section-label">Rotation Interval</div>
+                    <div class="studio-interval-pills" id="autoIntervalPills">
+                        <button class="interval-pill active" data-interval="new_tab" onclick="setAutoWpInterval('new_tab', this)">New Tab</button>
+                        <button class="interval-pill" data-interval="15m" onclick="setAutoWpInterval('15m', this)">15 Mins</button>
+                        <button class="interval-pill" data-interval="1h" onclick="setAutoWpInterval('1h', this)">1 Hour</button>
+                        <button class="interval-pill" data-interval="6h" onclick="setAutoWpInterval('6h', this)">6 Hours</button>
+                        <button class="interval-pill" data-interval="24h" onclick="setAutoWpInterval('24h', this)">Daily (24h)</button>
+                    </div>
+
+                    <div class="studio-section-label" style="margin-top:16px;">Collection Mood</div>
+                    <div class="studio-interval-pills" id="autoCategoryPills">
+                        <button class="interval-pill active" data-cat="all" onclick="setAutoWpCategory('all', this)">All Curated</button>
+                        <button class="interval-pill" data-cat="cyberpunk" onclick="setAutoWpCategory('cyberpunk', this)">Cyberpunk</button>
+                        <button class="interval-pill" data-cat="nature" onclick="setAutoWpCategory('nature', this)">Nature</button>
+                        <button class="interval-pill" data-cat="space" onclick="setAutoWpCategory('space', this)">Cosmos</button>
+                        <button class="interval-pill" data-cat="sailboats" onclick="setAutoWpCategory('sailboats', this)">Sailing</button>
+                    </div>
+
+                    <button class="studio-action-btn" onclick="triggerImmediateAutoRotate()" style="margin-top:18px;">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+                        <span>Rotate to Next Wallpaper Now</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -5134,33 +5562,6 @@
                 `;
                 popover.appendChild(item);
             });
-
-            // Option to open engine selection settings page
-            const moreItem = document.createElement('div');
-            moreItem.className = 'engine-option-item engine-more-divider';
-            moreItem.style.marginTop = '4px';
-            moreItem.style.paddingTop = '8px';
-            moreItem.onclick = (e) => {
-                e.stopPropagation();
-                popover.classList.remove('active');
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openSearchEngineDialog === 'function') {
-                    window.FokkShieldBridge.openSearchEngineDialog();
-                } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openSettings === 'function') {
-                    window.FokkShieldBridge.openSettings();
-                } else {
-                    openSettingsModal();
-                }
-            };
-            moreItem.innerHTML = `
-                <span class="engine-opt-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="3"/>
-                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                    </svg>
-                </span>
-                <span class="engine-opt-name engine-more-text" style="font-size:12px;">More Engines...</span>
-            `;
-            popover.appendChild(moreItem);
         }
 
         function setupCommandInputListeners() {
@@ -5219,38 +5620,7 @@
         }
 
         function openNativeMenuAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
-            // Direct zero-delay opening of the native bottom sheet menu
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                window.FokkShieldBridge.openMenu();
-                return;
-            }
-            const popover = document.getElementById('commandMenuPopover');
-            const engPop = document.getElementById('engineDropdownPopover');
-            if (engPop) engPop.classList.remove('active');
-            if (popover) {
-                popover.classList.toggle('active');
-            }
-        }
-
-        function toggleCommandMenu(e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            // Direct zero-delay opening of the native bottom sheet menu
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                window.FokkShieldBridge.openMenu();
-                return;
-            }
-            const popover = document.getElementById('commandMenuPopover');
-            const engPop = document.getElementById('engineDropdownPopover');
-            if (engPop) engPop.classList.remove('active');
-            if (popover) {
-                popover.classList.toggle('active');
-            }
+            window.toggleCommandMenu(e);
         }
 
         function selectSearchEngine(engKey) {
@@ -5508,16 +5878,7 @@
         }
 
         function triggerTabsAction(e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            try {
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
-                    window.FokkShieldBridge.openTabs();
-                    return;
-                }
-            } catch (err) {
-                console.error("openTabs error", err);
-            }
+            window.triggerTabsAction(e);
         }
 
         function triggerNewTabAction(e) {
@@ -6008,7 +6369,7 @@
                 const img = new Image();
                 img.onload = function() {
                     const canvas = document.createElement('canvas');
-                    const MAX_DIM = 1920;
+                    const MAX_DIM = 1280;
                     let w = img.width, h = img.height;
                     if (w > MAX_DIM || h > MAX_DIM) {
                         if (w > h) { h = Math.round(h * MAX_DIM / w); w = MAX_DIM; }
@@ -6018,18 +6379,21 @@
                     canvas.height = h;
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, w, h);
-                    const compressedUri = canvas.toDataURL('image/jpeg', 0.85);
-                    applyThemeFromNative('custom', compressedUri);
+                    const compressedUri = canvas.toDataURL('image/jpeg', 0.75);
                     try {
                         localStorage.setItem('fokk_custom_wallpaper', compressedUri);
                         localStorage.setItem('fokk_global_theme', 'custom');
                     } catch(err) {}
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.saveCustomWallpaper === 'function') {
+                        window.FokkShieldBridge.saveCustomWallpaper(compressedUri);
+                    }
                     if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
                         window.FokkShieldBridge.setGlobalTheme('custom');
                     }
+                    applyThemeFromNative('custom', compressedUri);
                     if (typeof closeVisualHub === 'function') closeVisualHub();
                     if (typeof closeThemeModal === 'function') closeThemeModal();
-                    if (typeof showPreviewToast === 'function') showPreviewToast('Custom device wallpaper applied!');
+                    if (typeof showPreviewToast === 'function') showPreviewToast('Custom wallpaper applied!');
                 };
                 img.src = e.target.result;
             };
@@ -6080,10 +6444,8 @@
             }
 
             body.classList.remove('has-custom-wp');
-            body.style.backgroundAttachment = '';
-            body.style.backgroundSize = '';
-            body.style.backgroundPosition = '';
-            body.style.backgroundRepeat = '';
+            const backdropLayer = document.getElementById('wallpaperBackdropLayer');
+            const scrimLayer = document.getElementById('wallpaperScrimLayer');
 
             let effectiveTheme = themeType;
             if (!effectiveTheme || effectiveTheme === 'default' || effectiveTheme === 'pearl_light') {
@@ -6092,6 +6454,16 @@
                     effectiveTheme = saved;
                 }
             }
+
+            const themePresetUrls = {
+                'sail_azure': 'https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=1920&q=85',
+                'sail_coast': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1920&q=85',
+                'sail_pearl': 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=85',
+                'sail_sunlit': 'https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=1920&q=85',
+                'sail_breeze': 'https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=1920&q=85',
+                'twilight_ocean': 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1920&q=85',
+                'aurora': 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1920&q=85'
+            };
 
             if (effectiveTheme === 'custom') {
                 let data = customData;
@@ -6103,51 +6475,32 @@
                 }
                 if (data) {
                     body.classList.add('has-custom-wp');
-                    body.style.backgroundImage = `url("${data}")`;
-                    body.style.backgroundSize = 'cover';
-                    body.style.backgroundPosition = 'center';
-                    body.style.backgroundAttachment = 'fixed';
-                    body.style.backgroundRepeat = 'no-repeat';
+                    if (backdropLayer) {
+                        backdropLayer.style.backgroundImage = `url("${data}")`;
+                        backdropLayer.style.opacity = '1';
+                    }
+                    body.style.backgroundImage = 'none';
                 }
-            } else if (effectiveTheme === 'sail_azure') {
+            } else if (themePresetUrls[effectiveTheme]) {
+                const url = themePresetUrls[effectiveTheme];
                 body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'sail_coast') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'sail_pearl') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'sail_sunlit') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'sail_breeze') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'twilight_ocean') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
-            } else if (effectiveTheme === 'aurora') {
-                body.classList.add('has-custom-wp');
-                body.style.backgroundImage = "url('https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1200&q=85')";
-                body.style.backgroundSize = 'cover';
-                body.style.backgroundPosition = 'center';
+                if (backdropLayer) {
+                    backdropLayer.style.backgroundImage = `url("${url}")`;
+                    backdropLayer.style.opacity = '1';
+                }
+                body.style.backgroundImage = 'none';
             } else if (effectiveTheme === 'pure_obsidian') {
+                if (backdropLayer) {
+                    backdropLayer.style.backgroundImage = 'none';
+                    backdropLayer.style.opacity = '0';
+                }
                 body.style.backgroundImage = 'none';
                 body.style.backgroundColor = '#11131C';
             } else {
+                if (backdropLayer) {
+                    backdropLayer.style.backgroundImage = 'none';
+                    backdropLayer.style.opacity = '0';
+                }
                 body.style.backgroundImage = 'none';
                 body.style.backgroundColor = isLight ? '#FAF9F6' : '#0B0F19';
             }
@@ -6155,6 +6508,7 @@
             if (themeType && themeType !== 'default' && themeType !== 'pearl_light') {
                 try { localStorage.setItem('fokk_global_theme', themeType); } catch(e){}
             }
+            applyStudioAdjustments();
             document.querySelectorAll('.wallpaper-card').forEach(c => c.classList.remove('active'));
             const matched = document.querySelector(`.wallpaper-card[onclick*="'${themeType}'"]`);
             if (matched) matched.classList.add('active');
@@ -6165,6 +6519,186 @@
             window.applyThemeFromNative(type, '', isLight);
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
                 window.FokkShieldBridge.setGlobalTheme(type);
+            }
+        }
+
+        // =========================================================================
+        // OPEN-WORLD WALLPAPER STUDIO TUNING & SCHEDULED ROTATION ENGINE
+        // =========================================================================
+        function applyStudioAdjustments() {
+            const backdrop = document.getElementById('wallpaperBackdropLayer');
+            const scrim = document.getElementById('wallpaperScrimLayer');
+            const brightness = localStorage.getItem('fokk_wp_brightness') || '100';
+            const contrast = localStorage.getItem('fokk_wp_contrast') || '100';
+            const blur = localStorage.getItem('fokk_wp_blur') || '0';
+            const dim = localStorage.getItem('fokk_wp_dim') || '25';
+            const saturation = localStorage.getItem('fokk_wp_saturation') || '100';
+
+            if (backdrop) {
+                backdrop.style.filter = `brightness(${brightness}%) contrast(${contrast}%) saturate(${saturation}%) blur(${blur}px)`;
+            }
+            if (scrim) {
+                const dimVal = parseInt(dim, 10) / 100;
+                const isLight = document.getElementById('pageBody')?.classList.contains('light-theme');
+                if (isLight) {
+                    scrim.style.background = `linear-gradient(180deg, rgba(255,255,255,${dimVal * 0.15}) 0%, rgba(255,255,255,${dimVal * 0.55}) 100%)`;
+                } else {
+                    scrim.style.background = `linear-gradient(180deg, rgba(8,12,20,${dimVal * 0.35}) 0%, rgba(8,12,20,${dimVal * 0.7}) 50%, rgba(8,12,20,${dimVal}) 100%)`;
+                }
+            }
+        }
+
+        function switchStudioTab(tab) {
+            document.querySelectorAll('.studio-dock-btn').forEach(b => b.classList.remove('active'));
+            document.querySelectorAll('.studio-panel').forEach(p => p.classList.remove('active'));
+            if (tab === 'gallery') {
+                document.getElementById('btnStudioTabGallery')?.classList.add('active');
+                document.getElementById('studioPanelGallery')?.classList.add('active');
+            } else if (tab === 'tuning') {
+                document.getElementById('btnStudioTabTuning')?.classList.add('active');
+                document.getElementById('studioPanelTuning')?.classList.add('active');
+                loadStudioSliderValues();
+            } else if (tab === 'auto') {
+                document.getElementById('btnStudioTabAuto')?.classList.add('active');
+                document.getElementById('studioPanelAuto')?.classList.add('active');
+                loadAutoWallpaperSettingsUi();
+            }
+        }
+
+        function updateStudioSlider(type, value) {
+            if (type === 'brightness') {
+                localStorage.setItem('fokk_wp_brightness', value);
+                const el = document.getElementById('valWpBrightness'); if (el) el.textContent = value + '%';
+            } else if (type === 'contrast') {
+                localStorage.setItem('fokk_wp_contrast', value);
+                const el = document.getElementById('valWpContrast'); if (el) el.textContent = value + '%';
+            } else if (type === 'blur') {
+                localStorage.setItem('fokk_wp_blur', value);
+                const el = document.getElementById('valWpBlur'); if (el) el.textContent = value + 'px';
+            } else if (type === 'dim') {
+                localStorage.setItem('fokk_wp_dim', value);
+                const el = document.getElementById('valWpDim'); if (el) el.textContent = value + '%';
+            } else if (type === 'saturation') {
+                localStorage.setItem('fokk_wp_saturation', value);
+                const el = document.getElementById('valWpSaturation'); if (el) el.textContent = value + '%';
+            }
+            applyStudioAdjustments();
+        }
+
+        function resetStudioAdjustments() {
+            localStorage.setItem('fokk_wp_brightness', '100');
+            localStorage.setItem('fokk_wp_contrast', '100');
+            localStorage.setItem('fokk_wp_blur', '0');
+            localStorage.setItem('fokk_wp_dim', '25');
+            localStorage.setItem('fokk_wp_saturation', '100');
+            loadStudioSliderValues();
+            applyStudioAdjustments();
+            showPreviewToast('Studio optics reset to defaults');
+        }
+
+        function loadStudioSliderValues() {
+            const b = localStorage.getItem('fokk_wp_brightness') || '100';
+            const c = localStorage.getItem('fokk_wp_contrast') || '100';
+            const bl = localStorage.getItem('fokk_wp_blur') || '0';
+            const d = localStorage.getItem('fokk_wp_dim') || '25';
+            const s = localStorage.getItem('fokk_wp_saturation') || '100';
+
+            const sb = document.getElementById('sliderWpBrightness'); if (sb) sb.value = b;
+            const sc = document.getElementById('sliderWpContrast'); if (sc) sc.value = c;
+            const sbl = document.getElementById('sliderWpBlur'); if (sbl) sbl.value = bl;
+            const sd = document.getElementById('sliderWpDim'); if (sd) sd.value = d;
+            const ss = document.getElementById('sliderWpSaturation'); if (ss) ss.value = s;
+
+            const vb = document.getElementById('valWpBrightness'); if (vb) vb.textContent = b + '%';
+            const vc = document.getElementById('valWpContrast'); if (vc) vc.textContent = c + '%';
+            const vbl = document.getElementById('valWpBlur'); if (vbl) vbl.textContent = bl + 'px';
+            const vd = document.getElementById('valWpDim'); if (vd) vd.textContent = d + '%';
+            const vs = document.getElementById('valWpSaturation'); if (vs) vs.textContent = s + '%';
+        }
+
+        function toggleAutoWallpaperSetting(enabled) {
+            localStorage.setItem('fokk_auto_wp_enabled', enabled ? 'true' : 'false');
+            showPreviewToast(enabled ? 'Auto Wallpaper Rotation Enabled' : 'Auto Wallpaper Rotation Disabled');
+        }
+
+        function setAutoWpInterval(interval, btn) {
+            localStorage.setItem('fokk_auto_wp_interval', interval);
+            document.querySelectorAll('#autoIntervalPills .interval-pill').forEach(p => p.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            showPreviewToast('Rotation Interval: ' + btn.textContent);
+        }
+
+        function setAutoWpCategory(cat, btn) {
+            localStorage.setItem('fokk_auto_wp_category', cat);
+            document.querySelectorAll('#autoCategoryPills .interval-pill').forEach(p => p.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            showPreviewToast('Mood Source: ' + btn.textContent);
+        }
+
+        function loadAutoWallpaperSettingsUi() {
+            const enabled = localStorage.getItem('fokk_auto_wp_enabled') === 'true';
+            const toggle = document.getElementById('toggleAutoWp');
+            if (toggle) toggle.checked = enabled;
+
+            const interval = localStorage.getItem('fokk_auto_wp_interval') || 'new_tab';
+            document.querySelectorAll('#autoIntervalPills .interval-pill').forEach(p => {
+                p.classList.toggle('active', p.getAttribute('data-interval') === interval);
+            });
+
+            const cat = localStorage.getItem('fokk_auto_wp_category') || 'all';
+            document.querySelectorAll('#autoCategoryPills .interval-pill').forEach(p => {
+                p.classList.toggle('active', p.getAttribute('data-cat') === cat);
+            });
+        }
+
+        const curatedWallpapersList = [
+            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1511447333015-45b65e60f6d5?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=1920&q=85",
+            "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=1920&q=85"
+        ];
+
+        function triggerImmediateAutoRotate() {
+            let idx = parseInt(localStorage.getItem('fokk_auto_wp_idx') || '0', 10);
+            idx = (idx + 1) % curatedWallpapersList.length;
+            localStorage.setItem('fokk_auto_wp_idx', String(idx));
+            localStorage.setItem('fokk_auto_wp_last_time', String(Date.now()));
+            const nextUrl = curatedWallpapersList[idx];
+            applyThemeFromNative('custom', nextUrl);
+            localStorage.setItem('fokk_custom_wallpaper', nextUrl);
+            localStorage.setItem('fokk_global_theme', 'custom');
+            showPreviewToast('Wallpaper rotated (' + (idx + 1) + '/' + curatedWallpapersList.length + ')');
+        }
+
+        function checkAndExecuteAutoWallpaper() {
+            const enabled = localStorage.getItem('fokk_auto_wp_enabled') === 'true';
+            if (!enabled) return;
+            const interval = localStorage.getItem('fokk_auto_wp_interval') || 'new_tab';
+            const lastTime = parseInt(localStorage.getItem('fokk_auto_wp_last_time') || '0', 10);
+            const now = Date.now();
+
+            let shouldRotate = false;
+            if (interval === 'new_tab') {
+                shouldRotate = true;
+            } else if (interval === '15m' && now - lastTime >= 15 * 60 * 1000) {
+                shouldRotate = true;
+            } else if (interval === '1h' && now - lastTime >= 60 * 60 * 1000) {
+                shouldRotate = true;
+            } else if (interval === '6h' && now - lastTime >= 6 * 60 * 60 * 1000) {
+                shouldRotate = true;
+            } else if (interval === '24h' && now - lastTime >= 24 * 60 * 60 * 1000) {
+                shouldRotate = true;
+            }
+
+            if (shouldRotate) {
+                triggerImmediateAutoRotate();
             }
         }
 
@@ -6262,21 +6796,8 @@
         }
 
         function toggleGhostMode(e) {
-            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-            const btn = document.getElementById('heroGhostBtn');
-            if (btn) {
-                btn.style.transform = 'scale(0.92)';
-                setTimeout(() => { btn.style.transform = ''; }, 160);
-            }
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
-                window.FokkShieldBridge.toggleGhostMode();
-                return;
-            } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
-                window.FokkShieldBridge.openPrivateTabs();
-                return;
-            }
-            if (!isAppEnvironment) {
+            window.toggleGhostMode(e);
+            if (!isAppEnvironment && !window.FokkShieldBridge) {
                 const current = localStorage.getItem('fokk_ghost_mode') === 'true';
                 const next = !current;
                 localStorage.setItem('fokk_ghost_mode', String(next));
@@ -8905,6 +9426,16 @@
             if (window.applyThemeFromNative) {
                 window.applyThemeFromNative(savedTheme, '', isBridgeLight);
             }
+            try {
+                if (typeof checkAndExecuteAutoWallpaper === 'function') {
+                    checkAndExecuteAutoWallpaper();
+                }
+                setInterval(function() {
+                    if (typeof checkAndExecuteAutoWallpaper === 'function') {
+                        checkAndExecuteAutoWallpaper();
+                    }
+                }, 20000);
+            } catch (e) {}
         } catch (e) {}
         setTimeout(initCommandCard, 80);
         setTimeout(initCommandCard, 350);
