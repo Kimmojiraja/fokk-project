@@ -4454,60 +4454,29 @@
 
     </style>
     <script>
-        // 0ms Instant Actions - Defined in <head> so buttons respond immediately upon rendering
+        // Direct Action Handlers - Pure clean logic matching news button, zero pointerdown interference
         (function() {
-            var lastActionTimes = {};
-            function throttleAction(key, delayMs) {
-                var now = Date.now();
-                if (lastActionTimes[key] && now - lastActionTimes[key] < delayMs) return false;
-                lastActionTimes[key] = now;
-                return true;
-            }
-
-            function invokeBridgeWithRetry(methodName, maxRetries) {
-                var retries = 0;
-                function attempt() {
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge[methodName] === 'function') {
-                        try { window.FokkShieldBridge[methodName](); } catch(e) {}
-                        return;
-                    }
-                    if (retries < (maxRetries || 12)) {
-                        retries++;
-                        setTimeout(attempt, 35);
-                    }
-                }
-                attempt();
-            }
-
-            window.toggleCommandMenu = function(e) {
-                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                if (!throttleAction('menu', 450)) return;
-
+            window.toggleCommandMenu = function() {
+                if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
                     window.FokkShieldBridge.openMenu();
                     return;
                 }
-                invokeBridgeWithRetry('openMenu', 15);
+                var popover = document.getElementById('commandMenuPopover');
+                if (popover) popover.classList.toggle('active');
             };
 
-            window.triggerTabsAction = function(e) {
-                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                if (!throttleAction('tabs', 450)) return;
-
+            window.triggerTabsAction = function() {
+                if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
                     window.FokkShieldBridge.openTabs();
                     return;
                 }
-                invokeBridgeWithRetry('openTabs', 15);
+                if (typeof showPreviewToast === 'function') showPreviewToast('Tabs Overview');
             };
 
-            window.toggleGhostMode = function(e) {
-                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                if (!throttleAction('ghost', 450)) return;
-
+            window.toggleGhostMode = function() {
+                if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
                 var btn = document.getElementById('heroGhostBtn');
                 if (btn) {
                     btn.style.transform = 'scale(0.92)';
@@ -4516,11 +4485,19 @@
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
                     window.FokkShieldBridge.toggleGhostMode();
                     return;
-                } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
+                }
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
                     window.FokkShieldBridge.openPrivateTabs();
                     return;
                 }
-                invokeBridgeWithRetry('toggleGhostMode', 15);
+                var body = document.getElementById('pageBody');
+                if (body) {
+                    var next = !body.classList.contains('incognito-stealth-mode');
+                    body.classList.toggle('incognito-stealth-mode', next);
+                    if (typeof showPreviewToast === 'function') {
+                        showPreviewToast(next ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
+                    }
+                }
             };
 
             window.updateTabBadgeFromNative = function(cnt) {
@@ -4531,41 +4508,13 @@
             };
 
             window.triggerVoiceAction = function() {
+                if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.startVoiceSearch === 'function') {
                     window.FokkShieldBridge.startVoiceSearch();
+                } else if (typeof showPreviewToast === 'function') {
+                    showPreviewToast('Voice search listening...');
                 }
             };
-
-            function bindInstantButton(id, handler) {
-                var el = document.getElementById(id);
-                if (el && !el._hasInstantHandler) {
-                    el._hasInstantHandler = true;
-                    el.addEventListener('pointerdown', function(e) {
-                        el._lastPointerDown = Date.now();
-                        el.style.transform = 'scale(0.92)';
-                        setTimeout(function() { el.style.transform = ''; }, 160);
-                        handler(e);
-                    }, { passive: false });
-                    el.addEventListener('click', function(e) {
-                        if (el._lastPointerDown && Date.now() - el._lastPointerDown < 500) {
-                            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-                            if (e && typeof e.preventDefault === 'function') e.preventDefault();
-                            return;
-                        }
-                        handler(e);
-                    }, { passive: false });
-                }
-            }
-            function initEarlyButtons() {
-                bindInstantButton('commandMenuBtn', window.toggleCommandMenu);
-                bindInstantButton('commandTabsBtn', window.triggerTabsAction);
-                bindInstantButton('heroGhostBtn', window.toggleGhostMode);
-            }
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', initEarlyButtons);
-            } else {
-                initEarlyButtons();
-            }
         })();
     </script>
 </head>
@@ -4589,7 +4538,7 @@
                     <line x1="9.5" y1="16.5" x2="18" y2="16.5"/>
                 </svg>
             </button>
-            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode(event)" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
+            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode()" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
                     <!-- Fedora Crown -->
                     <path d="M6 11.5 L7.8 4.8 C8.2 3.8 9.5 3.8 12 3.8 C14.5 3.8 15.8 3.8 16.2 4.8 L18 11.5 Z" fill="#FFFFFF" stroke="none"/>
@@ -4655,12 +4604,12 @@
                 <div class="command-action-divider"></div>
 
                 <!-- Tabs Badge -->
-                <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" onclick="triggerTabsAction(event)" title="Open Tabs">
+                <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" onclick="triggerTabsAction()" title="Open Tabs">
                     <span class="tab-badge-num" id="tabBadgeNumber">1</span>
                 </button>
 
                 <!-- Three-Dots Menu (Triangular 3-dots matching reference image) -->
-                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu">
+                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu()" title="Options Menu">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="#FFFFFF">
                         <circle cx="12" cy="6.5" r="2.8" fill="#FFFFFF"/>
                         <circle cx="6.5" cy="16.5" r="2.8" fill="#FFFFFF"/>
@@ -4677,39 +4626,39 @@
 
             <!-- Three-Dots Quick Menu Popover -->
             <div class="command-menu-popover" id="commandMenuPopover">
-                <div class="popover-menu-item" onclick="openNativeMenuAction(event)">
+                <div class="popover-menu-item" onclick="openNativeMenuAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span>Browser Menu &amp; Features</span>
                 </div>
-                <div class="popover-menu-item" onclick="openFavoritesAction(event)">
+                <div class="popover-menu-item" onclick="openFavoritesAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                     <span>Favorites</span>
                 </div>
-                <div class="popover-menu-item" onclick="openHistoryAction(event)">
+                <div class="popover-menu-item" onclick="openHistoryAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                     <span>Browsing History</span>
                 </div>
-                <div class="popover-menu-item" onclick="openShieldAction(event)">
+                <div class="popover-menu-item" onclick="openShieldAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <span>AdShield Defense</span>
                 </div>
-                <div class="popover-menu-item" onclick="openWallpapersCustomizer(event)">
+                <div class="popover-menu-item" onclick="openWallpapersCustomizer()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/></svg>
                     <span>Wallpapers &amp; Themes</span>
                 </div>
-                <div class="popover-menu-item" onclick="triggerBurnSessionAction(event)">
+                <div class="popover-menu-item" onclick="triggerBurnSessionAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
                     <span>Burn Session</span>
                 </div>
-                <div class="popover-menu-item" onclick="triggerDownloadsAction(event)">
+                <div class="popover-menu-item" onclick="triggerDownloadsAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     <span>Downloads</span>
                 </div>
-                <div class="popover-menu-item" onclick="openSettingsAction(event)">
+                <div class="popover-menu-item" onclick="openSettingsAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span>Settings</span>
                 </div>
-                <div class="popover-menu-item" onclick="triggerNewTabAction(event)">
+                <div class="popover-menu-item" onclick="triggerNewTabAction()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#E2E8F0" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                     <span>New Tab</span>
                 </div>
@@ -4789,18 +4738,18 @@
 
         <!-- FOUR HOME ESSENTIALS: sleek circular action discs with strictly black icons matching reference image -->
         <div class="home-essentials-strip" aria-label="Quick actions">
-            <button class="home-essential" onclick="openFavoritesAction(event)" title="Favorites" aria-label="Favorites">
+            <button class="home-essential" onclick="openFavoritesAction()" title="Favorites" aria-label="Favorites">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="#FFFFFF">
                     <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
                 </svg>
             </button>
-            <button class="home-essential" onclick="openShieldAction(event)" title="Fokk Shield Defense" aria-label="Fokk Shield">
+            <button class="home-essential" onclick="openShieldAction()" title="Fokk Shield Defense" aria-label="Fokk Shield">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
                     <path d="M12 2L4 5.5v6c0 5.5 3.4 10.7 8 12.5 4.6-1.8 8-7 8-12.5v-6L12 2z" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
                     <path d="M9 12.2l2.2 2.3 4.3-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </button>
-            <button class="home-essential" onclick="openNativeMenuAction(event)" title="Browser Menu & Features" aria-label="Browser Menu">
+            <button class="home-essential" onclick="openNativeMenuAction()" title="Browser Menu & Features" aria-label="Browser Menu">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
                     <circle cx="6" cy="6" r="2.2" fill="#FFFFFF"/>
                     <circle cx="12" cy="6" r="2.2" fill="#FFFFFF"/>
@@ -4924,13 +4873,9 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 <span>Back</span>
             </button>
-            <div class="open-world-title-wrap">
-                <span class="pulse-bar-title">Wallpaper Studio</span>
-                <span class="open-world-badge">Open World</span>
-            </div>
             <div style="display:flex; align-items:center; gap:6px; margin-left:auto;">
-                <button class="pulse-customize-btn studio-upload-btn" onclick="triggerCustomWallpaperUpload()" style="display:inline-flex; align-items:center; gap:5px; background:rgba(0,229,255,0.16) !important; color:#00E5FF !important; border:1px solid rgba(0,229,255,0.35) !important;" title="Upload image from device to set as wallpaper">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <button class="pulse-customize-btn studio-upload-btn" onclick="triggerCustomWallpaperUpload()" style="display:inline-flex; align-items:center; gap:6px; background:transparent !important; color:#00E5FF !important; border:none !important; box-shadow:none !important; padding:6px 8px; font-weight:600; font-size:13.5px; cursor:pointer;" title="Upload image from device to set as wallpaper">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00E5FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                     <span>Upload Image</span>
                 </button>
             </div>
@@ -5619,8 +5564,8 @@
             if (popover) popover.classList.toggle('active');
         }
 
-        function openNativeMenuAction(e) {
-            window.toggleCommandMenu(e);
+        function openNativeMenuAction() {
+            toggleCommandMenu();
         }
 
         function selectSearchEngine(engKey) {
@@ -5896,11 +5841,7 @@
             }
         }
 
-        function triggerBurnSessionAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
+        function triggerBurnSessionAction() {
             if (navigator.vibrate) try { navigator.vibrate(25); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
@@ -5911,18 +5852,14 @@
             }
         }
 
-        function triggerDownloadsAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
+        function triggerDownloadsAction() {
             if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openDownloads === 'function') {
                 window.FokkShieldBridge.openDownloads();
             } else {
-                showPreviewToast('Downloads are unavailable');
+                showPreviewToast('Downloads');
             }
         }
 
@@ -6103,27 +6040,23 @@
             }
         }
 
-        function openFavoritesAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openFavoritesAction() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openBookmarks === 'function') {
                 window.FokkShieldBridge.openBookmarks();
                 return;
             }
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openFavorites === 'function') {
+                window.FokkShieldBridge.openFavorites();
+                return;
+            }
             if (!isAppEnvironment) showPreviewToast('Bookmarks & Saved Pages');
         }
 
-        function openHistoryAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openHistoryAction() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openHistory === 'function') {
@@ -6133,12 +6066,8 @@
             if (!isAppEnvironment) showPreviewToast('Browsing History');
         }
 
-        function openShieldAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openShieldAction() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openShieldDashboard === 'function') {
@@ -6148,12 +6077,8 @@
             if (!isAppEnvironment) showPreviewToast('AdShield Defense');
         }
 
-        function openDualScreenAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openDualScreenAction() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openDualScreen === 'function') {
@@ -6163,12 +6088,8 @@
             if (!isAppEnvironment) showPreviewToast('Dual Screen Multitasking');
         }
 
-        function openSettingsAction(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openSettingsAction() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openSettings === 'function') {
@@ -6178,16 +6099,11 @@
             if (!isAppEnvironment) showPreviewToast('Settings');
         }
 
-
-        function openWallpapersCustomizer(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openWallpapersCustomizer() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            openVisualHub(e);
+            openVisualHub();
         }
 
         function openShortcutsManager() {
@@ -6520,6 +6436,8 @@
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
                 window.FokkShieldBridge.setGlobalTheme(type);
             }
+            if (typeof showPreviewToast === 'function') showPreviewToast('Wallpaper updated');
+            closeVisualHub();
         }
 
         // =========================================================================
@@ -7894,12 +7812,8 @@
         let visualHasMore = true;
         const seenVisualUrls = new Set();
 
-        function openVisualHub(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+        function openVisualHub() {
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             visualPage = 1;
             visualHasMore = true;
             try { history.pushState({ modal: 'visualHub' }, ''); } catch (err) {}
@@ -8021,9 +7935,14 @@
                             <span class="visual-card-title">${item.title}</span>
                             <span class="visual-card-sub">${item.sub}</span>
                         </div>
-                        <button class="visual-card-more-btn" title="Options" onclick="openVisualActionSheet(event, '${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="12" r="2"/></svg>
-                        </button>
+                        <div style="display:flex; align-items:center; gap:2px; margin-left:auto;">
+                            <button class="visual-card-more-btn" title="Apply as Wallpaper" onclick="event.stopPropagation(); selectVisualWallpaper('${safeTitle}', '${safeUrl}', '${safeCat}')" style="color:#00E5FF; padding:4px;">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                            </button>
+                            <button class="visual-card-more-btn" title="Options" onclick="openVisualActionSheet(event, '${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="12" r="2"/></svg>
+                            </button>
+                        </div>
                     </div>
                 `;
                 grid.appendChild(card);
@@ -8288,26 +8207,37 @@
 
         function selectVisualWallpaper(title, imgUrl, cat) {
             recordInterest(cat || 'wallpapers', 4);
-            if (confirm(`Apply "${title}" as your Fokk Startpage Wallpaper?`)) {
-                try {
-                    localStorage.setItem('fokk_custom_wallpaper', imgUrl);
-                    localStorage.setItem('fokk_global_theme', 'custom');
-                    if (typeof window.applyThemeFromNative === 'function') {
-                        window.applyThemeFromNative('custom', imgUrl);
-                    }
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
-                        window.FokkShieldBridge.setCustomWallpaper(imgUrl);
-                    }
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
-                        window.FokkShieldBridge.setGlobalTheme('custom');
-                    }
-                    showPreviewToast('Wallpaper applied to startpage');
-                    closeVisualLightbox();
-                    closeVisualHub();
-                } catch (e) {
-                    console.error("selectVisualWallpaper error", e);
-                    showPreviewToast('Wallpaper applied to startpage');
+            try {
+                localStorage.setItem('fokk_custom_wallpaper', imgUrl);
+                localStorage.setItem('fokk_global_theme', 'custom');
+                const backdropLayer = document.getElementById('wallpaperBackdropLayer');
+                if (backdropLayer) {
+                    backdropLayer.style.backgroundImage = 'url("' + imgUrl + '")';
+                    backdropLayer.style.opacity = '1';
                 }
+                const body = document.getElementById('pageBody');
+                if (body) {
+                    body.classList.add('has-custom-wp');
+                    body.style.backgroundImage = 'none';
+                }
+                if (typeof window.applyThemeFromNative === 'function') {
+                    window.applyThemeFromNative('custom', imgUrl);
+                }
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
+                    window.FokkShieldBridge.setCustomWallpaper(imgUrl);
+                }
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
+                    window.FokkShieldBridge.setGlobalTheme('custom');
+                }
+                if (typeof applyStudioAdjustments === 'function') {
+                    applyStudioAdjustments();
+                }
+                showPreviewToast('Wallpaper applied to startpage');
+                closeVisualLightbox();
+                closeVisualHub();
+            } catch (e) {
+                console.error("selectVisualWallpaper error", e);
+                showPreviewToast('Wallpaper applied to startpage');
             }
         }
 
