@@ -199,12 +199,11 @@ open class MediaHubActivity : AppCompatActivity() {
     protected open val privateProfileConfigurationReady: Boolean = true
 
     enum class SearchEngine(val displayName: String, val searchUrl: String, val iconRes: Int) {
-        FOKK("Fokk Search", "https://fokk.org/search?q=", R.drawable.ic_engine_fokk),
+        BING("Bing", "https://www.bing.com/search?q=", R.drawable.ic_engine_bing),
         GOOGLE("Google", "https://www.google.com/search?q=", R.drawable.ic_engine_google),
         DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=", R.drawable.ic_engine_duckduckgo),
         YAHOO("Yahoo", "https://search.yahoo.com/search?p=", R.drawable.ic_engine_yahoo),
-        ECOSIA("Ecosia", "https://www.ecosia.org/search?q=", R.drawable.ic_engine_ecosia),
-        BING("Bing", "https://www.bing.com/search?q=", R.drawable.ic_engine_bing)
+        ECOSIA("Ecosia", "https://www.ecosia.org/search?q=", R.drawable.ic_engine_ecosia)
     }
 
     data class BrowserTab(
@@ -807,7 +806,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private var currentSearchEngine: SearchEngine = SearchEngine.FOKK
+    private var currentSearchEngine: SearchEngine = SearchEngine.BING
 
     private var cachedTrendingTopicsJson: String = """
         [
@@ -1381,12 +1380,12 @@ open class MediaHubActivity : AppCompatActivity() {
         binding = ActivityMediaHubBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        val savedEngineName = prefs.getString(PREF_SEARCH_ENGINE, SearchEngine.FOKK.name)
+        val savedEngineName = prefs.getString(PREF_SEARCH_ENGINE, SearchEngine.BING.name)
         currentSearchEngine = try {
-            val name = savedEngineName ?: SearchEngine.FOKK.name
-            if (name == "BRAVE" || name == "STARTPAGE") SearchEngine.YAHOO else SearchEngine.valueOf(name)
+            val name = savedEngineName ?: SearchEngine.BING.name
+            if (name == "BRAVE" || name == "STARTPAGE" || name == "FOKK") SearchEngine.BING else SearchEngine.valueOf(name)
         } catch (e: Exception) {
-            SearchEngine.FOKK
+            SearchEngine.BING
         }
         applySearchEngine(currentSearchEngine)
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
@@ -1923,6 +1922,52 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             } catch (_: Exception) {}
+        }
+
+        @JavascriptInterface
+        fun nativeHttp(urlStr: String, method: String?, postBody: String?, headersJson: String?): String {
+            try {
+                val uri = java.net.URI(urlStr)
+                val scheme = uri.scheme?.lowercase(Locale.ROOT)
+                if (scheme != "http" && scheme != "https") return ""
+                val host = uri.host?.lowercase(Locale.ROOT) ?: return ""
+                if (host == "localhost" || host.endsWith(".internal") || host.endsWith(".local") || host == "127.0.0.1") return ""
+
+                val conn = URL(urlStr).openConnection() as HttpURLConnection
+                conn.connectTimeout = 6500
+                conn.readTimeout = 6500
+                conn.instanceFollowRedirects = true
+                val m = (method ?: "GET").uppercase(Locale.ROOT)
+                conn.requestMethod = m
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                conn.setRequestProperty("Accept-Encoding", "gzip, deflate")
+
+                if (!headersJson.isNullOrBlank()) {
+                    try {
+                        val hj = org.json.JSONObject(headersJson)
+                        val keys = hj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            conn.setRequestProperty(k, hj.getString(k))
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (m == "POST" && !postBody.isNullOrBlank()) {
+                    conn.doOutput = true
+                    val bytes = postBody.toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+                    conn.outputStream.use { os -> os.write(bytes) }
+                }
+
+                val code = conn.responseCode
+                val stream = if (code in 200..399) conn.inputStream else conn.errorStream ?: return ""
+                val enc = conn.contentEncoding?.lowercase(Locale.ROOT).orEmpty()
+                val decodedStream = if (enc == "gzip") java.util.zip.GZIPInputStream(stream) else stream
+
+                return decodedStream.bufferedReader(java.nio.charset.StandardCharsets.UTF_8).use { it.readText() }
+            } catch (e: Exception) {
+                return ""
+            }
         }
 
         @JavascriptInterface
@@ -5822,12 +5867,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 imgLogo.setImageResource(engine.iconRes)
                 textName.text = engine.displayName
                 textDesc.text = when (engine) {
-                    SearchEngine.FOKK -> "Privacy-First AI & Web Intelligence • Zero Profiling"
-                    SearchEngine.ECOSIA -> "Trees & Climate Action • 100% Green"
+                    SearchEngine.BING -> "Microsoft Bing • Global Web & AI Copilot"
+                    SearchEngine.GOOGLE -> "Comprehensive Global Index"
                     SearchEngine.DUCKDUCKGO -> "Private Search • Zero Tracker Profiling"
                     SearchEngine.YAHOO -> "Yahoo Search • News, Finance & Web Results"
-                    SearchEngine.GOOGLE -> "Comprehensive Global Index"
-                    SearchEngine.BING -> "Microsoft Bing • Global Web & AI Copilot"
+                    SearchEngine.ECOSIA -> "Trees & Climate Action • 100% Green"
                 }
                 radioBtn.isChecked = (engine == currentSearchEngine)
                 return row
@@ -7830,7 +7874,6 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         fun updateEngineRadios(selected: SearchEngine) {
-            b.radioEngineFokk.isChecked = selected == SearchEngine.FOKK
             b.radioEngineBing.isChecked = selected == SearchEngine.BING
             b.radioEngineEcosia.isChecked = selected == SearchEngine.ECOSIA
             b.radioEngineDdg.isChecked = selected == SearchEngine.DUCKDUCKGO
@@ -7847,7 +7890,6 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, "Search engine set to ${engine.displayName}", Toast.LENGTH_SHORT).show()
         }
 
-        b.rowEngineFokk.setOnClickListener { selectEngine(SearchEngine.FOKK) }
         b.rowEngineBing.setOnClickListener { selectEngine(SearchEngine.BING) }
         b.rowEngineEcosia.setOnClickListener { selectEngine(SearchEngine.ECOSIA) }
         b.rowEngineDdg.setOnClickListener { selectEngine(SearchEngine.DUCKDUCKGO) }

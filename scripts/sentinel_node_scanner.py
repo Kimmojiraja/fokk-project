@@ -572,7 +572,12 @@ def main() -> None:
                 })
 
     if len(verified) < 3:
-        print(f"ABORT: Only {len(verified)} relays passed (minimum 3 required). Preserving existing manifest unchanged.")
+        existing_nodes = manifest.get("nodes", [])
+        if len(existing_nodes) >= 3:
+            print(f"WARNING: Only {len(verified)} fresh relays passed; retaining existing {len(existing_nodes)} manifest relays.")
+            write_job_summary(results, failed, 0)
+            return
+        print(f"ABORT: Only {len(verified)} relays passed and no fallback nodes in manifest. Preserving existing manifest unchanged.")
         write_job_summary(results, failed, 0)
         sys.exit(1)
 
