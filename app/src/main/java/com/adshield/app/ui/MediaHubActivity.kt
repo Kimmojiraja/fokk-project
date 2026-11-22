@@ -122,6 +122,13 @@ import com.adshield.app.databinding.SheetGeneralSettingsBinding
 import com.adshield.app.databinding.SheetShieldSettingsBinding
 import com.adshield.app.databinding.SheetMediaHubSettingsBinding
 import com.adshield.app.databinding.SheetVaultSettingsBinding
+import com.adshield.app.databinding.SheetSovereignVaultBinding
+import com.adshield.app.databinding.ItemVaultTotpBinding
+import com.adshield.app.databinding.ItemVaultCredentialBinding
+import com.adshield.app.databinding.SheetMediaHubBinding
+import com.adshield.app.databinding.ItemMediaVaultBinding
+import com.adshield.app.engine.FokkSovereignVault
+import com.adshield.app.engine.FokkMediaVault
 import com.adshield.app.databinding.SheetAboutCommunityBinding
 import com.adshield.app.databinding.SheetFundraisingContributeBinding
 import com.adshield.app.model.DnsOverHttpsEngine
@@ -5389,19 +5396,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         binding.chipMediaDetected.setOnClickListener {
-            val stream = currentDetectedVideoStream
-            if (stream != null) {
-                val tabIsPrivate = activeTab?.isPrivate == true
-                showDownloadOptions(
-                    downloadUrl = stream.url,
-                    userAgent = cleanMobileUa,
-                    contentDisposition = null,
-                    mimeType = "video/*",
-                    isPrivate = tabIsPrivate,
-                    sourceUrl = activeWebView?.url.orEmpty(),
-                    allowThirdPartyCookies = true
-                )
-            }
+            showMediaHubDialog()
         }
 
         binding.urlInput.setOnEditorActionListener { _, actionId, _ ->
@@ -6961,7 +6956,7 @@ open class MediaHubActivity : AppCompatActivity() {
         // Feature Hub rows: text color + light circle icon backgrounds
         listOf(
             b.rowNavFundraising, b.rowNavGeneral, b.rowNavShield,
-            b.rowNavVault, b.rowNavExtensions, b.rowNavShieldStatus,
+            b.rowNavVault, b.rowNavMediaHub, b.rowNavExtensions, b.rowNavShieldStatus,
             b.rowNavAbout
         ).forEach { row ->
             for (i in 0 until row.childCount) {
@@ -7836,7 +7831,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.rowNavVault.setOnClickListener {
             dialog.dismiss()
-            showVaultSettingsDialog()
+            showSovereignVaultDialog()
+        }
+
+        sheetBinding.rowNavMediaHub.setOnClickListener {
+            dialog.dismiss()
+            showMediaHubDialog()
         }
 
         sheetBinding.rowNavExtensions.setOnClickListener {
@@ -8051,70 +8051,401 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun showVaultSettingsDialog() {
+    private fun showSovereignVaultDialog(forceDecoy: Boolean = false) {
+        val isBiometricEnabled = prefs.getBoolean(PREF_BIOMETRIC_PRIVATE_TABS, false)
+        if (isBiometricEnabled && !forceDecoy) {
+            authenticateUser(
+                title = "Unlock Sovereign Vault",
+                subtitle = "Biometric or device PIN verification required",
+                onSuccess = { openSovereignVaultSheet(isDecoy = false) },
+                onFail = {
+                    Toast.makeText(this, "Vault unlock cancelled", Toast.LENGTH_SHORT).show()
+                }
+            )
+        } else {
+            openSovereignVaultSheet(isDecoy = forceDecoy)
+        }
+    }
+
+    private fun openSovereignVaultSheet(isDecoy: Boolean) {
         val dialog = BottomSheetDialog(this)
-        val b = SheetVaultSettingsBinding.inflate(layoutInflater)
+        val b = SheetSovereignVaultBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
         if (isAppInLightMode()) {
             applyLightThemeToSheet(b.root, dialog)
         }
 
-        b.btnCloseVaultSettings.setOnClickListener { dialog.dismiss() }
+        try {
+            val behavior = BottomSheetBehavior.from(b.root.parent as View)
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            behavior.skipCollapsed = true
+        } catch (_: Exception) {}
 
-        b.switchBiometricLock.isChecked = prefs.getBoolean(PREF_BIOMETRIC_PRIVATE_TABS, false)
-        b.switchBiometricLock.setOnClickListener {
-            val target = b.switchBiometricLock.isChecked
+        b.btnCloseSovereignVault.setOnClickListener { dialog.dismiss() }
+
+        fun selectTab(tabIndex: Int) {
+            b.tabVaultTotp.setBackgroundResource(if (tabIndex == 0) R.drawable.bg_ai_tab_selected else 0)
+            b.tabVaultTotp.setTextColor(if (tabIndex == 0) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.tabVaultCreds.setBackgroundResource(if (tabIndex == 1) R.drawable.bg_ai_tab_selected else 0)
+            b.tabVaultCreds.setTextColor(if (tabIndex == 1) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.tabVaultSecurity.setBackgroundResource(if (tabIndex == 2) R.drawable.bg_ai_tab_selected else 0)
+            b.tabVaultSecurity.setTextColor(if (tabIndex == 2) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.layoutTabTotp.visibility = if (tabIndex == 0) View.VISIBLE else View.GONE
+            b.layoutTabCreds.visibility = if (tabIndex == 1) View.VISIBLE else View.GONE
+            b.layoutTabSecurity.visibility = if (tabIndex == 2) View.VISIBLE else View.GONE
+        }
+
+        b.tabVaultTotp.setOnClickListener { selectTab(0) }
+        b.tabVaultCreds.setOnClickListener { selectTab(1) }
+        b.tabVaultSecurity.setOnClickListener { selectTab(2) }
+
+        // --- TAB 1: 2FA TOTP TOKENS ---
+        val totpBindings = mutableListOf<Pair<FokkSovereignVault.TotpItem, ItemVaultTotpBinding>>()
+        fun refreshTotpList() {
+            b.containerTotpCards.removeAllViews()
+            totpBindings.clear()
+            val items = FokkSovereignVault.getTotpItems(this, isDecoy)
+            b.textTotpEmptyState.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+
+            items.forEach { item ->
+                val itemBinding = ItemVaultTotpBinding.inflate(layoutInflater, b.containerTotpCards, false)
+                itemBinding.textTotpIssuer.text = item.issuer
+                itemBinding.textTotpAccount.text = if (item.account.isNotBlank()) item.account else "Default Profile"
+
+                val code = item.currentCode()
+                itemBinding.textTotpCode.text = if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3)}" else code
+                val secs = item.secondsRemaining()
+                itemBinding.textTotpTimer.text = "${secs}s"
+                itemBinding.textTotpTimer.setTextColor(if (secs <= 5) Color.parseColor("#EF4444") else Color.parseColor("#10B981"))
+
+                itemBinding.btnCopyTotp.setOnClickListener {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("TOTP Code", item.currentCode()))
+                    Toast.makeText(this, "Copied ${item.issuer} 2FA code", Toast.LENGTH_SHORT).show()
+                }
+
+                itemBinding.btnDeleteTotp.setOnClickListener {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Delete 2FA Token")
+                        .setMessage("Remove '${item.issuer}' (${item.account}) from your Sovereign Vault?")
+                        .setPositiveButton("Delete") { _, _ ->
+                            FokkSovereignVault.deleteTotpItem(this, item.id, isDecoy)
+                            refreshTotpList()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+
+                b.containerTotpCards.addView(itemBinding.root)
+                totpBindings.add(Pair(item, itemBinding))
+            }
+        }
+
+        refreshTotpList()
+
+        // 1-second rolling timer loop for TOTP codes
+        val tickerHandler = Handler(Looper.getMainLooper())
+        val tickerRunnable = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                totpBindings.forEach { (item, itemBinding) ->
+                    val code = item.currentCode()
+                    itemBinding.textTotpCode.text = if (code.length == 6) "${code.substring(0, 3)} ${code.substring(3)}" else code
+                    val secs = item.secondsRemaining()
+                    itemBinding.textTotpTimer.text = "${secs}s"
+                    itemBinding.textTotpTimer.setTextColor(if (secs <= 5) Color.parseColor("#EF4444") else Color.parseColor("#10B981"))
+                }
+                tickerHandler.postDelayed(this, 1000)
+            }
+        }
+        tickerHandler.postDelayed(tickerRunnable, 1000)
+        dialog.setOnDismissListener { tickerHandler.removeCallbacks(tickerRunnable) }
+
+        // Add 2FA Token
+        b.btnAddTotpToken.setOnClickListener {
+            val addDialogView = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(50, 40, 50, 20)
+            }
+            val editUriOrSecret = EditText(this).apply {
+                hint = "Paste otpauth://... URI or Secret Key"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            val editIssuer = EditText(this).apply {
+                hint = "Service / Issuer (e.g. Google, GitHub)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            val editAccount = EditText(this).apply {
+                hint = "Account / Username (e.g. user@gmail.com)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            addDialogView.addView(editUriOrSecret)
+            addDialogView.addView(editIssuer)
+            addDialogView.addView(editAccount)
+
+            editUriOrSecret.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val raw = s?.toString()?.trim().orEmpty()
+                    if (raw.startsWith("otpauth://", ignoreCase = true)) {
+                        val parsed = FokkSovereignVault.parseOtpAuthUri(raw)
+                        if (parsed != null) {
+                            editIssuer.setText(parsed.issuer)
+                            editAccount.setText(parsed.account)
+                        }
+                    }
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Add 2FA Token")
+                .setView(addDialogView)
+                .setPositiveButton("Save Token") { _, _ ->
+                    val rawInput = editUriOrSecret.text.toString().trim()
+                    if (rawInput.startsWith("otpauth://", ignoreCase = true)) {
+                        val parsed = FokkSovereignVault.parseOtpAuthUri(rawInput)
+                        if (parsed != null) {
+                            val finalItem = parsed.copy(
+                                issuer = editIssuer.text.toString().trim().ifBlank { parsed.issuer },
+                                account = editAccount.text.toString().trim().ifBlank { parsed.account }
+                            )
+                            FokkSovereignVault.addTotpItem(this, finalItem, isDecoy)
+                            refreshTotpList()
+                            Toast.makeText(this, "2FA token added for ${finalItem.issuer}", Toast.LENGTH_SHORT).show()
+                            return@setPositiveButton
+                        }
+                    }
+                    val secret = rawInput.replace(" ", "").uppercase()
+                    val issuer = editIssuer.text.toString().trim().ifBlank { "Service" }
+                    val account = editAccount.text.toString().trim().ifBlank { "Account" }
+                    if (secret.isNotBlank()) {
+                        val newItem = FokkSovereignVault.TotpItem(
+                            id = java.util.UUID.randomUUID().toString(),
+                            issuer = issuer,
+                            account = account,
+                            secret = secret
+                        )
+                        FokkSovereignVault.addTotpItem(this, newItem, isDecoy)
+                        refreshTotpList()
+                        Toast.makeText(this, "2FA token added for $issuer", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Please enter a valid secret key or otpauth:// URI", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        // --- TAB 2: PASSWORDS & PASSKEYS ---
+        fun refreshCredList() {
+            b.containerCredCards.removeAllViews()
+            val creds = FokkSovereignVault.getCredentials(this, isDecoy)
+            b.textCredEmptyState.visibility = if (creds.isEmpty()) View.VISIBLE else View.GONE
+
+            creds.forEach { cred ->
+                val credBinding = ItemVaultCredentialBinding.inflate(layoutInflater, b.containerCredCards, false)
+                credBinding.textCredTitle.text = cred.title
+                credBinding.textCredUrl.text = if (cred.url.isNotBlank()) cred.url else "Saved Credential"
+                credBinding.textCredUsername.text = cred.username
+                var isPasswordVisible = false
+                credBinding.textCredPassword.text = "••••••••••••"
+
+                credBinding.btnTogglePasswordVisibility.setOnClickListener {
+                    isPasswordVisible = !isPasswordVisible
+                    credBinding.textCredPassword.text = if (isPasswordVisible) cred.password else "••••••••••••"
+                    credBinding.btnTogglePasswordVisibility.setImageResource(
+                        if (isPasswordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                    )
+                }
+
+                credBinding.btnCopyUsername.setOnClickListener {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Username", cred.username))
+                    Toast.makeText(this, "Username copied", Toast.LENGTH_SHORT).show()
+                }
+
+                credBinding.btnCopyPassword.setOnClickListener {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Password", cred.password))
+                    Toast.makeText(this, "Password copied securely", Toast.LENGTH_SHORT).show()
+                }
+
+                credBinding.btnDeleteCred.setOnClickListener {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Delete Credential")
+                        .setMessage("Are you sure you want to delete '${cred.title}'?")
+                        .setPositiveButton("Delete") { _, _ ->
+                            FokkSovereignVault.deleteCredential(this, cred.id, isDecoy)
+                            refreshCredList()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                }
+
+                b.containerCredCards.addView(credBinding.root)
+            }
+        }
+
+        refreshCredList()
+
+        // Generate Password Tool Button
+        b.btnGeneratePasswordTool.setOnClickListener {
+            val pass = FokkSovereignVault.generatePassword(16, useUpper = true, useLower = true, useDigits = true, useSymbols = true)
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Generated Secure Password")
+                .setMessage(pass)
+                .setPositiveButton("Copy to Clipboard") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("Generated Password", pass))
+                    Toast.makeText(this, "Strong password copied!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+
+        // Add Credential Button
+        b.btnAddCredential.setOnClickListener {
+            val addLayout = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(50, 40, 50, 20)
+            }
+            val editTitle = EditText(this).apply {
+                hint = "Site Name / App (e.g. ProtonMail, GitHub)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            val editUrl = EditText(this).apply {
+                hint = "URL / Domain (optional)"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+                val currentDomain = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }.orEmpty()
+                if (currentDomain.isNotBlank() && !currentDomain.contains("android_asset")) {
+                    setText(currentDomain)
+                }
+            }
+            val editUser = EditText(this).apply {
+                hint = "Username / Email"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            val editPass = EditText(this).apply {
+                hint = "Password"
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.parseColor("#94A3B8"))
+                textSize = 14f
+            }
+            val btnGenInDialog = Button(this).apply {
+                text = "⚡ Generate Strong Password"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnClickListener {
+                    val strong = FokkSovereignVault.generatePassword(16)
+                    editPass.setText(strong)
+                }
+            }
+            addLayout.addView(editTitle)
+            addLayout.addView(editUrl)
+            addLayout.addView(editUser)
+            addLayout.addView(editPass)
+            addLayout.addView(btnGenInDialog)
+
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Store New Credential")
+                .setView(addLayout)
+                .setPositiveButton("Save") { _, _ ->
+                    val title = editTitle.text.toString().trim().ifBlank { editUrl.text.toString().trim().ifBlank { "Credential" } }
+                    val user = editUser.text.toString().trim()
+                    val pass = editPass.text.toString()
+                    val url = editUrl.text.toString().trim()
+
+                    if (user.isNotBlank() || pass.isNotBlank()) {
+                        FokkSovereignVault.addCredential(
+                            this,
+                            FokkSovereignVault.CredentialItem(
+                                id = java.util.UUID.randomUUID().toString(),
+                                title = title,
+                                url = url,
+                                username = user,
+                                password = pass
+                            ),
+                            isDecoy
+                        )
+                        refreshCredList()
+                        Toast.makeText(this, "Credential saved for $title", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this, "Please enter a username or password", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
+        // --- TAB 3: DECOY & SECURITY ---
+        b.switchBiometricVault.isChecked = prefs.getBoolean(PREF_BIOMETRIC_PRIVATE_TABS, false)
+        b.switchBiometricVault.setOnClickListener {
+            val target = b.switchBiometricVault.isChecked
             if (target) {
                 if (!canUseBiometric()) {
-                    b.switchBiometricLock.isChecked = false
-                    Toast.makeText(this, "Set up a fingerprint or PIN in Android Settings first", Toast.LENGTH_LONG).show()
+                    b.switchBiometricVault.isChecked = false
+                    Toast.makeText(this, "Set up biometric/fingerprint in Android Settings first", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 prefs.edit().putBoolean(PREF_BIOMETRIC_PRIVATE_TABS, true).apply()
-                Toast.makeText(this, "Private tabs protected by biometric lock", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Biometric authentication enabled", Toast.LENGTH_SHORT).show()
             } else {
-                b.switchBiometricLock.isChecked = true
+                b.switchBiometricVault.isChecked = true
                 authenticateUser(
-                    title = "Disable Private Tab Lock",
+                    title = "Disable Biometric Lock",
                     subtitle = "Verify fingerprint or device PIN",
                     onSuccess = {
                         prefs.edit().putBoolean(PREF_BIOMETRIC_PRIVATE_TABS, false).apply()
-                        b.switchBiometricLock.isChecked = false
-                        Toast.makeText(this, "Private tab lock disabled", Toast.LENGTH_SHORT).show()
+                        b.switchBiometricVault.isChecked = false
+                        Toast.makeText(this, "Biometric lock disabled", Toast.LENGTH_SHORT).show()
                     },
-                    onFail = {
-                        b.switchBiometricLock.isChecked = true
-                    }
+                    onFail = { b.switchBiometricVault.isChecked = true }
                 )
             }
         }
 
-        b.switchDecoyCalculator.isChecked = prefs.getBoolean(PREF_DECOY_CALCULATOR, false)
-        b.switchDecoyCalculator.setOnCheckedChangeListener { _, checked ->
+        b.switchDecoyCalculatorVault.isChecked = prefs.getBoolean(PREF_DECOY_CALCULATOR, false)
+        b.switchDecoyCalculatorVault.setOnCheckedChangeListener { _, checked ->
             prefs.edit().putBoolean(PREF_DECOY_CALCULATOR, checked).apply()
-            val msg = if (checked) "Stealth Calculator Decoy Mode Enabled" else "Decoy Calculator Disabled"
+            val msg = if (checked) "Stealth Decoy Calculator Mode Enabled" else "Decoy Mode Disabled"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
         val currentPin = prefs.getString(PREF_DECOY_PIN, "1337") ?: "1337"
-        b.textCurrentDecoyPin.text = "$currentPin ="
+        b.textCurrentDecoyPinVault.text = "$currentPin ="
 
-        b.rowChangeDecoyPin.setOnClickListener {
+        b.rowChangeDecoyPinVault.setOnClickListener {
             val input = EditText(this).apply {
                 hint = "Enter 4-digit PIN (e.g. 1337)"
                 inputType = android.text.InputType.TYPE_CLASS_NUMBER
                 setText(prefs.getString(PREF_DECOY_PIN, "1337"))
             }
             MaterialAlertDialogBuilder(this)
-                .setTitle("Secret Unlock PIN")
-                .setMessage("Enter the passcode you will type into the decoy calculator followed by '=' to unlock:")
+                .setTitle("Secret Calculator Unlock PIN")
+                .setMessage("Enter the code you will type into the calculator followed by '=' to unlock:")
                 .setView(input)
-                .setPositiveButton("Save") { _, _ ->
+                .setPositiveButton("Save PIN") { _, _ ->
                     val newPin = input.text.toString().trim()
                     if (newPin.length >= 3) {
                         prefs.edit().putString(PREF_DECOY_PIN, newPin).apply()
-                        b.textCurrentDecoyPin.text = "$newPin ="
-                        Toast.makeText(this, "Decoy PIN updated to $newPin", Toast.LENGTH_SHORT).show()
+                        b.textCurrentDecoyPinVault.text = "$newPin ="
+                        Toast.makeText(this, "PIN updated to $newPin", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(this, "PIN must be at least 3 digits", Toast.LENGTH_SHORT).show()
                     }
@@ -8123,19 +8454,173 @@ open class MediaHubActivity : AppCompatActivity() {
                 .show()
         }
 
-        b.btnBackupVault.setOnClickListener {
-            val history = localPrefs.getString(PREF_BROWSING_HISTORY, "[]") ?: "[]"
-            val file = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "fokk_vault_backup.json")
-            file.writeText(history)
-            Toast.makeText(this, "Backup exported to ${file.name}", Toast.LENGTH_LONG).show()
+        b.btnExportVaultBackup.setOnClickListener {
+            val passInput = EditText(this).apply {
+                hint = "Passphrase to encrypt backup"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Export Encrypted Vault")
+                .setMessage("Set a passphrase to encrypt your 2FA tokens and passwords with AES-256-GCM:")
+                .setView(passInput)
+                .setPositiveButton("Export") { _, _ ->
+                    val pass = passInput.text.toString().trim()
+                    if (pass.length >= 6) {
+                        try {
+                            val encryptedPkg = FokkSovereignVault.exportEncryptedBackup(this, pass)
+                            val file = File(getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "fokk_backup_${System.currentTimeMillis()}.fokkvault")
+                            file.writeText(encryptedPkg)
+                            Toast.makeText(this, "Exported successfully to Documents/${file.name}", Toast.LENGTH_LONG).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "Export failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    } else {
+                        Toast.makeText(this, "Passphrase must be at least 6 characters", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         }
 
-        b.btnRestoreVault.setOnClickListener {
+        b.btnImportVaultBackup.setOnClickListener {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
             }
             vaultRestorePickerLauncher.launch(intent)
+        }
+
+        dialog.show()
+    }
+
+    private fun showMediaHubDialog() {
+        val dialog = BottomSheetDialog(this)
+        val b = SheetMediaHubBinding.inflate(layoutInflater)
+        dialog.setContentView(b.root)
+        if (isAppInLightMode()) {
+            applyLightThemeToSheet(b.root, dialog)
+        }
+
+        try {
+            val behavior = BottomSheetBehavior.from(b.root.parent as View)
+            behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            behavior.skipCollapsed = true
+        } catch (_: Exception) {}
+
+        b.btnCloseMediaHub.setOnClickListener { dialog.dismiss() }
+
+        fun selectTab(index: Int) {
+            b.tabMediaControls.setBackgroundResource(if (index == 0) R.drawable.bg_ai_tab_selected else 0)
+            b.tabMediaControls.setTextColor(if (index == 0) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.tabMediaPlaylist.setBackgroundResource(if (index == 1) R.drawable.bg_ai_tab_selected else 0)
+            b.tabMediaPlaylist.setTextColor(if (index == 1) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.tabMediaWebTorrent.setBackgroundResource(if (index == 2) R.drawable.bg_ai_tab_selected else 0)
+            b.tabMediaWebTorrent.setTextColor(if (index == 2) ContextCompat.getColor(this, R.color.text_primary) else ContextCompat.getColor(this, R.color.text_secondary))
+
+            b.layoutTabMediaControls.visibility = if (index == 0) View.VISIBLE else View.GONE
+            b.layoutTabMediaPlaylist.visibility = if (index == 1) View.VISIBLE else View.GONE
+            b.layoutTabMediaWebTorrent.visibility = if (index == 2) View.VISIBLE else View.GONE
+        }
+
+        b.tabMediaControls.setOnClickListener { selectTab(0) }
+        b.tabMediaPlaylist.setOnClickListener { selectTab(1) }
+        b.tabMediaWebTorrent.setOnClickListener { selectTab(2) }
+
+        // --- TAB 1: NOW PLAYING & CONTROLS ---
+        val stream = currentDetectedVideoStream
+        val currentTitle = if (!stream?.title.isNullOrBlank()) stream?.title.orEmpty() else if (currentMediaTitle.isNotBlank()) currentMediaTitle else activeTab?.title.orEmpty()
+        val currentHost = if (stream?.url?.isNotBlank() == true) runCatching { Uri.parse(stream.url).host }.getOrNull().orEmpty() else activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }.orEmpty()
+
+        b.textMediaStreamTitle.text = if (currentTitle.isNotBlank()) currentTitle else "No Active Media Stream"
+        b.textMediaStreamHost.text = if (currentHost.isNotBlank()) currentHost else "Ready to capture media from any webpage"
+
+        b.btnArmBackgroundPlayback.setOnClickListener {
+            armWebMediaForBackground()
+            Toast.makeText(this, "🎧 Background Audio Armed. Lock screen or switch apps without stopping playback.", Toast.LENGTH_LONG).show()
+        }
+
+        b.btnSaveStreamToVault.setOnClickListener {
+            val mediaUrl = stream?.url.orEmpty().ifBlank { activeTab?.url.orEmpty() }
+            if (mediaUrl.isNotBlank() && !mediaUrl.contains("android_asset")) {
+                FokkMediaVault.addItem(
+                    this,
+                    FokkMediaVault.MediaVaultItem(
+                        id = java.util.UUID.randomUUID().toString(),
+                        title = if (currentTitle.isNotBlank()) currentTitle else "Saved Stream",
+                        mediaUrl = mediaUrl,
+                        pageUrl = activeTab?.url.orEmpty(),
+                        mimeType = "video/mp4"
+                    )
+                )
+                b.btnSaveStreamToVault.text = "✓ Saved to Vault"
+                Toast.makeText(this, "Stream saved to your Offline Stream Vault!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "No active web video stream detected to save", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Toggles
+        b.switchBackgroundAudioHub.isChecked = prefs.getBoolean("fokk_background_audio", true)
+        b.switchBackgroundAudioHub.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("fokk_background_audio", isChecked).apply()
+            Toast.makeText(this, if (isChecked) "Background audio enabled" else "Background audio disabled", Toast.LENGTH_SHORT).show()
+        }
+
+        b.switchMxGesturesHub.isChecked = prefs.getBoolean(PREF_SWIPE_GESTURES, true)
+        b.switchMxGesturesHub.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(PREF_SWIPE_GESTURES, isChecked).apply()
+            Toast.makeText(this, if (isChecked) "MX gestures enabled" else "MX gestures disabled", Toast.LENGTH_SHORT).show()
+        }
+
+        b.switchVideoSnifferHub.isChecked = prefs.getBoolean(PREF_VIDEO_SNIFFER, true)
+        b.switchVideoSnifferHub.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(PREF_VIDEO_SNIFFER, isChecked).apply()
+            Toast.makeText(this, if (isChecked) "Universal video sniffer enabled" else "Video sniffer disabled", Toast.LENGTH_SHORT).show()
+        }
+
+        // --- TAB 2: STREAM VAULT ---
+        fun refreshVaultList() {
+            b.containerMediaVaultCards.removeAllViews()
+            val vaultItems = FokkMediaVault.getVaultItems(this)
+            b.textMediaVaultCount.text = "${vaultItems.size} items"
+            b.textMediaVaultEmptyState.visibility = if (vaultItems.isEmpty()) View.VISIBLE else View.GONE
+
+            vaultItems.forEach { item ->
+                val itemBinding = ItemMediaVaultBinding.inflate(layoutInflater, b.containerMediaVaultCards, false)
+                itemBinding.textMediaVaultItemTitle.text = item.title
+                itemBinding.textMediaVaultItemHost.text = runCatching { Uri.parse(item.mediaUrl).host }.getOrNull() ?: item.pageUrl
+                val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(item.timestamp)
+                itemBinding.textMediaVaultItemMeta.text = "$timeStr • ${item.mimeType}"
+
+                itemBinding.btnPlayMediaVaultItem.setOnClickListener {
+                    dialog.dismiss()
+                    loadUrl(item.mediaUrl)
+                }
+
+                itemBinding.btnDeleteMediaVaultItem.setOnClickListener {
+                    FokkMediaVault.deleteItem(this, item.id)
+                    refreshVaultList()
+                    Toast.makeText(this, "Item removed from vault", Toast.LENGTH_SHORT).show()
+                }
+
+                b.containerMediaVaultCards.addView(itemBinding.root)
+            }
+        }
+
+        refreshVaultList()
+
+        // --- TAB 3: WEBTORRENT P2P ---
+        b.btnLaunchWebTorrentStream.setOnClickListener {
+            val magnet = b.editTorrentMagnetUrl.text.toString().trim()
+            if (magnet.startsWith("magnet:?", ignoreCase = true) || magnet.length == 40 || magnet.startsWith("http://") || magnet.startsWith("https://")) {
+                dialog.dismiss()
+                val targetUrl = "file:///android_asset/fokk_webtorrent.html#${Uri.encode(magnet)}"
+                addNewTab(targetUrl, isPrivate = false)
+            } else {
+                Toast.makeText(this, "Please enter a valid magnet link or torrent hash", Toast.LENGTH_SHORT).show()
+            }
         }
 
         dialog.show()
@@ -12661,8 +13146,32 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun importVaultJson(content: String) {
+        val trimmed = content.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+            // Encrypted .fokkvault file
+            val passInput = EditText(this).apply {
+                hint = "Enter backup decryption passphrase"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Import Encrypted Sovereign Vault")
+                .setMessage("Enter the passphrase used when exporting this .fokkvault file:")
+                .setView(passInput)
+                .setPositiveButton("Decrypt & Restore") { _, _ ->
+                    val pass = passInput.text.toString().trim()
+                    try {
+                        val (totpCount, credCount) = FokkSovereignVault.importEncryptedBackup(this, trimmed, pass)
+                        Toast.makeText(this, "Restored $totpCount 2FA tokens and $credCount credentials!", Toast.LENGTH_LONG).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(this, "Decryption failed: check passphrase (${e.message})", Toast.LENGTH_LONG).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
         try {
-            val json = JSONObject(content)
+            val json = JSONObject(trimmed)
             if (json.has("alias")) prefs.edit().putString(PREF_USER_ALIAS, json.getString("alias")).apply()
             if (json.has("avatar")) prefs.edit().putString(PREF_USER_AVATAR, json.getString("avatar")).apply()
             if (json.has("searchEngine")) prefs.edit().putString(PREF_SEARCH_ENGINE, json.getString("searchEngine")).apply()
