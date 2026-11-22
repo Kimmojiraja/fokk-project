@@ -21,6 +21,7 @@ import android.app.NotificationChannel
 import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.ComponentCallbacks2
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -2209,7 +2210,9 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun toggleGhostMode() {
             activity.runOnUiThread {
-                activity.toggleGhostModeState()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.toggleGhostModeState()
+                }
             }
         }
 
@@ -2293,14 +2296,18 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openTabs() {
             activity.runOnUiThread {
-                activity.showTabSwitcherDialog()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.showTabSwitcherDialog()
+                }
             }
         }
 
         @JavascriptInterface
         fun openMenu() {
             activity.runOnUiThread {
-                activity.showBrowserMenuDialog()
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    activity.showBrowserMenuDialog()
+                }
             }
         }
 
@@ -6346,6 +6353,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showTabSwitcherDialog() {
+        if (isFinishing || isDestroyed) return
         val dialog = BottomSheetDialog(this)
         val sheetBinding = SheetTabSwitcherBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
@@ -7127,6 +7135,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun showBrowserMenuDialog() {
+        if (isFinishing || isDestroyed) return
         flushFilteredRequestCounts()
         val dialog = BottomSheetDialog(this)
         val sheetBinding = SheetBrowserMenuBinding.inflate(layoutInflater)
@@ -8349,7 +8358,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 textSize = 14f
             }
             val btnGenInDialog = Button(this).apply {
-                text = "⚡ Generate Strong Password"
+                text = "Generate Strong Password"
                 setTextColor(Color.parseColor("#38BDF8"))
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnClickListener {
@@ -8539,7 +8548,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnArmBackgroundPlayback.setOnClickListener {
             armWebMediaForBackground()
-            Toast.makeText(this, "🎧 Background Audio Armed. Lock screen or switch apps without stopping playback.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Background Audio Armed. Lock screen or switch apps without stopping playback.", Toast.LENGTH_LONG).show()
         }
 
         b.btnSaveStreamToVault.setOnClickListener {
@@ -8555,7 +8564,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         mimeType = "video/mp4"
                     )
                 )
-                b.btnSaveStreamToVault.text = "✓ Saved to Vault"
+                b.btnSaveStreamToVault.text = "Saved to Vault"
+                (b.btnSaveStreamToVault as? com.google.android.material.button.MaterialButton)?.setIconResource(R.drawable.ic_check)
+                    ?: b.btnSaveStreamToVault.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_check, 0, 0, 0)
                 Toast.makeText(this, "Stream saved to your Offline Stream Vault!", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "No active web video stream detected to save", Toast.LENGTH_SHORT).show()
@@ -9485,6 +9496,26 @@ open class MediaHubActivity : AppCompatActivity() {
      */
     private class FocusedPaneWebView(context: Context) : WebView(context) {
         override fun onCheckIsTextEditor(): Boolean = isFocused
+
+        private fun getActivity(): MediaHubActivity? {
+            var ctx = context
+            while (ctx is ContextWrapper) {
+                if (ctx is MediaHubActivity) return ctx
+                ctx = ctx.baseContext
+            }
+            return null
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            val bgAudio = getActivity()?.prefs?.getBoolean("fokk_background_audio", true) ?: true
+            if (visibility != View.VISIBLE && bgAudio) {
+                // Chromium AwContents halts HTML5 media decoders and JS timers when window visibility != VISIBLE.
+                // Keeping it VISIBLE allows background web playback (YouTube, podcasts, web streams) to continue.
+                super.onWindowVisibilityChanged(View.VISIBLE)
+            } else {
+                super.onWindowVisibilityChanged(visibility)
+            }
+        }
     }
 
     private fun applyWebViewVisibility() {
@@ -12219,7 +12250,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (now - tab.lastActiveTime > HIBERNATION_TIMEOUT_MS) {
                     tab.isHibernated = true
                     tab.savedScrollY = tab.webView?.scrollY ?: 0
-                    tab.webView?.pauseTimers()
+                    tab.webView?.onPause()
                     tab.webView?.destroyDrawingCache()
                 }
             }
@@ -12555,16 +12586,40 @@ open class MediaHubActivity : AppCompatActivity() {
      * onStop is too late on a lock-screen transition: sites have already sent a
      * pause command to their media element by then.
      */
-    private fun armWebMediaForBackground() {
-        if (!isMediaPlaying || !prefs.getBoolean("fokk_background_audio", true)) return
+    private fun armWebMediaForBackground(force: Boolean = false) {
+        val bgAudio = prefs.getBoolean("fokk_background_audio", true)
+        if (!bgAudio) return
+        val currentTab = activeTab
+        val webView = activeWebView
+        if (!isMediaPlaying && !force) {
+            webView?.evaluateJavascript(
+                """(function() {
+                    var m = document.querySelector('video, audio');
+                    return !!(m && (!m.paused || m.currentTime > 0));
+                })();""".trimIndent()
+            ) { result ->
+                if (result == "true") {
+                    runOnUiThread { armWebMediaForBackground(force = true) }
+                }
+            }
+            return
+        }
         backgroundPlaybackArmed = true
         backgroundNoMediaTicks = 0
-        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        if (mediaWakeLock?.isHeld == false) {
+            try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
+        }
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            @Suppress("DEPRECATION")
+            am?.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+        } catch (_: Exception) {}
+        val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
         com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
-        activeWebView?.let { webView ->
-            webView.onResume()
-            webView.resumeTimers()
-            webView.evaluateJavascript(
+        webView?.let { wv ->
+            wv.onResume()
+            wv.resumeTimers()
+            wv.evaluateJavascript(
                 """(function() {
                     if (typeof window.__fokk_beginBackgroundPlayback === 'function') {
                         window.__fokk_beginBackgroundPlayback();
@@ -12678,7 +12733,7 @@ open class MediaHubActivity : AppCompatActivity() {
             activeWebView?.onResume()
             return
         }
-        if (isMediaPlaying && bgAudio) {
+        if (bgAudio) {
             armWebMediaForBackground()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
@@ -12696,7 +12751,7 @@ open class MediaHubActivity : AppCompatActivity() {
         super.onStop()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
-        if (isMediaPlaying && bgAudio) {
+        if (bgAudio) {
             armWebMediaForBackground()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}

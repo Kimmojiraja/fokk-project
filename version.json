@@ -1,6 +1,6 @@
 {
-  "versionCode": 309,
-  "versionName": "3.0.9",
-  "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.0.9/app-debug.apk",
-  "changelog": "- Fokk Sovereign Vault: Zero-Knowledge RFC 6238 2FA Authenticator (rolling TOTP codes with live countdown), AES-256-GCM credentials locker, high-entropy password generator, stealth decoy calculator integration, and encrypted .fokkvault backup export/import.\n- Fokk Media Engine: Decoupled background audio playback with CPU wake locks, 1-tap offline stream vault & playlist manager, and native in-browser WebTorrent P2P streamer.\n- Mobile UI & Navigation Polish: Purged legacy local search engine to eliminate layout viewport scaling anomalies, streamlined docked command bar actions, and resolved missing thumbnail previews.\n- Sentinel Node Scanner: Hardened dual-hop mesh node publishing pipeline with isolated branch environments."
+  "versionCode": 310,
+  "versionName": "3.1.0",
+  "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.0/app-debug.apk",
+  "changelog": "- Background Audio Decoupler: Intercepted window visibility lifecycle events in FocusedPaneWebView and strictly swallowed visibilitychange events in JS injection, preventing Chromium AwContents from suspending audio/video decoders when the screen is locked or app is minimized.\n- Zero-Delay Instant Button Responsiveness: Lifted core startpage action handlers to early head bootstrap and bound direct pointerdown event listeners, eliminating launch and navigation lag on three-dots menu, tab counter, and ghost/incognito buttons.\n- Clean Professional Typography & Vector Icons: Removed all emoji characters across the app and desktop UI, replacing them with high-clarity Material vector graphics and sharp typography.\n- Stability & Memory Hardening: Guarded dialog presentation against destroyed activities and replaced global WebView timer suspension with per-tab onPause() during hibernation."
 }

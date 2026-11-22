@@ -2640,7 +2640,7 @@ function openFeatureHub(hubId) {
                 <span class="modal-form-sub">Detach video on active tab into floating window or save to stream vault</span>
                 <div style="display: flex; gap: 8px; margin-top: 8px;">
                     <button class="modal-btn" id="btnPopPiP" style="flex: 1;">Pop Active Video to PiP</button>
-                    <button class="modal-btn secondary" id="btnSniffMedia" style="flex: 1;">📥 Sniff &amp; Save Stream</button>
+                    <button class="modal-btn secondary" id="btnSniffMedia" style="flex: 1;">Sniff &amp; Save Stream</button>
                 </div>
             </div>
 
@@ -2653,7 +2653,7 @@ function openFeatureHub(hubId) {
                 <p style="font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); margin-bottom: 10px;">Stream full HD/4K video directly in-browser via WebRTC peers without waiting for file download.</p>
                 <div style="display: flex; gap: 8px;">
                     <input type="text" id="inputDesktopMagnet" placeholder="Paste magnet:?xt=urn:btih:... or torrent URL" style="flex: 1; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); border-radius: 6px; padding: 6px 10px; color: #FFF; font-size: 12px;">
-                    <button class="modal-btn" id="btnLaunchWebTorrent" style="font-size: 11.5px; padding: 6px 12px; background: #7C3AED;">⚡ Stream</button>
+                    <button class="modal-btn" id="btnLaunchWebTorrent" style="font-size: 11.5px; padding: 6px 12px; background: #7C3AED;">Stream</button>
                 </div>
             </div>
 

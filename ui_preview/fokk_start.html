@@ -179,18 +179,44 @@
             color: #0284C7 !important;
         }
 
-        body.light-theme .popover-menu-item {
+        body.light-theme .popover-menu-item,
+        body.light-theme .engine-option-item {
             color: #0F172A !important;
         }
 
-        body.light-theme .popover-menu-item svg {
+        body.light-theme .popover-menu-item svg,
+        body.light-theme .engine-option-item svg {
             stroke: #0F172A !important;
         }
 
         body.light-theme .popover-menu-item:hover,
-        body.light-theme .popover-menu-item:active {
+        body.light-theme .popover-menu-item:active,
+        body.light-theme .engine-option-item:hover,
+        body.light-theme .engine-option-item:active,
+        body.light-theme .engine-option-item.selected {
             background: #F1F5F9 !important;
             color: #0284C7 !important;
+        }
+
+        body.light-theme .engine-option-item.selected .engine-opt-name {
+            color: #0284C7 !important;
+            font-weight: 700;
+        }
+
+        body.light-theme .engine-opt-name {
+            color: #0F172A !important;
+        }
+
+        body.light-theme .engine-check-indicator {
+            color: #0284C7 !important;
+        }
+
+        body.light-theme .engine-more-divider {
+            border-top: 1px solid #E2E8F0 !important;
+        }
+
+        body.light-theme .engine-more-text {
+            color: #64748B !important;
         }
 
         body.light-theme .home-essential {
@@ -674,6 +700,29 @@
         }
 
         /* INCOGNITO STEALTH FULL SCREEN MODE */
+        body.incognito-stealth-mode {
+            background: #000000 !important;
+            background-image: none !important;
+        }
+        body.incognito-stealth-mode .home-essentials-strip,
+        body.incognito-stealth-mode .features-strip,
+        body.incognito-stealth-mode .home-live-music-card,
+        body.incognito-stealth-mode .hero-spacer,
+        body.incognito-stealth-mode .shortcuts-bottom-section,
+        body.incognito-stealth-mode .live-pulse-section,
+        body.incognito-stealth-mode .home-trending-section,
+        body.incognito-stealth-mode .home-trending-scroll,
+        body.incognito-stealth-mode #homeTrendingSection,
+        body.incognito-stealth-mode .trending-pulse-section,
+        body.incognito-stealth-mode .pulse-news-list {
+            display: none !important;
+        }
+        body.incognito-stealth-mode .incognito-stealth-hero {
+            display: flex !important;
+        }
+
+        /* Private home remains neutral in either system theme; daylight variables
+           must not leak into this dark no-history surface. */
         body.incognito-stealth-mode,
         body.incognito-stealth-mode#pageBody,
         body.light-theme.incognito-stealth-mode,
@@ -688,34 +737,6 @@
             --text-muted: #64748B;
             --tile-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
             color: #F8FAFC !important;
-        }
-        body.incognito-stealth-mode .home-essentials-strip,
-        body.incognito-stealth-mode .features-strip,
-        body.incognito-stealth-mode .home-live-music-card,
-        body.incognito-stealth-mode .hero-spacer,
-        body.incognito-stealth-mode .shortcuts-bottom-section,
-        body.incognito-stealth-mode .live-pulse-section,
-        body.incognito-stealth-mode .home-trending-section,
-        body.incognito-stealth-mode .home-trending-scroll,
-        body.incognito-stealth-mode #homeTrendingSection,
-        body.incognito-stealth-mode .trending-pulse-section,
-        body.incognito-stealth-mode .pulse-news-list,
-        body.light-theme.incognito-stealth-mode .home-essentials-strip,
-        body.light-theme.incognito-stealth-mode .features-strip,
-        body.light-theme.incognito-stealth-mode .home-live-music-card,
-        body.light-theme.incognito-stealth-mode .hero-spacer,
-        body.light-theme.incognito-stealth-mode .shortcuts-bottom-section,
-        body.light-theme.incognito-stealth-mode .live-pulse-section,
-        body.light-theme.incognito-stealth-mode .home-trending-section,
-        body.light-theme.incognito-stealth-mode .home-trending-scroll,
-        body.light-theme.incognito-stealth-mode #homeTrendingSection,
-        body.light-theme.incognito-stealth-mode .trending-pulse-section,
-        body.light-theme.incognito-stealth-mode .pulse-news-list {
-            display: none !important;
-        }
-        body.incognito-stealth-mode .incognito-stealth-hero,
-        body.light-theme.incognito-stealth-mode .incognito-stealth-hero {
-            display: flex !important;
         }
         body.incognito-stealth-mode .hero-wordmark,
         body.incognito-stealth-mode .brand-title-hero,
@@ -1798,6 +1819,17 @@
             cursor: pointer;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .hero-privacy-btn svg,
+        .hero-privacy-btn svg *,
+        .hero-livepulse-btn svg,
+        .hero-livepulse-btn svg * {
+            pointer-events: none;
         }
 
         .hero-privacy-btn.ghost-mode-active {
@@ -3002,6 +3034,31 @@
             border-radius: 3px;
             flex-shrink: 0;
         }
+        /* Publisher names set their own foreground color, so the footer rule alone
+           cannot make them readable against a light news card. */
+        body.light-theme .pulse-news-footer,
+        body.light-theme .pulse-news-footer span,
+        body.light-theme .pulse-news-footer .source-brand-badge,
+        body.light-theme .pulse-news-footer .brand-name,
+        body.light-theme .home-trending-meta,
+        body.light-theme .home-trending-meta span,
+        body.light-theme .home-trending-meta .source-brand-badge,
+        body.light-theme .home-trending-meta .brand-name {
+            color: #334155 !important;
+        }
+        body.light-theme:not(.incognito-stealth-mode) .brand-logo-disc {
+            background: #FFFFFF !important;
+            border: 1px solid #E2E8F0 !important;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
+        }
+        body.light-theme:not(.incognito-stealth-mode) .brand-logo-img {
+            filter: invert(1);
+            mix-blend-mode: multiply;
+        }
+        body.light-theme .pulse-news-footer .generic-brand-badge {
+            background: #E2E8F0;
+            color: #334155;
+        }
         @media (max-width: 380px) { .pulse-news-list { grid-template-columns: 1fr; } }
 
         @media (max-width: 360px) {
@@ -4107,6 +4164,98 @@
         }
 
     </style>
+    <script>
+        // 0ms Instant Actions - Defined in <head> so buttons respond immediately upon rendering
+        (function() {
+            var lastActionTime = 0;
+            function debounceSafe(fn, e) {
+                var now = Date.now();
+                if (now - lastActionTime < 100) return;
+                lastActionTime = now;
+                fn(e);
+            }
+
+            window.toggleCommandMenu = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
+                        window.FokkShieldBridge.openMenu();
+                        return;
+                    }
+                    var pop = document.getElementById('commandMenuPopover');
+                    var engPop = document.getElementById('engineDropdownPopover');
+                    if (engPop) engPop.classList.remove('active');
+                    if (pop) pop.classList.toggle('active');
+                }, e);
+            };
+
+            window.triggerTabsAction = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
+                        window.FokkShieldBridge.openTabs();
+                        return;
+                    }
+                }, e);
+            };
+
+            window.toggleGhostMode = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    var btn = document.getElementById('heroGhostBtn');
+                    if (btn) {
+                        btn.style.transform = 'scale(0.92)';
+                        setTimeout(function() { btn.style.transform = ''; }, 160);
+                    }
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
+                        window.FokkShieldBridge.toggleGhostMode();
+                        return;
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
+                        window.FokkShieldBridge.openPrivateTabs();
+                        return;
+                    }
+                }, e);
+            };
+
+            window.updateTabBadgeFromNative = function(cnt) {
+                var badge = document.getElementById('tabBadgeNumber');
+                if (badge && typeof cnt !== 'undefined') {
+                    badge.textContent = String(cnt);
+                }
+            };
+
+            window.triggerVoiceAction = function() {
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.startVoiceSearch === 'function') {
+                    window.FokkShieldBridge.startVoiceSearch();
+                }
+            };
+
+            function bindInstantButton(id, handler) {
+                var el = document.getElementById(id);
+                if (el && !el._hasInstantHandler) {
+                    el._hasInstantHandler = true;
+                    el.addEventListener('pointerdown', function(e) {
+                        el.style.transform = 'scale(0.92)';
+                        setTimeout(function() { el.style.transform = ''; }, 160);
+                        handler(e);
+                    }, { passive: false });
+                }
+            }
+            function initEarlyButtons() {
+                bindInstantButton('commandMenuBtn', window.toggleCommandMenu);
+                bindInstantButton('commandTabsBtn', window.triggerTabsAction);
+                bindInstantButton('heroGhostBtn', window.toggleGhostMode);
+            }
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initEarlyButtons);
+            } else {
+                initEarlyButtons();
+            }
+        })();
+    </script>
 </head>
 <body id="pageBody">
 
@@ -4125,7 +4274,7 @@
                     <line x1="9.5" y1="16.5" x2="18" y2="16.5"/>
                 </svg>
             </button>
-            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode()" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
+            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode(event)" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
                     <!-- Fedora Crown -->
                     <path d="M6 11.5 L7.8 4.8 C8.2 3.8 9.5 3.8 12 3.8 C14.5 3.8 15.8 3.8 16.2 4.8 L18 11.5 Z" fill="#FFFFFF" stroke="none"/>
@@ -4192,12 +4341,12 @@
                 <div class="command-action-divider"></div>
 
                 <!-- Tabs Badge -->
-                <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" ontouchstart="triggerTabsAction(event)" onclick="triggerTabsAction(event)" title="Open Tabs">
+                <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" onclick="triggerTabsAction(event)" title="Open Tabs">
                     <span class="tab-badge-num" id="tabBadgeNumber">1</span>
                 </button>
 
                 <!-- Three-Dots Menu (Triangular 3-dots matching reference image) -->
-                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" ontouchstart="toggleCommandMenu(event)" onclick="toggleCommandMenu(event)" title="Options Menu">
+                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="#FFFFFF">
                         <circle cx="12" cy="6.5" r="2.8" fill="#FFFFFF"/>
                         <circle cx="6.5" cy="16.5" r="2.8" fill="#FFFFFF"/>
@@ -4436,7 +4585,7 @@
         <div class="modal-card" style="max-height: 85vh; overflow-y: auto;">
             <div class="modal-title">
                 <span>Manage Shortcuts</span>
-                <button class="modal-close" onclick="closeShortcutsManager()">✕</button>
+                <button class="modal-close" onclick="closeShortcutsManager()">&times;</button>
             </div>
 
             <!-- Existing Shortcuts List -->
@@ -4480,7 +4629,7 @@
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle; margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload from Device
                 </button>
                 <button class="visual-tag-btn active" onclick="filterVisuals('all', this)">All Feeds</button>
-                <button class="visual-tag-btn" onclick="filterVisuals('sailboats', this)">⛵ Sail &amp; Horizon</button>
+                <button class="visual-tag-btn" onclick="filterVisuals('sailboats', this)">Sail &amp; Horizon</button>
                 <button class="visual-tag-btn" onclick="filterVisuals('wallpapers', this)">4K Wallpapers</button>
                 <button class="visual-tag-btn" onclick="filterVisuals('cyberpunk', this)">Cyberpunk &amp; Neon</button>
                 <button class="visual-tag-btn" onclick="filterVisuals('nature', this)">Ethereal Nature</button>
@@ -4757,7 +4906,7 @@
         <div class="modal-card">
             <div class="modal-title">
                 <span>Select Weather City</span>
-                <button class="modal-close" onclick="closeCityPickerModal()">✕</button>
+                <button class="modal-close" onclick="closeCityPickerModal()">&times;</button>
             </div>
             <div style="display:flex; flex-direction:column; gap:10px;">
                 <input type="text" id="inputCustomCity" class="modal-input" placeholder="Type city (e.g. London, Tokyo, Mumbai)">
@@ -4780,7 +4929,7 @@
         <div class="modal-card">
             <div class="modal-title">
                 <span>Wallpapers &amp; Themes</span>
-                <button class="modal-close" onclick="closeThemeModal()">✕</button>
+                <button class="modal-close" onclick="closeThemeModal()">&times;</button>
             </div>
             <div class="wallpaper-grid">
                 <div class="wallpaper-card upload-card" onclick="triggerCustomWallpaperUpload()" style="background: rgba(255, 255, 255, 0.04); border: 2px dashed rgba(255, 255, 255, 0.22); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer;">
@@ -4855,12 +5004,12 @@
                     ghostModeState = !ghostModeState;
                     localStorage.setItem('fokk_ghost_mode', String(ghostModeState));
                     updateGhostModeStatus();
-                    showPreviewToast(ghostModeState ? '👻 Ghost Mode: ON (Private Browsing)' : '🛡️ Ghost Mode: OFF');
+                    showPreviewToast(ghostModeState ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
                 },
-                openBookmarks: function() { showPreviewToast('⭐ Bookmarks & Saved Pages'); },
-                openHistory: function() { showPreviewToast('🕒 Browsing History'); },
-                openShieldDashboard: function() { showPreviewToast('🛡️ AdShield Defense Matrix'); },
-                openSettings: function() { showPreviewToast('⚙️ Browser Settings'); },
+                openBookmarks: function() { showPreviewToast('Bookmarks & Saved Pages'); },
+                openHistory: function() { showPreviewToast('Browsing History'); },
+                openShieldDashboard: function() { showPreviewToast('AdShield Defense Matrix'); },
+                openSettings: function() { showPreviewToast('Browser Settings'); },
                 openTabs: function() { openTabSwitcherModal(); },
                 openMenu: function() {
                     const pop = document.getElementById('commandMenuPopover');
@@ -4872,20 +5021,20 @@
                     ghostModeState = true;
                     localStorage.setItem('fokk_ghost_mode', 'true');
                     updateGhostModeStatus();
-                    showPreviewToast('🕵️ Opened Private Tab');
+                    showPreviewToast('Opened Private Tab');
                 },
                 openPrivateTabs: function() {
                     ghostModeState = true;
                     localStorage.setItem('fokk_ghost_mode', 'true');
                     updateGhostModeStatus();
-                    showPreviewToast('🕵️ Private Tabs Active');
+                    showPreviewToast('Private Tabs Active');
                 },
-                openReaderMode: function() { showPreviewToast('📖 Open an article to use Reader Mode'); },
-                saveCurrentPage: function() { showPreviewToast('💾 Tap Save on any web page to store it offline'); },
-                openDownloads: function() { showPreviewToast('📥 Downloads'); },
+                openReaderMode: function() { showPreviewToast('Open an article to use Reader Mode'); },
+                saveCurrentPage: function() { showPreviewToast('Tap Save on any web page to store it offline'); },
+                openDownloads: function() { showPreviewToast('Downloads'); },
                 burnSession: function() {
                     clearCommandInput();
-                    showPreviewToast('🔥 Session Burned: Cache, tabs & private cookies purged');
+                    showPreviewToast('Session Burned: Cache, tabs & private cookies purged');
                 },
                 triggerWallpaperPicker: function() {
                     const input = document.getElementById('wallpaperFileInput');
@@ -4981,15 +5130,14 @@
                 item.innerHTML = `
                     <span class="engine-opt-icon">${eng.icon}</span>
                     <span class="engine-opt-name">${eng.name}</span>
-                    ${currentActiveEngine === key ? '<span style="margin-left:auto;color:#FFFFFF;font-size:12px;font-weight:bold;">✓</span>' : ''}
+                    ${currentActiveEngine === key ? '<span class="engine-check-indicator" style="margin-left:auto;font-size:13px;font-weight:bold;">&#10003;</span>' : ''}
                 `;
                 popover.appendChild(item);
             });
 
             // Option to open engine selection settings page
             const moreItem = document.createElement('div');
-            moreItem.className = 'engine-option-item';
-            moreItem.style.borderTop = '1px solid rgba(255, 255, 255, 0.08)';
+            moreItem.className = 'engine-option-item engine-more-divider';
             moreItem.style.marginTop = '4px';
             moreItem.style.paddingTop = '8px';
             moreItem.onclick = (e) => {
@@ -5005,12 +5153,12 @@
             };
             moreItem.innerHTML = `
                 <span class="engine-opt-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="3"/>
                         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
                     </svg>
                 </span>
-                <span class="engine-opt-name" style="color:#94A3B8; font-size:12px;">More Engines...</span>
+                <span class="engine-opt-name engine-more-text" style="font-size:12px;">More Engines...</span>
             `;
             popover.appendChild(moreItem);
         }
@@ -5090,11 +5238,8 @@
         }
 
         function toggleCommandMenu(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             // Direct zero-delay opening of the native bottom sheet menu
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
                 window.FokkShieldBridge.openMenu();
@@ -5358,16 +5503,13 @@
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.saveCurrentPage === 'function') {
                 window.FokkShieldBridge.saveCurrentPage();
             } else {
-                showPreviewToast('💾 Tap Save on any web page to store it offline');
+                showPreviewToast('Tap Save on any web page to store it offline');
             }
         }
 
         function triggerTabsAction(e) {
-            if (e) {
-                e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             try {
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
                     window.FokkShieldBridge.openTabs();
@@ -5404,7 +5546,7 @@
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.burnSession === 'function') {
                 window.FokkShieldBridge.burnSession();
             } else {
-                showPreviewToast('🔥 Session Burned: Cache, tabs & private cookies purged');
+                showPreviewToast('Session Burned: Cache, tabs & private cookies purged');
             }
         }
 
@@ -6119,14 +6261,13 @@
             } catch (e) {}
         }
 
-        function toggleGhostMode() {
-            if (navigator.vibrate) {
-                try { navigator.vibrate(25); } catch (e) {}
-            }
+        function toggleGhostMode(e) {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             const btn = document.getElementById('heroGhostBtn');
             if (btn) {
                 btn.style.transform = 'scale(0.92)';
-                setTimeout(() => { btn.style.transform = ''; }, 180);
+                setTimeout(() => { btn.style.transform = ''; }, 160);
             }
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
                 window.FokkShieldBridge.toggleGhostMode();
@@ -6140,7 +6281,7 @@
                 const next = !current;
                 localStorage.setItem('fokk_ghost_mode', String(next));
                 updateGhostModeStatus();
-                showPreviewToast(next ? '👻 Ghost Mode: ON (Private Browsing)' : '🛡️ Ghost Mode: OFF');
+                showPreviewToast(next ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
             }
         }
 
