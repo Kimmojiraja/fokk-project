@@ -293,12 +293,15 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun shouldOpenBottomSheet(tag: String): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
-        if (now - lastBottomSheetOpenTimestamp < 350L && activeBottomSheetTag == tag) return false
+        if (now - lastBottomSheetOpenTimestamp < 250L && activeBottomSheetTag == tag) return false
         lastBottomSheetOpenTimestamp = now
         if (isFinishing || isDestroyed) return false
         val current = activeBottomSheetDialog
         if (current != null && current.isShowing) {
             if (activeBottomSheetTag == tag) {
+                try { current.dismiss() } catch (_: Exception) {}
+                activeBottomSheetDialog = null
+                activeBottomSheetTag = null
                 return false
             } else {
                 try { current.dismiss() } catch (_: Exception) {}
@@ -4476,6 +4479,47 @@ open class MediaHubActivity : AppCompatActivity() {
             override fun onHideCustomView() {
                 super.onHideCustomView()
                 hideCustomView()
+            }
+
+            override fun onJsConfirm(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: android.webkit.JsResult?
+            ): Boolean {
+                if (result == null) return false
+                if (isFinishing || isDestroyed) {
+                    result.cancel()
+                    return false
+                }
+                MaterialAlertDialogBuilder(this@MediaHubActivity)
+                    .setTitle(R.string.app_name)
+                    .setMessage(message ?: "")
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+                return true
+            }
+
+            override fun onJsAlert(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: android.webkit.JsResult?
+            ): Boolean {
+                if (result == null) return false
+                if (isFinishing || isDestroyed) {
+                    result.confirm()
+                    return false
+                }
+                MaterialAlertDialogBuilder(this@MediaHubActivity)
+                    .setTitle(R.string.app_name)
+                    .setMessage(message ?: "")
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
+                    .setOnCancelListener { result.confirm() }
+                    .show()
+                return true
             }
         }
 
