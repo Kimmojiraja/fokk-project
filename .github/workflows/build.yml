@@ -39,12 +39,15 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v3
 
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
       - name: Build Debug APK
         env:
           FOKK_AI_KEY: ${{ secrets.FOKK_AI_KEY }}
         run: |
           set -o pipefail
-          gradle assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
 
       - name: Log Build Failure
         if: failure()
