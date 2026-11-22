@@ -4458,21 +4458,25 @@
         (function() {
             window.toggleCommandMenu = function() {
                 if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                    window.FokkShieldBridge.openMenu();
-                    return;
-                }
+                // Three-dots menu: DOM toggle works immediately; also try native bridge
                 var popover = document.getElementById('commandMenuPopover');
                 if (popover) popover.classList.toggle('active');
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
+                    try { window.FokkShieldBridge.openMenu(); } catch(e) {}
+                }
             };
 
             window.triggerTabsAction = function() {
                 if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
-                    window.FokkShieldBridge.openTabs();
-                    return;
+                // Retry up to 1 second for bridge readiness (critical for fresh app open)
+                function _doOpenTabs(retries) {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
+                        window.FokkShieldBridge.openTabs();
+                    } else if (retries > 0) {
+                        setTimeout(function() { _doOpenTabs(retries - 1); }, 50);
+                    }
                 }
-                if (typeof showPreviewToast === 'function') showPreviewToast('Tabs Overview');
+                _doOpenTabs(20);
             };
 
             window.toggleGhostMode = function() {
@@ -4482,22 +4486,27 @@
                     btn.style.transform = 'scale(0.92)';
                     setTimeout(function() { btn.style.transform = ''; }, 160);
                 }
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
-                    window.FokkShieldBridge.toggleGhostMode();
-                    return;
-                }
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
-                    window.FokkShieldBridge.openPrivateTabs();
-                    return;
-                }
-                var body = document.getElementById('pageBody');
-                if (body) {
-                    var next = !body.classList.contains('incognito-stealth-mode');
-                    body.classList.toggle('incognito-stealth-mode', next);
-                    if (typeof showPreviewToast === 'function') {
-                        showPreviewToast(next ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
+                // Retry up to 1 second for bridge readiness (critical for fresh app open)
+                function _doToggleGhost(retries) {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
+                        window.FokkShieldBridge.toggleGhostMode();
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
+                        window.FokkShieldBridge.openPrivateTabs();
+                    } else if (retries > 0) {
+                        setTimeout(function() { _doToggleGhost(retries - 1); }, 50);
+                    } else {
+                        // Final fallback: DOM toggle (no bridge available)
+                        var body = document.getElementById('pageBody');
+                        if (body) {
+                            var next = !body.classList.contains('incognito-stealth-mode');
+                            body.classList.toggle('incognito-stealth-mode', next);
+                            if (typeof showPreviewToast === 'function') {
+                                showPreviewToast(next ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
+                            }
+                        }
                     }
                 }
+                _doToggleGhost(20);
             };
 
             window.updateTabBadgeFromNative = function(cnt) {
@@ -4513,6 +4522,17 @@
                     window.FokkShieldBridge.startVoiceSearch();
                 } else if (typeof showPreviewToast === 'function') {
                     showPreviewToast('Voice search listening...');
+                }
+            };
+
+            // Utility: retry a bridge call for up to 1 second (20 × 50ms)
+            // Usage: window._bridgeRetry(function(bridge){ bridge.openTabs(); });
+            window._bridgeRetry = function(bridgeFn, retries) {
+                var attempts = (typeof retries === 'number') ? retries : 20;
+                if (window.FokkShieldBridge) {
+                    try { bridgeFn(window.FokkShieldBridge); } catch(e) {}
+                } else if (attempts > 0) {
+                    setTimeout(function() { window._bridgeRetry(bridgeFn, attempts - 1); }, 50);
                 }
             };
         })();
@@ -5822,8 +5842,8 @@
             }
         }
 
-        function triggerTabsAction(e) {
-            window.triggerTabsAction(e);
+        function triggerTabsAction() {
+            window.triggerTabsAction();
         }
 
         function triggerNewTabAction(e) {
@@ -5845,22 +5865,18 @@
             if (navigator.vibrate) try { navigator.vibrate(25); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.burnSession === 'function') {
-                window.FokkShieldBridge.burnSession();
-            } else {
-                showPreviewToast('Session Burned: Cache, tabs & private cookies purged');
-            }
+            window._bridgeRetry(function(b) {
+                if (typeof b.burnSession === 'function') b.burnSession();
+            });
         }
 
         function triggerDownloadsAction() {
             if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openDownloads === 'function') {
-                window.FokkShieldBridge.openDownloads();
-            } else {
-                showPreviewToast('Downloads');
-            }
+            window._bridgeRetry(function(b) {
+                if (typeof b.openDownloads === 'function') b.openDownloads();
+            });
         }
 
         document.addEventListener('click', function(e) {
@@ -6044,37 +6060,28 @@
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openBookmarks === 'function') {
-                window.FokkShieldBridge.openBookmarks();
-                return;
-            }
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openFavorites === 'function') {
-                window.FokkShieldBridge.openFavorites();
-                return;
-            }
-            if (!isAppEnvironment) showPreviewToast('Bookmarks & Saved Pages');
+            window._bridgeRetry(function(b) {
+                if (typeof b.openBookmarks === 'function') b.openBookmarks();
+                else if (typeof b.openFavorites === 'function') b.openFavorites();
+            });
         }
 
         function openHistoryAction() {
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openHistory === 'function') {
-                window.FokkShieldBridge.openHistory();
-                return;
-            }
-            if (!isAppEnvironment) showPreviewToast('Browsing History');
+            window._bridgeRetry(function(b) {
+                if (typeof b.openHistory === 'function') b.openHistory();
+            });
         }
 
         function openShieldAction() {
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openShieldDashboard === 'function') {
-                window.FokkShieldBridge.openShieldDashboard();
-                return;
-            }
-            if (!isAppEnvironment) showPreviewToast('AdShield Defense');
+            window._bridgeRetry(function(b) {
+                if (typeof b.openShieldDashboard === 'function') b.openShieldDashboard();
+            });
         }
 
         function openDualScreenAction() {
@@ -6092,11 +6099,9 @@
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('commandMenuPopover');
             if (popover) popover.classList.remove('active');
-            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openSettings === 'function') {
-                window.FokkShieldBridge.openSettings();
-                return;
-            }
-            if (!isAppEnvironment) showPreviewToast('Settings');
+            window._bridgeRetry(function(b) {
+                if (typeof b.openSettings === 'function') b.openSettings();
+            });
         }
 
         function openWallpapersCustomizer() {
@@ -6713,15 +6718,8 @@
             } catch (e) {}
         }
 
-        function toggleGhostMode(e) {
-            window.toggleGhostMode(e);
-            if (!isAppEnvironment && !window.FokkShieldBridge) {
-                const current = localStorage.getItem('fokk_ghost_mode') === 'true';
-                const next = !current;
-                localStorage.setItem('fokk_ghost_mode', String(next));
-                updateGhostModeStatus();
-                showPreviewToast(next ? 'Ghost Mode: ON (Private Browsing)' : 'Ghost Mode: OFF');
-            }
+        function toggleGhostMode() {
+            window.toggleGhostMode();
         }
 
         // FULLSCREEN LIVE PULSE HUB HANDLERS
@@ -8208,8 +8206,11 @@
         function selectVisualWallpaper(title, imgUrl, cat) {
             recordInterest(cat || 'wallpapers', 4);
             try {
+                // 1. Persist to localStorage immediately
                 localStorage.setItem('fokk_custom_wallpaper', imgUrl);
                 localStorage.setItem('fokk_global_theme', 'custom');
+
+                // 2. Apply visually to DOM right now — no bridge dependency
                 const backdropLayer = document.getElementById('wallpaperBackdropLayer');
                 if (backdropLayer) {
                     backdropLayer.style.backgroundImage = 'url("' + imgUrl + '")';
@@ -8220,15 +8221,12 @@
                     body.classList.add('has-custom-wp');
                     body.style.backgroundImage = 'none';
                 }
-                if (typeof window.applyThemeFromNative === 'function') {
-                    window.applyThemeFromNative('custom', imgUrl);
-                }
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
-                    window.FokkShieldBridge.setCustomWallpaper(imgUrl);
-                }
+
+                // 3. Only call setGlobalTheme (NOT setCustomWallpaper — that expects base64 data URI, not online URL)
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
                     window.FokkShieldBridge.setGlobalTheme('custom');
                 }
+
                 if (typeof applyStudioAdjustments === 'function') {
                     applyStudioAdjustments();
                 }
