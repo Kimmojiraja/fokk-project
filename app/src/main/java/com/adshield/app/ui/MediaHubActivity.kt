@@ -21,6 +21,7 @@ import android.app.NotificationChannel
 import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.ComponentCallbacks2
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8564,7 +8565,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 )
                 b.btnSaveStreamToVault.text = "Saved to Vault"
-                b.btnSaveStreamToVault.setIconResource(R.drawable.ic_check)
+                (b.btnSaveStreamToVault as? com.google.android.material.button.MaterialButton)?.setIconResource(R.drawable.ic_check)
+                    ?: b.btnSaveStreamToVault.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_check, 0, 0, 0)
                 Toast.makeText(this, "Stream saved to your Offline Stream Vault!", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(this, "No active web video stream detected to save", Toast.LENGTH_SHORT).show()
