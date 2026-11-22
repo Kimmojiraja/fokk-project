@@ -1,5 +1,5 @@
 /**
- * Fokk Browser Official Website — Client Logic
+ * Fokk Nox Official Website — Client Logic
  * Modern, interactive script handling:
  * - Light / Dark Theme switching with localStorage persistence
  * - OS detection for dynamic hero download CTA
