@@ -87,6 +87,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ImageButton
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -8568,9 +8569,9 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, if (isChecked) "Background audio enabled" else "Background audio disabled", Toast.LENGTH_SHORT).show()
         }
 
-        b.switchMxGesturesHub.isChecked = prefs.getBoolean(PREF_SWIPE_GESTURES, true)
+        b.switchMxGesturesHub.isChecked = prefs.getBoolean(PREF_MX_GESTURES, true)
         b.switchMxGesturesHub.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(PREF_SWIPE_GESTURES, isChecked).apply()
+            prefs.edit().putBoolean(PREF_MX_GESTURES, isChecked).apply()
             Toast.makeText(this, if (isChecked) "MX gestures enabled" else "MX gestures disabled", Toast.LENGTH_SHORT).show()
         }
 
@@ -8596,7 +8597,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 itemBinding.btnPlayMediaVaultItem.setOnClickListener {
                     dialog.dismiss()
-                    loadUrl(item.mediaUrl)
+                    loadUrlInActiveWebView(item.mediaUrl)
                 }
 
                 itemBinding.btnDeleteMediaVaultItem.setOnClickListener {
