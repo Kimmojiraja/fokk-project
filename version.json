@@ -1,6 +1,6 @@
 {
-    "changelog":  "- CRITICAL FIX: Tabs and incognito buttons now work on every open. Root cause was circular JS call: body-level function triggerTabsAction()/toggleGhostMode() was overwriting window.triggerTabsAction/window.toggleGhostMode and calling itself in a loop. Fixed by inlining the full logic directly in the body functions.\n- WALLPAPER FIX: Preinstalled/gallery wallpapers now apply visually. Root cause: bridge setGlobalTheme(\u0027custom\u0027) was called after setting backdrop, which triggered applyThemeFromNative with empty customData (native only knows base64 uploads, not online URLs) and reset the backdrop. Fix: removed bridge setGlobalTheme call from selectVisualWallpaper, do DOM-only update with body.backgroundColor cleared to transparent so backdrop layer shows through.\n- All other buttons (three-dots, favorites, shield, history, settings, burn, downloads) confirmed working via fokk:// URL scheme dispatch.\n- fokk:// _fokkAction uses window.location.href (not iframe.src) for reliable shouldOverrideUrlLoading interception.",
-    "versionCode":  315,
-    "versionName":  "3.1.5",
-    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.5/app-debug.apk"
+    "changelog":  "- Refined Daylight/Light Theme: Transparent body when custom wallpaper is loaded, and luminous pearl ivory scrim overlay on .wallpaper-scrim-layer for crystal-clear readability with high-contrast text and branding.\n- Cold-Start Wallpaper Recovery: Instant bridge theme bootstrap from native SharedPreferences before DOM renders, plus safely-quoted IPC transfer preventing Binder transaction limits on restarts.\n- Fully Responsive Navigation Buttons: Non-duplicating timestamp routing on fokk:// actions for three-dots, tabs, ghost mode, and search engine dropdowns.",
+    "versionCode":  317,
+    "versionName":  "3.1.7",
+    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.7/app-debug.apk"
 }
