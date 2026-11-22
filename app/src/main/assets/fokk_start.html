@@ -1819,6 +1819,17 @@
             cursor: pointer;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
             transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .hero-privacy-btn svg,
+        .hero-privacy-btn svg *,
+        .hero-livepulse-btn svg,
+        .hero-livepulse-btn svg * {
+            pointer-events: none;
         }
 
         .hero-privacy-btn.ghost-mode-active {
@@ -4153,6 +4164,98 @@
         }
 
     </style>
+    <script>
+        // 0ms Instant Actions - Defined in <head> so buttons respond immediately upon rendering
+        (function() {
+            var lastActionTime = 0;
+            function debounceSafe(fn, e) {
+                var now = Date.now();
+                if (now - lastActionTime < 100) return;
+                lastActionTime = now;
+                fn(e);
+            }
+
+            window.toggleCommandMenu = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
+                        window.FokkShieldBridge.openMenu();
+                        return;
+                    }
+                    var pop = document.getElementById('commandMenuPopover');
+                    var engPop = document.getElementById('engineDropdownPopover');
+                    if (engPop) engPop.classList.remove('active');
+                    if (pop) pop.classList.toggle('active');
+                }, e);
+            };
+
+            window.triggerTabsAction = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
+                        window.FokkShieldBridge.openTabs();
+                        return;
+                    }
+                }, e);
+            };
+
+            window.toggleGhostMode = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                if (e && typeof e.preventDefault === 'function') e.preventDefault();
+                debounceSafe(function() {
+                    var btn = document.getElementById('heroGhostBtn');
+                    if (btn) {
+                        btn.style.transform = 'scale(0.92)';
+                        setTimeout(function() { btn.style.transform = ''; }, 160);
+                    }
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
+                        window.FokkShieldBridge.toggleGhostMode();
+                        return;
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openPrivateTabs === 'function') {
+                        window.FokkShieldBridge.openPrivateTabs();
+                        return;
+                    }
+                }, e);
+            };
+
+            window.updateTabBadgeFromNative = function(cnt) {
+                var badge = document.getElementById('tabBadgeNumber');
+                if (badge && typeof cnt !== 'undefined') {
+                    badge.textContent = String(cnt);
+                }
+            };
+
+            window.triggerVoiceAction = function() {
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.startVoiceSearch === 'function') {
+                    window.FokkShieldBridge.startVoiceSearch();
+                }
+            };
+
+            function bindInstantButton(id, handler) {
+                var el = document.getElementById(id);
+                if (el && !el._hasInstantHandler) {
+                    el._hasInstantHandler = true;
+                    el.addEventListener('pointerdown', function(e) {
+                        el.style.transform = 'scale(0.92)';
+                        setTimeout(function() { el.style.transform = ''; }, 160);
+                        handler(e);
+                    }, { passive: false });
+                }
+            }
+            function initEarlyButtons() {
+                bindInstantButton('commandMenuBtn', window.toggleCommandMenu);
+                bindInstantButton('commandTabsBtn', window.triggerTabsAction);
+                bindInstantButton('heroGhostBtn', window.toggleGhostMode);
+            }
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', initEarlyButtons);
+            } else {
+                initEarlyButtons();
+            }
+        })();
+    </script>
 </head>
 <body id="pageBody">
 
@@ -4171,7 +4274,7 @@
                     <line x1="9.5" y1="16.5" x2="18" y2="16.5"/>
                 </svg>
             </button>
-            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode()" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
+            <button class="hero-privacy-btn" id="heroGhostBtn" onclick="toggleGhostMode(event)" title="Toggle Ghost Mode" aria-label="Toggle Ghost Mode">
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
                     <!-- Fedora Crown -->
                     <path d="M6 11.5 L7.8 4.8 C8.2 3.8 9.5 3.8 12 3.8 C14.5 3.8 15.8 3.8 16.2 4.8 L18 11.5 Z" fill="#FFFFFF" stroke="none"/>
@@ -5134,13 +5237,9 @@
             }
         }
 
-        let lastCommandMenuTap = 0;
         function toggleCommandMenu(e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            const now = Date.now();
-            if (now - lastCommandMenuTap < 350) return;
-            lastCommandMenuTap = now;
-            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             // Direct zero-delay opening of the native bottom sheet menu
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
                 window.FokkShieldBridge.openMenu();
@@ -5408,13 +5507,9 @@
             }
         }
 
-        let lastTabsTap = 0;
         function triggerTabsAction(e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            const now = Date.now();
-            if (now - lastTabsTap < 350) return;
-            lastTabsTap = now;
-            if (navigator.vibrate) try { navigator.vibrate(20); } catch (err) {}
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             try {
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
                     window.FokkShieldBridge.openTabs();
@@ -6166,19 +6261,13 @@
             } catch (e) {}
         }
 
-        let lastGhostTap = 0;
         function toggleGhostMode(e) {
             if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-            const now = Date.now();
-            if (now - lastGhostTap < 350) return;
-            lastGhostTap = now;
-            if (navigator.vibrate) {
-                try { navigator.vibrate(25); } catch (err) {}
-            }
+            if (e && typeof e.preventDefault === 'function') e.preventDefault();
             const btn = document.getElementById('heroGhostBtn');
             if (btn) {
                 btn.style.transform = 'scale(0.92)';
-                setTimeout(() => { btn.style.transform = ''; }, 180);
+                setTimeout(() => { btn.style.transform = ''; }, 160);
             }
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
                 window.FokkShieldBridge.toggleGhostMode();

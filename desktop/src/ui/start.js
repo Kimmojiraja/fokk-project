@@ -1043,7 +1043,7 @@
                                 <span class="shortcut-letter">${firstLetter}</span>
                             </div>
                         `}
-                        <button class="shortcut-edit-btn" data-url="${s.url}" data-name="${s.name}" title="Edit Shortcut">✎</button>
+                        <button class="shortcut-edit-btn" data-url="${s.url}" data-name="${s.name}" title="Edit Shortcut"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></button>
                         <button class="shortcut-del-btn" data-url="${s.url}" title="Remove Shortcut">&times;</button>
                     </div>
                     <span class="shortcut-label">${s.name}</span>

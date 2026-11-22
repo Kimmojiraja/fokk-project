@@ -1005,39 +1005,54 @@
     window.__fokk_beginBackgroundPlayback = function() {
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
-            if (!media.paused && !media.ended) fokkBackgroundMedia.add(media);
+            if (!media.ended && (!media.paused || media.currentTime > 0)) {
+                fokkBackgroundMedia.add(media);
+            }
         });
-        window.__fokk_is_background = fokkBackgroundMedia.size > 0;
+        window.__fokk_is_background = true;
+        fokkBackgroundMedia.forEach(function(media) {
+            if (media.paused && !media.ended) {
+                try { media.play().catch(function() {}); } catch (e) {}
+            }
+        });
         return fokkBackgroundMedia.size > 0;
     };
-        try {
+    try {
         const originalPause = HTMLMediaElement.prototype.pause;
         HTMLMediaElement.prototype.pause = function() {
-            if (window.__fokk_is_background && fokkBackgroundMedia.has(this) && !this.ended) return;
+            if (window.__fokk_is_background && !this.ended && (fokkBackgroundMedia.has(this) || fokkBackgroundMedia.size === 0)) {
+                // Background playback is active: suppress automatic pauses from web players
+                return;
+            }
             return originalPause.apply(this, arguments);
         };
-        } catch (e) {}
-        window.__fokk_prepareBackgroundPlayback = function() {
+    } catch (e) {}
+    window.__fokk_prepareBackgroundPlayback = function() {
         let hasLiveMedia = false;
+        document.querySelectorAll('audio, video').forEach(function(media) {
+            if (!media.ended && (!media.paused || media.currentTime > 0)) {
+                fokkBackgroundMedia.add(media);
+            }
+        });
         Array.from(fokkBackgroundMedia).forEach(function(media) {
             if (media.ended) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
-            // Some players temporarily detach and reattach the same element
-            // during fullscreen/orientation transitions. Keep tracking it,
-            // but don't call play() until it is back in the active document.
             if (!media.isConnected) return;
             if (media.paused) {
                 try { media.play().catch(function() {}); } catch (e) {}
             }
-            });
+        });
         return hasLiveMedia;
-        };
+    };
     window.__fokk_endBackgroundPlayback = function() {
-        fokkBackgroundMedia.clear();
         window.__fokk_is_background = false;
+        fokkBackgroundMedia.forEach(function(media) {
+            try { media.pause(); } catch (e) {}
+        });
+        fokkBackgroundMedia.clear();
     };
 
         // 2. Network Hook: XHR response text interceptor (Response.prototype.json handles fetch in memory)
@@ -2744,24 +2759,46 @@
     // Prevents YouTube, Spotify, and audio streams from pausing on tab switch/lock
     // =========================================================================
     try {
-        // Spoof document visibility
-        Object.defineProperty(document, 'hidden', { get: () => false, configurable: true });
-        Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true });
-        Object.defineProperty(document, 'webkitHidden', { get: () => false, configurable: true });
-        Object.defineProperty(document, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
+        // Universal Background Media Decoupler: Spoof document visibility
+        const defVis = function(target) {
+            try {
+                Object.defineProperty(target, 'hidden', { get: () => false, configurable: true });
+                Object.defineProperty(target, 'visibilityState', { get: () => 'visible', configurable: true });
+                Object.defineProperty(target, 'webkitHidden', { get: () => false, configurable: true });
+                Object.defineProperty(target, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
+            } catch (e) {}
+        };
+        if (typeof Document !== 'undefined' && Document.prototype) defVis(Document.prototype);
+        defVis(document);
 
-        // Neutralize visibilitychange and blur events that pause video
+        try {
+            Object.defineProperty(document, 'onvisibilitychange', { get: () => null, set: () => {}, configurable: true });
+            Object.defineProperty(document, 'onwebkitvisibilitychange', { get: () => null, set: () => {}, configurable: true });
+        } catch (e) {}
+
+        // Neutralize visibilitychange and blur events that pause video/audio on screen lock or minimizing
         const originalAddEventListener = EventTarget.prototype.addEventListener;
         EventTarget.prototype.addEventListener = function(type, listener, options) {
-            if (type === 'visibilitychange' || type === 'webkitvisibilitychange' || type === 'pagehide') {
-                const wrappedListener = function(event) {
-                    // Swallow event if it tries to report hidden
-                    if (document.hidden) return;
+            if (type === 'visibilitychange' || type === 'webkitvisibilitychange') {
+                // Strictly swallow visibility change listeners so web players never receive hide events
+                return;
+            }
+            if (type === 'blur' && (this === window || this === document)) {
+                const wrappedBlur = function(event) {
+                    if (window.__fokk_is_background) return;
                     return listener.apply(this, arguments);
                 };
-                return originalAddEventListener.call(this, type, wrappedListener, options);
+                return originalAddEventListener.call(this, type, wrappedBlur, options);
             }
             return originalAddEventListener.call(this, type, listener, options);
+        };
+
+        const originalDispatch = EventTarget.prototype.dispatchEvent;
+        EventTarget.prototype.dispatchEvent = function(event) {
+            if (event && (event.type === 'visibilitychange' || event.type === 'webkitvisibilitychange')) {
+                return true;
+            }
+            return originalDispatch.apply(this, arguments);
         };
     } catch(e) {}
 
