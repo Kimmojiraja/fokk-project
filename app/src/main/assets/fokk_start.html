@@ -45,15 +45,36 @@
             background: #FAF9F6;
         }
 
-        /* When NO custom wallpaper is active, light theme body uses warm ivory */
-        body.light-theme#pageBody:not(.has-custom-wp) {
+        /* Clean luminous pearl light theme background */
+        body.light-theme,
+        body.light-theme#pageBody {
             background: #FAF9F6 !important;
+            background-color: #FAF9F6 !important;
             background-image: none !important;
+            color: #0F172A !important;
         }
 
-        /* Luminous light scrim overlay for wallpapers in light mode */
+        /* Luminous daylight scrim overlay for custom wallpapers in light mode */
         body.light-theme.has-custom-wp::before {
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.28) 100%) !important;
+            content: '';
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(180deg, rgba(250, 249, 246, 0.78) 0%, rgba(250, 249, 246, 0.88) 50%, rgba(250, 249, 246, 0.95) 100%) !important;
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        body.light-theme .hero-wordmark {
+            color: #0F172A !important;
+            text-shadow: none !important;
+        }
+        body.light-theme .brand-title-hero {
+            color: #0F172A !important;
+        }
+        body.light-theme .brand-nox-pill {
+            background: rgba(14, 165, 233, 0.12) !important;
+            color: #0284C7 !important;
+            border: 1px solid rgba(14, 165, 233, 0.25) !important;
         }
 
         body.light-theme .hero-top-bar {
@@ -4464,7 +4485,10 @@
             // Dispatch via fokk:// URL scheme — triggers shouldOverrideUrlLoading in Android WebView
             // MUST use window.location.href (NOT iframe.src — iframes don't trigger shouldOverrideUrlLoading for custom schemes)
             function _fokkAction(action) {
-                try { window.location.href = 'fokk://action/' + action; } catch(e) {}
+                try {
+                    var sep = action.indexOf('?') >= 0 ? '&' : '?';
+                    window.location.href = 'fokk://action/' + action + sep + '_ts=' + Date.now();
+                } catch(e) {}
             }
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
@@ -4474,12 +4498,6 @@
                     try { window.FokkShieldBridge.openMenu(); return; } catch(e) {}
                 }
                 _fokkAction('menu');
-                // Desktop-only: show HTML dropdown
-                var isApp = location.href.includes('android_asset') || location.protocol === 'file:';
-                if (!isApp) {
-                    var popover = document.getElementById('commandMenuPopover');
-                    if (popover) popover.classList.toggle('active');
-                }
             };
 
             window.triggerTabsAction = function() {
@@ -5556,8 +5574,14 @@
         };
 
         window.updateEngineFromNative = function(engKey) {
-            if (engKey && searchEngines[engKey.toLowerCase()]) {
-                selectSearchEngine(engKey.toLowerCase());
+            if (!engKey) return;
+            var k = engKey.toLowerCase();
+            if (searchEngines[k] && currentActiveEngine !== k) {
+                currentActiveEngine = k;
+                try { localStorage.setItem('fokk_search_engine', k); } catch(e) {}
+                var slot = document.getElementById('engineLogoSlot');
+                if (slot) slot.innerHTML = searchEngines[k].icon;
+                renderEngineDropdown();
             }
         };
 
@@ -5581,7 +5605,7 @@
         function selectSearchEngine(engKey) {
             if (!searchEngines[engKey]) engKey = 'bing';
             currentActiveEngine = engKey;
-            localStorage.setItem('fokk_search_engine', engKey);
+            try { localStorage.setItem('fokk_search_engine', engKey); } catch(e) {}
             const slot = document.getElementById('engineLogoSlot');
             if (slot) slot.innerHTML = searchEngines[engKey].icon;
 
@@ -5591,7 +5615,10 @@
             if (popover) popover.classList.remove('active');
 
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setSearchEngine === 'function') {
-                window.FokkShieldBridge.setSearchEngine(engKey);
+                try { window.FokkShieldBridge.setSearchEngine(engKey); } catch(e) {}
+            }
+            if (window._fokkAction) {
+                window._fokkAction('engine?name=' + encodeURIComponent(engKey));
             }
             showPreviewToast('Search Engine: ' + searchEngines[engKey].name);
         }
@@ -6401,6 +6428,7 @@
                         backdropLayer.style.opacity = '1';
                     }
                     body.style.backgroundImage = 'none';
+                    body.style.backgroundColor = 'transparent';
                 }
             } else if (themePresetUrls[effectiveTheme]) {
                 const url = themePresetUrls[effectiveTheme];
@@ -8234,9 +8262,13 @@
                     backdropLayer.style.backgroundPosition = 'center';
                     backdropLayer.style.opacity = '1';
                 }
-                // NOTE: Do NOT call bridge setGlobalTheme('custom') here — it fetches native
-                // base64 upload data (not online URL), gets empty string, then calls
-                // applyThemeFromNative('custom','') which resets the backdrop. Save locally only.
+                // Persist to native SharedPreferences so it survives app restarts!
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
+                    try { window.FokkShieldBridge.setCustomWallpaper(imgUrl); } catch(e) {}
+                }
+                if (window._fokkAction) {
+                    window._fokkAction('wallpaper?url=' + encodeURIComponent(imgUrl));
+                }
 
                 if (typeof applyStudioAdjustments === 'function') {
                     applyStudioAdjustments();

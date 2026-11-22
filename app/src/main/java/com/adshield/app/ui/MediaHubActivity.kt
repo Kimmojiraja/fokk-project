@@ -551,13 +551,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun getCustomWallpaperDataUri(): String {
         return try {
+            val saved = prefs.getString("fokk_custom_wallpaper", "") ?: ""
+            if (saved.isNotEmpty() && !saved.startsWith("data:image")) {
+                return saved
+            }
             val file = File(filesDir, "custom_wallpaper.jpg")
             if (file.exists() && file.length() > 0) {
                 val bytes = file.readBytes()
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 "data:image/jpeg;base64,$b64"
             } else {
-                prefs.getString("fokk_custom_wallpaper", "") ?: ""
+                saved
             }
         } catch (e: Exception) {
             ""
@@ -1624,6 +1628,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         applyCommandBarControlTheme(isLight && !isPrivateActive)
 
+        val webBg = if (isLight && !isPrivateActive) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
+        binding.mainContentLayout.setBackgroundColor(webBg)
+        binding.dualDeckContainer.setBackgroundColor(webBg)
+        binding.tabContainer.setBackgroundColor(webBg)
+        activeWebView?.setBackgroundColor(webBg)
+        tabs.forEach { it.webView?.setBackgroundColor(webBg) }
+
         val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
         tabs.forEach { tab ->
@@ -2159,8 +2170,13 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setCustomWallpaper(wallpaperUri: String) {
             activity.runOnUiThread {
-                activity.prefs.edit().putString("fokk_custom_wallpaper", wallpaperUri).apply()
-                activity.prefs.edit().putString(PREF_ACTIVE_THEME, "custom").apply()
+                if (!wallpaperUri.startsWith("data:image")) {
+                    try { File(activity.filesDir, "custom_wallpaper.jpg").delete() } catch (_: Exception) {}
+                }
+                activity.prefs.edit()
+                    .putString("fokk_custom_wallpaper", wallpaperUri)
+                    .putString(PREF_ACTIVE_THEME, "custom")
+                    .apply()
                 activity.tabs.forEach { tab ->
                     tab.webView?.evaluateJavascript(
                         "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '$wallpaperUri');",
@@ -2927,6 +2943,26 @@ open class MediaHubActivity : AppCompatActivity() {
                         path.contains("downloads") -> showDownloadsDialog()
                         path.contains("burn") -> burnSession()
                         path.contains("newtab") -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
+                        path.contains("wallpaper") -> {
+                            val wp = uri.getQueryParameter("url") ?: uri.getQueryParameter("uri") ?: ""
+                            if (wp.isNotBlank()) {
+                                if (!wp.startsWith("data:image")) {
+                                    try { File(filesDir, "custom_wallpaper.jpg").delete() } catch (_: Exception) {}
+                                }
+                                prefs.edit().putString("fokk_custom_wallpaper", wp).putString(PREF_ACTIVE_THEME, "custom").apply()
+                            }
+                        }
+                        path.contains("engine") -> {
+                            val eng = uri.getQueryParameter("name") ?: uri.getQueryParameter("engine") ?: ""
+                            if (eng.isNotBlank()) {
+                                val found = SearchEngine.values().find {
+                                    it.name.equals(eng, ignoreCase = true) || it.displayName.equals(eng, ignoreCase = true)
+                                }
+                                if (found != null) applySearchEngine(found)
+                            } else {
+                                showSearchEngineDialog()
+                            }
+                        }
                         else -> {} // unknown fokk:// — ignore silently
                     }
                 }
