@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+﻿﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -4461,15 +4461,10 @@
         // Desktop fallback: DOM manipulation
         // =========================================================================
         (function() {
-            // Dispatch via fokk:// URL scheme — always intercepted by Android WebView
+            // Dispatch via fokk:// URL scheme — triggers shouldOverrideUrlLoading in Android WebView
+            // MUST use window.location.href (NOT iframe.src — iframes don't trigger shouldOverrideUrlLoading for custom schemes)
             function _fokkAction(action) {
-                try {
-                    var iframe = document.createElement('iframe');
-                    iframe.style.cssText = 'position:absolute;width:1px;height:1px;top:-9999px;left:-9999px;';
-                    iframe.src = 'fokk://action/' + action;
-                    document.body.appendChild(iframe);
-                    setTimeout(function() { try { document.body.removeChild(iframe); } catch(e) {} }, 400);
-                } catch(e) {}
+                try { window.location.href = 'fokk://action/' + action; } catch(e) {}
             }
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
@@ -5397,7 +5392,7 @@
                 openHistory: function() { showPreviewToast('Browsing History'); },
                 openShieldDashboard: function() { showPreviewToast('AdShield Defense Matrix'); },
                 openSettings: function() { showPreviewToast('Browser Settings'); },
-                openTabs: function() { openTabSwitcherModal(); },
+                openTabs: function() { showPreviewToast('Tab Switcher — native only'); },
                 openMenu: function() {
                     const pop = document.getElementById('commandMenuPopover');
                     if (pop) pop.classList.toggle('active');
@@ -5567,10 +5562,8 @@
         };
 
         function toggleEngineMenu(e) {
-            if (e) {
-                if (typeof e.stopPropagation === 'function') e.stopPropagation();
-                if (typeof e.preventDefault === 'function') e.preventDefault();
-            }
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            // No preventDefault — it blocks tap feedback on Android WebView
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
             const popover = document.getElementById('engineDropdownPopover');
             const menuPop = document.getElementById('commandMenuPopover');
@@ -5579,7 +5572,10 @@
         }
 
         function openNativeMenuAction() {
-            toggleCommandMenu();
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
+                try { window.FokkShieldBridge.openMenu(); return; } catch(e) {}
+            }
+            if (window._fokkAction) window._fokkAction('menu');
         }
 
         function selectSearchEngine(engKey) {
@@ -5837,7 +5833,12 @@
         }
 
         function triggerTabsAction() {
-            window.triggerTabsAction();
+            // Direct implementation — avoids circular call with window.triggerTabsAction
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openTabs === 'function') {
+                try { window.FokkShieldBridge.openTabs(); return; } catch(e) {}
+            }
+            if (window._fokkAction) window._fokkAction('tabs');
         }
 
         function triggerNewTabAction(e) {
@@ -6718,7 +6719,17 @@
         }
 
         function toggleGhostMode() {
-            window.toggleGhostMode();
+            // Direct implementation — avoids circular call with window.toggleGhostMode
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
+            var btn = document.getElementById('heroGhostBtn');
+            if (btn) {
+                btn.style.transform = 'scale(0.92)';
+                setTimeout(function() { btn.style.transform = ''; }, 160);
+            }
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.toggleGhostMode === 'function') {
+                try { window.FokkShieldBridge.toggleGhostMode(); return; } catch(e) {}
+            }
+            if (window._fokkAction) window._fokkAction('ghost');
         }
 
         // FULLSCREEN LIVE PULSE HUB HANDLERS
@@ -8209,22 +8220,23 @@
                 localStorage.setItem('fokk_custom_wallpaper', imgUrl);
                 localStorage.setItem('fokk_global_theme', 'custom');
 
-                // 2. Apply visually to DOM right now â€” no bridge dependency
-                const backdropLayer = document.getElementById('wallpaperBackdropLayer');
-                if (backdropLayer) {
-                    backdropLayer.style.backgroundImage = 'url("' + imgUrl + '")';
-                    backdropLayer.style.opacity = '1';
-                }
+                // 2. Apply visually to DOM — clear solid body bg so backdrop shows through
                 const body = document.getElementById('pageBody');
                 if (body) {
                     body.classList.add('has-custom-wp');
                     body.style.backgroundImage = 'none';
+                    body.style.backgroundColor = 'transparent'; // must clear or it blocks the backdrop layer
                 }
-
-                // 3. Only call setGlobalTheme (NOT setCustomWallpaper â€” that expects base64 data URI, not online URL)
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setGlobalTheme === 'function') {
-                    window.FokkShieldBridge.setGlobalTheme('custom');
+                const backdropLayer = document.getElementById('wallpaperBackdropLayer');
+                if (backdropLayer) {
+                    backdropLayer.style.backgroundImage = 'url("' + imgUrl + '")';
+                    backdropLayer.style.backgroundSize = 'cover';
+                    backdropLayer.style.backgroundPosition = 'center';
+                    backdropLayer.style.opacity = '1';
                 }
+                // NOTE: Do NOT call bridge setGlobalTheme('custom') here — it fetches native
+                // base64 upload data (not online URL), gets empty string, then calls
+                // applyThemeFromNative('custom','') which resets the backdrop. Save locally only.
 
                 if (typeof applyStudioAdjustments === 'function') {
                     applyStudioAdjustments();
