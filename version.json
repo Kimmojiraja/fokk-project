@@ -1,6 +1,6 @@
 {
-    "changelog":  "- Fix Daylight/Light Theme: Replaced opaque dark canvas with luminous pearl ivory #FAF9F6, added luminous daylight scrim for custom wallpapers, styled FOKK NOX wordmark and NOX pill in sharp #0F172A contrast, and synced native WebView containers to light theme.\n- Fix Wallpaper Persistence Across App Restarts: Prioritized URL/asset path in getCustomWallpaperDataUri(), auto-deleted stale base64 file cache when setting asset wallpaper, and added native SharedPreferences bridge + fokk://action/wallpaper persistence so preinstalled/online wallpapers persist on restart.\n- Fix Search Engine Selection \u0026 Loop: Resolved infinite ping-pong loop between JS selectSearchEngine and native \u0007pplySearchEngine/updateEngineFromNative, added fokk://action/engine fallback, and added timestamp to _fokkAction so Chromium never drops repeated button taps.\n- Fix Three-Dots \u0026 Navigation Buttons: Native bottom sheet opens reliably on every tap with non-duplicating _fokkAction timestamp routing.",
-    "versionCode":  316,
-    "versionName":  "3.1.6",
-    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.6/app-debug.apk"
+    "changelog":  "- Refined Daylight/Light Theme: Transparent body when custom wallpaper is loaded, and luminous pearl ivory scrim overlay on .wallpaper-scrim-layer for crystal-clear readability with high-contrast text and branding.\n- Cold-Start Wallpaper Recovery: Instant bridge theme bootstrap from native SharedPreferences before DOM renders, plus safely-quoted IPC transfer preventing Binder transaction limits on restarts.\n- Fully Responsive Navigation Buttons: Non-duplicating timestamp routing on fokk:// actions for three-dots, tabs, ghost mode, and search engine dropdowns.",
+    "versionCode":  317,
+    "versionName":  "3.1.7",
+    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.7/app-debug.apk"
 }

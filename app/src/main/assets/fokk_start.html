@@ -54,14 +54,16 @@
             color: #0F172A !important;
         }
 
+        body.light-theme.has-custom-wp,
+        body.light-theme#pageBody.has-custom-wp {
+            background: transparent !important;
+            background-color: transparent !important;
+        }
+
         /* Luminous daylight scrim overlay for custom wallpapers in light mode */
-        body.light-theme.has-custom-wp::before {
-            content: '';
-            position: fixed;
-            top: 0; left: 0; right: 0; bottom: 0;
+        body.light-theme .wallpaper-scrim-layer,
+        body.light-theme.has-custom-wp .wallpaper-scrim-layer {
             background: linear-gradient(180deg, rgba(250, 249, 246, 0.78) 0%, rgba(250, 249, 246, 0.88) 50%, rgba(250, 249, 246, 0.95) 100%) !important;
-            z-index: 0;
-            pointer-events: none;
         }
 
         body.light-theme .hero-wordmark {
@@ -3111,7 +3113,7 @@
             transition: background 0.2s ease;
         }
         body.light-theme .wallpaper-scrim-layer {
-            background: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.28) 100%);
+            background: linear-gradient(180deg, rgba(250, 249, 246, 0.78) 0%, rgba(250, 249, 246, 0.88) 50%, rgba(250, 249, 246, 0.95) 100%) !important;
         }
 
         .visual-hub-screen.open-world-studio {
@@ -9393,7 +9395,10 @@
                 ? window.FokkShieldBridge.isLightMode()
                 : (localStorage.getItem('fokk_is_light_mode') === 'true')
             );
-            const savedTheme = isGhost ? 'default' : (localStorage.getItem('fokk_global_theme') || (isBridgeLight ? 'sail_azure' : 'default'));
+            const bridgeTheme = (!isGhost && window.FokkShieldBridge && typeof window.FokkShieldBridge.getGlobalTheme === 'function')
+                ? window.FokkShieldBridge.getGlobalTheme()
+                : null;
+            const savedTheme = isGhost ? 'default' : (bridgeTheme || localStorage.getItem('fokk_global_theme') || (isBridgeLight ? 'sail_azure' : 'default'));
             if (window.applyThemeFromNative) {
                 window.applyThemeFromNative(savedTheme, '', isBridgeLight);
             }

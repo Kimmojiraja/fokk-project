@@ -1641,8 +1641,10 @@ open class MediaHubActivity : AppCompatActivity() {
             val tabLight = if (tab.isPrivate) false else isLight
             val tabTheme = if (tab.isPrivate) "default" else savedTheme
             val tabData = if (tab.isPrivate) "" else customData
+            val safeTabTheme = org.json.JSONObject.quote(tabTheme)
+            val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
             tab.webView?.evaluateJavascript(
-                "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('$tabTheme', '$tabData', $tabLight);",
+                "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
                 null
             )
         }
@@ -2103,8 +2105,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val tabLight = if (tab.isPrivate) false else isLight
                     val tabTheme = if (tab.isPrivate) "default" else theme
                     val tabData = if (tab.isPrivate) "" else customData
+                    val safeTabTheme = org.json.JSONObject.quote(tabTheme)
+                    val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
                     tab.webView?.evaluateJavascript(
-                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('$tabTheme', '$tabData', $tabLight);",
+                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
                         null
                     )
                 }
@@ -2177,9 +2181,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     .putString("fokk_custom_wallpaper", wallpaperUri)
                     .putString(PREF_ACTIVE_THEME, "custom")
                     .apply()
+                val safeUri = if (wallpaperUri.length < 2000) org.json.JSONObject.quote(wallpaperUri) else "\"\""
                 activity.tabs.forEach { tab ->
                     tab.webView?.evaluateJavascript(
-                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '$wallpaperUri');",
+                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', $safeUri);",
                         null
                     )
                 }
@@ -4128,8 +4133,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             val isLight = if (isPrivateTab) false else isAppInLightMode()
                             val theme = if (isPrivateTab) "default" else (prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default")
                             val customData = if (!isPrivateTab && theme == "custom") getCustomWallpaperDataUri() else ""
+                            val safeTheme = org.json.JSONObject.quote(theme)
+                            val safeData = if (customData.length < 2000) org.json.JSONObject.quote(customData) else "\"\""
                             view?.evaluateJavascript(
-                                "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('$theme', '$customData', $isLight);",
+                                "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTheme, $safeData, $isLight);",
                                 null
                             )
                         } else if (loadedUrl.contains("fokk_about.html") || loadedUrl.contains("fokk_contributing.html") || loadedUrl.contains("fokk_webtorrent.html")) {
