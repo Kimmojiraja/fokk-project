@@ -18,11 +18,40 @@ Fokk was created out of frustration with how modern web browsers have quietly tu
 
 At the foundation of this speed is the AdShield engine. Rather than relying on fragile DOM-level cosmetic hiding or artificial playback manipulation like fast-forwarding ads at extreme speeds, AdShield operates at the earliest network boundary. By intercepting web requests and player payloads at document start (`document-start`), AdShield completely neutralizes ad slots, sponsored media sequences, and telemetry beacons before they can load into memory. This allows web applications to run at their intended speed without broken layouts or flickering player interfaces. Combined with Fokk's native media engine, users experience uninterrupted background audio, picture-in-picture video, and in-browser WebTorrent streaming directly over WebRTC without installing external downloaders or media utilities.
 
-To protect against internet service provider surveillance and network traffic fingerprinting while browsing, Fokk incorporates Fokk Mesh—an in-browser privacy mesh utilizing oblivious split-routing to separate user client IP addresses from destination hostnames. Unlike whole-device VPN tunnels that route unrelated background app traffic, Fokk Mesh specifically defends web requests within the active browser session across independent oblivious hops. To further resist deep packet inspection (DPI) and statistical traffic analysis, Fokk applies Nym Mixnet-inspired packet timing obfuscation with subtle micro-jitter, effectively preventing surveillance nodes from correlating request and response streams under a strict zero-log operational policy.
+## Core Architecture & Superpowers
 
-In an online environment increasingly flooded with automated disinformation, deceptive claims, and synthetic media, private browsing alone is no longer enough. The Fokk AI Truth Engine brings real-time forensic auditing directly into your browsing experience. Operating locally with structured heuristic models and verifiable evidence databases, the Truth Engine evaluates claims, detects subtle media bias, and flags coordinated manipulation directly inside social feeds across platforms like X, Reddit, Threads, and YouTube. It provides instant, objective context badges right where you read, helping you navigate complex narratives with clarity while ensuring your browsing habits remain strictly private.
+### 🌐 Fokk Mesh — Decentralized Privacy & Relay Network
+To protect against ISP surveillance, state censorship middleboxes, and network traffic correlation while browsing, Fokk incorporates **Fokk Mesh**—a multi-tier privacy mesh network:
+- **Regional Oblivious Gateways:** Independent multi-hop relay circuits across Asia-Pacific (Singapore, Tokyo), the Americas, and Europe. Unlike traditional VPNs that tunnel whole-device traffic through a single vulnerable server, Fokk Mesh applies split-trust routing to isolate client IPs from destination hosts.
+- **Sentinel Scanner & Auto-Failover:** Built-in automated sentinel nodes continually probe circuit latency, packet loss, and hop health, guaranteeing seamless auto-switching to the fastest available node with zero downtime.
+- **Smart-Cloak Anti-DPI (Zero-Lag Mode):** When standard proxy routing isn't desired, Smart-Cloak operates entirely on-device by combining encrypted DNS-over-HTTPS (DoH) with local 2-byte TLS ClientHello SNI packet fragmentation. Middlebox DPI filters cannot inspect the destination hostname, giving you complete censorship resistance at 100% of your native ISP bandwidth.
+- **Home-Base Encrypted Relay:** Turn your Desktop machine into your phone's personal residential relay server with a single QR-code scan. Browse on public Wi-Fi or while traveling using your home residential IP address without third-party cloud hosting bills.
 
-Fokk is engineered for daily productivity across mobile and desktop. On Android, a fluid one-handed bottom command bar, dual-deck split viewports for simultaneous two-page browsing, an isolated disposable private profile (`fokk_private`) that completely purges cookies and caches on exit, biometric security locks, and a true AMOLED pure black dark theme deliver maximum battery efficiency and comfort. On Linux, Windows, and macOS, Fokk provides persistent multi-tab workspace sessions, a comprehensive history search engine, a dedicated downloads manager, and customizable start page tiles, maintaining identical privacy guarantees across all your devices.
+### 🧠 Fokk AI — On-Device Intelligence & Truth Engine
+In an era dominated by clickbait, generative hallucinations, and coordinated narrative manipulation, private browsing must be accompanied by critical clarity:
+- **Real-Time Truth & Bias Auditing:** The Truth Engine analyzes claims, verifies sources, and audits narrative bias directly over live social media feeds (X, Reddit, Threads, YouTube) and news articles.
+- **Smart Page & Article Summarizer:** Generates clean, actionable semantic summaries, extracting core arguments, key quotes, and source reliability metrics with a single tap.
+- **AI Paywall Defuser & Reader View:** Automatically bypasses intrusive subscriber paywalls by resolving clean public archive mirrors, formatting content in an elegant, distraction-free typography layout.
+- **Strict Zero-Telemetry Privacy:** All AI interactions run in ephemeral session memory. Queries are never logged, never stored on remote servers, and never used to train advertising or behavioral profiling models.
+
+### 🛡️ On-Device AdShield 2.0
+- **Document-Start Interception:** Intercepts ads, tracking pixels, and telemetry beacons at the raw network and engine boundary before the DOM or media players initialize.
+- **Clean 1.0x Video Playback:** Neutralizes pre-roll and mid-roll video ads on streaming platforms with native hardware-accelerated 1.0x playback—zero speed tampering, no 16x acceleration glitches, and zero player blackouts.
+
+---
+
+## Monorepo Architecture
+
+```text
+fokk-project/
+├── app/                  # Android Native Browser (Kotlin, FocusedPaneWebView, AdShield, Mesh VPN)
+├── desktop/              # Desktop Workstation (Electron, WebTorrent, Embedded Tor & Pluggable Transports)
+├── edge/                 # Oblivious HTTP Edge Relay (Cloudflare Workers, RFC 9458)
+├── scripts/              # Sentinel Node Scanner & Node Provisioning Automation
+├── docs/                 # GitHub Pages Official Documentation & Web Showcase
+├── website/              # Production Web Platform (HTML5, Modern CSS, Interactive Bento Demo)
+└── keystore/             # Android Release & CI Signing Keystore
+```
 
 ---
 
@@ -32,11 +61,11 @@ Choose your operating system below to download the latest stable release:
 
 | Platform | Architecture / Format | Version | Direct Download |
 | :--- | :--- | :--- | :--- |
-| Android | APK (ARM64, ARMv7, x86_64) | Stable (v2.6.6) | [Download Fokk.apk](https://github.com/Kimmojiraja/fokk-project/releases/download/v2.6.6/app-debug.apk) |
-| Linux | Debian / Ubuntu / Mint (.deb) | Stable (desktop-v1.3.2) | [Download .deb](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/fokk-browser_1.3.2_amd64.deb) |
-| Linux | Universal Linux (.AppImage) | Stable (desktop-v1.3.2) | [Download .AppImage](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser-1.3.2.AppImage) |
-| Windows | Windows 10/11 64-bit (.exe Installer) | Stable (desktop-v1.3.2) | [Download Windows .exe](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser.1.3.2.exe) |
-| macOS | macOS 11+ Intel & Apple Silicon (.zip) | Stable (desktop-v1.3.2) | [Download macOS .zip](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser-1.3.2-arm64-mac.zip) |
+| **Android** | APK (ARM64, ARMv7, x86_64) | **Stable (v3.1.7)** | [Download Fokk v3.1.7 APK](https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.7/app-debug.apk) |
+| **Linux** | Debian / Ubuntu / Mint (.deb) | Stable (desktop-v1.3.2) | [Download .deb](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/fokk-browser_1.3.2_amd64.deb) |
+| **Linux** | Universal Linux (.AppImage) | Stable (desktop-v1.3.2) | [Download .AppImage](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser-1.3.2.AppImage) |
+| **Windows** | Windows 10/11 64-bit (.exe Installer) | Stable (desktop-v1.3.2) | [Download Windows .exe](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser.1.3.2.exe) |
+| **macOS** | macOS 11+ Intel & Apple Silicon (.zip) | Stable (desktop-v1.3.2) | [Download macOS .zip](https://github.com/Kimmojiraja/fokk-project/releases/download/desktop-v1.3.2/Fokk.Browser-1.3.2-arm64-mac.zip) |
 
 All release packages, source archives, and cryptographic hashes can be reviewed on the [GitHub Releases Page](https://github.com/Kimmojiraja/fokk-project/releases).
 
