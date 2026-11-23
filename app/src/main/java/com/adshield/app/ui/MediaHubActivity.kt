@@ -3805,7 +3805,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    private fun createTab(url: String, isPrivate: Boolean = false): BrowserTab {
+    private fun createTab(url: String, isPrivate: Boolean = false, tabId: String = UUID.randomUUID().toString()): BrowserTab {
         val webView = FocusedPaneWebView(this)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         webView.setBackgroundColor(android.graphics.Color.parseColor("#090D14"))
@@ -4058,8 +4058,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 pageUrlsByWebView.remove(view)
                 view.destroy()
 
-                val replacement = createTab(crashedUrl, oldTab.isPrivate).apply {
+                val replacement = createTab(crashedUrl, oldTab.isPrivate, tabId = oldTab.id).apply {
                     title = oldTab.title
+                    thumbnail = oldTab.thumbnail
                     filteredRequests = oldTab.filteredRequests
                     filteredRequestHosts.putAll(oldTab.filteredRequestHosts)
                     thirdPartyRequests = oldTab.thirdPartyRequests
@@ -4646,7 +4647,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val initialTitle = if (url.contains("fokk_start.html")) "New Tab" else "FOKKNOX"
-        val tab = BrowserTab(title = initialTitle, url = url, isPrivate = isPrivate, webView = webView)
+        val tab = BrowserTab(id = tabId, title = initialTitle, url = url, isPrivate = isPrivate, webView = webView)
         binding.tabContainer.addView(webView)
         return tab
     }
@@ -4886,6 +4887,7 @@ open class MediaHubActivity : AppCompatActivity() {
         current.lastActiveTime = System.currentTimeMillis()
         if (current.isHibernated) {
             current.isHibernated = false
+            current.webView?.onResume()
             current.webView?.resumeTimers()
         }
         if (current.webView == null) {
@@ -6509,12 +6511,15 @@ open class MediaHubActivity : AppCompatActivity() {
         val bmp = tab.thumbnail ?: return
         if (bmp.isRecycled || !isBitmapValid(bmp)) return
         val tabId = tab.id
+        val safeCopy = try {
+            if (bmp.isRecycled) null else bmp.copy(bmp.config ?: Bitmap.Config.ARGB_8888, false)
+        } catch (_: Throwable) { null } ?: return
         Thread {
             try {
                 val file = getTabThumbFile(tabId)
                 val tempFile = File(getTabThumbsDir(), "$tabId.tmp")
                 FileOutputStream(tempFile).use { out ->
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    safeCopy.compress(Bitmap.CompressFormat.JPEG, 85, out)
                     out.flush()
                 }
                 if (tempFile.exists()) {
@@ -6522,6 +6527,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 Log.w("MediaHubActivity", "Failed to save tab thumbnail to disk", e)
+            } finally {
+                safeCopy.recycle()
             }
         }.start()
     }
@@ -10440,13 +10447,14 @@ open class MediaHubActivity : AppCompatActivity() {
             if (leadImage.isNotBlank() && (leadImage.startsWith("http://") || leadImage.startsWith("https://"))) {
                 sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
                 Thread {
+                    var conn: java.net.HttpURLConnection? = null
                     try {
-                        val conn = java.net.URL(leadImage).openConnection() as java.net.HttpURLConnection
+                        conn = java.net.URL(leadImage).openConnection() as java.net.HttpURLConnection
                         conn.connectTimeout = 4000
                         conn.readTimeout = 4000
                         conn.doInput = true
                         conn.connect()
-                        val bitmap = BitmapFactory.decodeStream(conn.inputStream)
+                        val bitmap = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                         runOnUiThread {
                             if (bitmap != null && sheetDialog.isShowing) {
                                 sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
@@ -10458,6 +10466,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         runOnUiThread {
                             sheetBinding.layoutLeadImageCard.visibility = View.GONE
                         }
+                    } finally {
+                        try { conn?.disconnect() } catch (_: Exception) {}
                     }
                 }.start()
             } else {
@@ -10482,11 +10492,12 @@ open class MediaHubActivity : AppCompatActivity() {
             if (sourceHost.isNotBlank()) {
                 val favUrl = "https://www.google.com/s2/favicons?domain=" + Uri.encode(sourceHost) + "&sz=64"
                 Thread {
+                    var conn: java.net.HttpURLConnection? = null
                     try {
-                        val conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
+                        conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
                         conn.connectTimeout = 3000
                         conn.readTimeout = 3000
-                        val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                        val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                         if (bmp != null) {
                             runOnUiThread {
                                 if (sheetDialog.isShowing) {
@@ -10495,7 +10506,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                    } finally {
+                        try { conn?.disconnect() } catch (_: Exception) {}
+                    }
                 }.start()
             }
 
@@ -11184,18 +11198,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     card.addView(imgCard)
 
                     Thread {
+                        var conn: java.net.HttpURLConnection? = null
                         try {
-                            val conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
+                            conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
                             conn.connectTimeout = 4000
                             conn.readTimeout = 4000
                             conn.setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
-                            val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                            val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                             if (bmp != null) {
                                 runOnUiThread {
                                     if (sheetDialog.isShowing) iv.setImageBitmap(bmp)
                                 }
                             }
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                        } finally {
+                            try { conn?.disconnect() } catch (_: Exception) {}
+                        }
                     }.start()
 
                     val textWrap = LinearLayout(this@MediaHubActivity).apply {
@@ -11635,19 +11653,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
                     if (pillDomain.isNotBlank()) {
                         Thread {
+                            var conn: java.net.HttpURLConnection? = null
                             try {
                                 val fUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(pillDomain)}&sz=32"
-                                val conn = java.net.URL(fUrl).openConnection() as java.net.HttpURLConnection
+                                conn = java.net.URL(fUrl).openConnection() as java.net.HttpURLConnection
                                 conn.connectTimeout = 3000
                                 conn.readTimeout = 3000
-                                val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                                val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                                 if (bmp != null) runOnUiThread {
                                     if (sheetDialog.isShowing) {
                                         pillFavicon.clearColorFilter()
                                         pillFavicon.setImageBitmap(bmp)
                                     }
                                 }
-                            } catch (_: Exception) {}
+                            } catch (_: Exception) {
+                            } finally {
+                                try { conn?.disconnect() } catch (_: Exception) {}
+                            }
                         }.start()
                     }
                     val pillTv = TextView(this@MediaHubActivity).apply {
@@ -12030,18 +12052,22 @@ open class MediaHubActivity : AppCompatActivity() {
 
                                 val favUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(src.domain)}&sz=32"
                                 Thread {
+                                    var conn: java.net.HttpURLConnection? = null
                                     try {
-                                        val conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
+                                        conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
                                         conn.connectTimeout = 3000
                                         conn.readTimeout = 3000
-                                        val bmp = BitmapFactory.decodeStream(conn.inputStream)
+                                        val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                                         if (bmp != null) runOnUiThread {
                                             if (sheetDialog.isShowing) {
                                                 faviconIv.clearColorFilter()
                                                 faviconIv.setImageBitmap(bmp)
                                             }
                                         }
-                                    } catch (_: Exception) {}
+                                    } catch (_: Exception) {
+                                    } finally {
+                                        try { conn?.disconnect() } catch (_: Exception) {}
+                                    }
                                 }.start()
 
                                 val domainTv = TextView(this@MediaHubActivity).apply {
@@ -13274,7 +13300,7 @@ open class MediaHubActivity : AppCompatActivity() {
             activeWebView?.onResume()
             return
         }
-        if (bgAudio) {
+        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
             armWebMediaForBackground()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
@@ -13292,7 +13318,7 @@ open class MediaHubActivity : AppCompatActivity() {
         super.onStop()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
-        if (bgAudio) {
+        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
             armWebMediaForBackground()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
@@ -13362,6 +13388,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun wipeAllPrivateTabsAndSession() {
         val privateTabs = tabs.filter { it.isPrivate }
         privateTabs.forEach { tab ->
+            deleteTabThumbnailFromDisk(tab.id)
+            tab.thumbnail?.recycle()
+            tab.thumbnail = null
             tab.webView?.let { wv ->
                 cancelPendingWebPermission(wv)
                 cancelPendingLocationPermission(wv)
@@ -13373,7 +13402,9 @@ open class MediaHubActivity : AppCompatActivity() {
         tabs.removeAll { it.isPrivate }
         showingPrivateTabs = false
         CookieManager.getInstance().removeSessionCookies(null)
-        WebStorage.getInstance().deleteAllData()
+        if (isIsolatedPrivateProfile) {
+            WebStorage.getInstance().deleteAllData()
+        }
 
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         notificationManager?.cancel(NOTIFICATION_ID_GHOST_MODE)
@@ -13446,8 +13477,6 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 activeWebView?.goBack()
             }
-        } else if (tabs.size > 1) {
-            closeTab(activeTabIndex)
         } else {
             val currentUrl = activeTab?.url.orEmpty()
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true
@@ -13485,9 +13514,18 @@ open class MediaHubActivity : AppCompatActivity() {
         pendingLocationPermission = null
         mainHandler.removeCallbacks(filteredCountFlushRunnable)
         flushFilteredRequestCounts()
+        runCatching { activeBottomSheetDialog?.dismiss() }
+        activeBottomSheetDialog = null
+        runCatching { activeAiSummarySheetDialog?.dismiss() }
+        activeAiSummarySheetDialog = null
         for (tab in tabs) {
+            tab.thumbnail?.recycle()
+            tab.thumbnail = null
             tab.webView?.let { webView ->
+                cancelPendingWebPermission(webView)
+                cancelPendingLocationPermission(webView)
                 binding.tabContainer.removeView(webView)
+                pageUrlsByWebView.remove(webView)
                 webView.destroy()
             }
         }
@@ -13507,10 +13545,6 @@ open class MediaHubActivity : AppCompatActivity() {
         try { mediaSession?.release() } catch (e: Exception) {}
         mediaSession = null
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
-        for (tab in tabs) {
-            tab.thumbnail?.recycle()
-            tab.thumbnail = null
-        }
         super.onDestroy()
     }
 
@@ -14161,7 +14195,7 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_FOKK_AI_HISTORY = "key_fokk_ai_history_v1"
         private const val PREF_SESSION_TABS = "key_session_tabs_v1"
         private const val PREF_SESSION_ACTIVE_TAB = "key_session_active_tab_v1"
-        private const val MAX_RESTORED_TABS = 12
+        private const val MAX_RESTORED_TABS = 50
         private const val MAX_REPORTED_HOSTS = 12
         private const val MAX_DOWNLOAD_FILENAME_LENGTH = 180
         private const val MEDIA_RECENT_ACTIVITY_WINDOW_MS = 5_000L
