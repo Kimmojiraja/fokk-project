@@ -11703,7 +11703,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val thumbIv = ImageView(this@MediaHubActivity).apply {
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             scaleType = ImageView.ScaleType.CENTER_CROP
-                            setImageResource(R.drawable.ic_check_circle)
+                            setImageResource(R.drawable.ic_check)
                             setColorFilter(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                         }
                         thumbCard.addView(thumbIv)
