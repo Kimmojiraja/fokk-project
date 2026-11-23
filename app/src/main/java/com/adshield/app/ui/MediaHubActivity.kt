@@ -10330,6 +10330,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
 
             val isLight = isAppInLightMode()
+            val density = resources.displayMetrics.density
             val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
             sheetBinding.imgAiHeaderLogo.setImageResource(aiLogoRes)
             sheetBinding.imgAiHeaderLogo.imageTintList = null
@@ -10346,27 +10347,33 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnTabAiAudit.setTextColor(Color.parseColor("#475569"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
+                sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnSendAiQuestion.backgroundTintList = null
                 sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
-                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+                sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
+                sheetBinding.btnListenSummary.strokeWidth = (1 * density).toInt()
+                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F8FAFC"))
                 sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
+                sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
             } else {
+                sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                sheetBinding.btnSendAiQuestion.backgroundTintList = null
                 sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle)
                 sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
                 sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
+                sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#E2E8F0"))
                 sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
             }
-
-            val density = resources.displayMetrics.density
 
             // Show "Resume Chat" banner if user opened this source tab from an active Ask AI chat
             val pendingSourceChat = lastChatSessionLeftForSource
@@ -11519,10 +11526,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 fun makeActionChip(label: String, onClick: () -> Unit): TextView {
                     return TextView(this@MediaHubActivity).apply {
                         text = label
-                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
-                        background = ContextCompat.getDrawable(this@MediaHubActivity, R.drawable.bg_ai_pill)
+                        background = ContextCompat.getDrawable(
+                            this@MediaHubActivity,
+                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                        )
                         setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -11721,7 +11731,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         (1 * density).toInt().coerceAtLeast(1)
                     ).apply { topMargin = (14 * density).toInt() }
-                    setBackgroundColor(Color.parseColor("#111827"))
+                    setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#111827"))
                 }
                 container.addView(turnDivider)
 
@@ -11851,36 +11861,54 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (child != null) sheetBinding.scrollAiChatResponses.smoothScrollTo(0, child.bottom)
                 }
 
-                // Advanced Semantic Intent Analysis: Disentangle substantive factual queries from referential page requests
-                val substantiveKeywords = cleanQuery.lowercase(Locale.ROOT)
-                    .split(Regex("[^a-z0-9]+"))
-                    .filter { it.isNotBlank() && !FokkSearchAggregator.isFunctionalStopWord(it) }
-
-                val isSubstantiveQuery = substantiveKeywords.size >= 2 || (substantiveKeywords.size == 1 && cleanQuery.length > 5)
+                // Precision Intent Routing: Distinguish page-referential queries from open-domain questions
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                val qLower = cleanQuery.lowercase(Locale.ROOT)
+                val isReferentialQuery = qLower.contains("this page") ||
+                        qLower.contains("this article") ||
+                        qLower.contains("this post") ||
+                        qLower.contains("this video") ||
+                        qLower.contains("summarize") ||
+                        qLower.contains("summary") ||
+                        qLower.contains("takeaway") ||
+                        qLower.contains("key point") ||
+                        qLower.contains("bullet point") ||
+                        qLower.contains("who wrote") ||
+                        qLower.contains("who published") ||
+                        qLower.contains("main point") ||
+                        qLower.contains("explain this") ||
+                        qLower.contains("what is this") ||
+                        qLower.contains("fact-check") ||
+                        qLower.contains("fact check")
 
-                val pageCtx = if (isSubstantiveQuery || isInternalOrHomePage) {
-                    ""
-                } else {
-                    lastAiPageContext.take(8000)
-                }
+                // Always retain active webpage context for real web pages so the AI can read what the user is looking at
+                val pageCtx = if (isInternalOrHomePage) "" else lastAiPageContext.take(8500)
                 val historySnapshot = chatHistory.toList()
 
-                val (searchQuery, anchorTitle, anchorHost) = if (isSubstantiveQuery) {
-                    Triple(cleanQuery.take(120), "", "")
-                } else if (title.isNotBlank()) {
-                    Triple(title.take(110), title, sourceHost)
-                } else {
-                    Triple(cleanQuery.take(120), "", "")
+                // Formulate search query: never search literal meta-prompts like "summarize this page"!
+                val (searchQuery, anchorTitle, anchorHost) = when {
+                    isInternalOrHomePage -> Triple(cleanQuery.take(120), "", "")
+                    isReferentialQuery -> {
+                        val topic = if (title.isNotBlank()) title.take(90) else cleanQuery.take(120)
+                        Triple(topic, title, sourceHost)
+                    }
+                    else -> Triple(cleanQuery.take(120), if (isReferentialQuery) title else "", if (isReferentialQuery) sourceHost else "")
                 }
 
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val sources = if (searchQuery.isNotBlank()) {
+                    val sources = if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
                         FokkSearchAggregator.aggregate(
                             query = searchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
-                            maxResults = 6
+                            maxResults = 5
+                        )
+                    } else if (searchQuery.isNotBlank()) {
+                        FokkSearchAggregator.aggregate(
+                            query = searchQuery,
+                            pageTitle = anchorTitle,
+                            pageHost = anchorHost,
+                            maxResults = 3
                         )
                     } else {
                         emptyList()
@@ -11893,13 +11921,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     val (answer, followUps) = FokkAiEngine.queryInteractiveResearch(
                         context = this@MediaHubActivity,
                         userQuery = cleanQuery,
-                        pageTitle = if (isSubstantiveQuery || isInternalOrHomePage) "" else title,
-                        pageHost = if (isSubstantiveQuery || isInternalOrHomePage) "" else sourceHost,
+                        pageTitle = if (isInternalOrHomePage) "" else title,
+                        pageHost = if (isInternalOrHomePage) "" else sourceHost,
                         pageContext = pageCtx,
                         externalSources = sources,
-                        pageAuthor = if (isSubstantiveQuery || isInternalOrHomePage) "" else pageAuthor,
-                        pagePublished = if (isSubstantiveQuery || isInternalOrHomePage) "" else pagePublished,
-                        pageUrl = if (isSubstantiveQuery || isInternalOrHomePage) "" else activeUrl,
+                        pageAuthor = if (isInternalOrHomePage) "" else pageAuthor,
+                        pagePublished = if (isInternalOrHomePage) "" else pagePublished,
+                        pageUrl = if (isInternalOrHomePage) "" else activeUrl,
                         conversationHistory = historySnapshot
                     )
 
@@ -12274,20 +12302,30 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun formatMarkdownToSpanned(markdown: String): CharSequence {
-        val html = markdown
+        val isLight = isAppInLightMode()
+        val boldColor = if (isLight) "#0F172A" else "#FFFFFF"
+        val hColor = if (isLight) "#1E293B" else "#F8FAFC"
+        val accentColor = if (isLight) "#0284C7" else "#38BDF8"
+        val codeColor = if (isLight) "#047857" else "#38BDF8"
+
+        var html = markdown
             .replace("\r\n", "\n")
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
-            .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"#F8FAFC\">$1</font></b><br>")
-            .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"#F8FAFC\"><big>$1</big></font></b><br>")
-            .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"#FFFFFF\"><big>$1</big></font></b><br>")
-            .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"#FFFFFF\">$1</font></b>")
-            .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"#38BDF8\">$1</font></tt>")
+            .replace(Regex("""(?s)```[a-zA-Z0-9_-]*\n?(.*?)```""")) { m ->
+                val code = m.groupValues[1].replace("\n", "<br>")
+                "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
+            }
+            .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
+            .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
+            .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
+            .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
+            .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
-            .replace(Regex("""(?m)^[•*-]\s+(.*?)$"""), "<font color=\"#38BDF8\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^(\d+)\.\s+(.*?)$"""), "<b><font color=\"#38BDF8\">$1.</font></b> $2<br>")
-            .replace(Regex("""\[(\d+)]"""), "<font color=\"#38BDF8\"><sup>[$1]</sup></font>")
+            .replace(Regex("""(?m)^[•*-]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^(\d+)\.\s+(.*?)$"""), "<b><font color=\"$accentColor\">$1.</font></b> $2<br>")
+            .replace(Regex("""\[(\d+)]"""), "<font color=\"$accentColor\"><sup>[$1]</sup></font>")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
