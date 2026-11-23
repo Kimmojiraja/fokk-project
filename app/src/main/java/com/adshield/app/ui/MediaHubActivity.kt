@@ -10787,10 +10787,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val (tagLabel, bgCol, txtCol) = when (tag) {
-                    "FACT" -> Triple("Fact", "#0C261B", "#34D399")
-                    "OPINION" -> Triple("Opinion", "#1D1736", "#A78BFA")
-                    else -> Triple("Claim", "#251C09", "#FBBF24")
+                val (tagLabel, bgCol, txtCol) = if (isLight) {
+                    when (tag) {
+                        "FACT" -> Triple("Fact", "#ECFDF5", "#059669")
+                        "OPINION" -> Triple("Opinion", "#F5F3FF", "#7C3AED")
+                        else -> Triple("Claim", "#FFFBEB", "#D97706")
+                    }
+                } else {
+                    when (tag) {
+                        "FACT" -> Triple("Fact", "#0C261B", "#34D399")
+                        "OPINION" -> Triple("Opinion", "#1D1736", "#A78BFA")
+                        else -> Triple("Claim", "#251C09", "#FBBF24")
+                    }
                 }
 
                 val tagTv = TextView(this@MediaHubActivity).apply {
@@ -10991,15 +10999,24 @@ open class MediaHubActivity : AppCompatActivity() {
 
             fun renderFollowUpSection(questions: List<String>) {
                 sheetBinding.layoutFollowUpQuestions.removeAllViews()
-                if (questions.isEmpty()) {
+                val validQuestions = questions.filter { it.isNotBlank() }.take(3)
+                if (validQuestions.isEmpty()) {
                     sheetBinding.textQuestionsLabel.visibility = View.GONE
                     sheetBinding.layoutFollowUpQuestions.visibility = View.GONE
                     return
                 }
                 sheetBinding.textQuestionsLabel.visibility = View.VISIBLE
                 sheetBinding.layoutFollowUpQuestions.visibility = View.VISIBLE
-                questions.take(3).forEach { q ->
+                validQuestions.forEach { q ->
                     renderPromptCard(q, sheetBinding.layoutFollowUpQuestions, switchToChat = true)
+                }
+
+                // Dynamically upgrade Ask AI Welcome Starters with page-specific contextual inquiries
+                if (chatSession.turns.isEmpty()) {
+                    sheetBinding.layoutChatQuickPrompts.removeAllViews()
+                    validQuestions.forEach { q ->
+                        renderPromptCard(q, sheetBinding.layoutChatQuickPrompts, switchToChat = false)
+                    }
                 }
             }
 
@@ -11009,15 +11026,56 @@ open class MediaHubActivity : AppCompatActivity() {
             var deepCachedText: String? = null
 
             fun styleDepthButtons(mode: String) {
-                val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_ai_tab_selected
+                val trackBg = if (isLight) R.drawable.bg_depth_track_light else R.drawable.bg_depth_track
+                val selBg = if (isLight) R.drawable.bg_depth_selected_light else R.drawable.bg_depth_selected
                 val selTxt = if (isLight) "#0F172A" else "#FFFFFF"
                 val unselTxt = if (isLight) "#64748B" else "#8B95A5"
+
+                sheetBinding.layoutDepthSwitcher.setBackgroundResource(trackBg)
+
                 sheetBinding.btnDepthBrief.setBackgroundResource(if (mode == "BRIEF") selBg else 0)
                 sheetBinding.btnDepthBrief.setTextColor(Color.parseColor(if (mode == "BRIEF") selTxt else unselTxt))
+                sheetBinding.btnDepthBrief.setTypeface(null, if (mode == "BRIEF") Typeface.BOLD else Typeface.NORMAL)
+
                 sheetBinding.btnDepthEli5.setBackgroundResource(if (mode == "ELI5") selBg else 0)
                 sheetBinding.btnDepthEli5.setTextColor(Color.parseColor(if (mode == "ELI5") selTxt else unselTxt))
+                sheetBinding.btnDepthEli5.setTypeface(null, if (mode == "ELI5") Typeface.BOLD else Typeface.NORMAL)
+
                 sheetBinding.btnDepthDeep.setBackgroundResource(if (mode == "DEEP") selBg else 0)
                 sheetBinding.btnDepthDeep.setTextColor(Color.parseColor(if (mode == "DEEP") selTxt else unselTxt))
+                sheetBinding.btnDepthDeep.setTypeface(null, if (mode == "DEEP") Typeface.BOLD else Typeface.NORMAL)
+            }
+
+            fun streamTextToExecutiveSummary(fullText: String, expectedMode: String) {
+                val words = fullText.split(" ")
+                if (words.size <= 6) {
+                    if (sheetDialog.isShowing && activeDepthMode == expectedMode) {
+                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(fullText)
+                    }
+                    return
+                }
+                var currentWordIndex = 0
+                val streamedBuilder = StringBuilder()
+                val step = maxOf(2, words.size / 22)
+                val handler = Handler(Looper.getMainLooper())
+                lateinit var runnable: Runnable
+                runnable = Runnable {
+                    if (!sheetDialog.isShowing || activeDepthMode != expectedMode) return@Runnable
+                    val nextIndex = minOf(currentWordIndex + step, words.size)
+                    for (w in currentWordIndex until nextIndex) {
+                        if (streamedBuilder.isNotEmpty()) streamedBuilder.append(" ")
+                        streamedBuilder.append(words[w])
+                    }
+                    currentWordIndex = nextIndex
+                    sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(streamedBuilder.toString())
+                    if (currentWordIndex < words.size) {
+                        handler.postDelayed(runnable, 20L)
+                    } else {
+                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(fullText)
+                    }
+                }
+                activeStreamHandlers.add(Pair(handler, runnable))
+                handler.post(runnable)
             }
 
             fun switchSummaryDepth(mode: String) {
@@ -11044,7 +11102,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 eli5CachedText = stripEmojis(rewritten)
                                 withContext(Dispatchers.Main) {
                                     if (sheetDialog.isShowing && activeDepthMode == "ELI5") {
-                                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(eli5CachedText.orEmpty())
+                                        streamTextToExecutiveSummary(eli5CachedText.orEmpty(), "ELI5")
                                     }
                                 }
                             }
@@ -11067,7 +11125,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 deepCachedText = stripEmojis(rewritten)
                                 withContext(Dispatchers.Main) {
                                     if (sheetDialog.isShowing && activeDepthMode == "DEEP") {
-                                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(deepCachedText.orEmpty())
+                                        streamTextToExecutiveSummary(deepCachedText.orEmpty(), "DEEP")
                                     }
                                 }
                             }
@@ -11079,6 +11137,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnDepthBrief.setOnClickListener { switchSummaryDepth("BRIEF") }
             sheetBinding.btnDepthEli5.setOnClickListener { switchSummaryDepth("ELI5") }
             sheetBinding.btnDepthDeep.setOnClickListener { switchSummaryDepth("DEEP") }
+            styleDepthButtons("BRIEF")
 
             // Initial immediate render from on-device extraction
             if (currentExecutiveSummary.isNotBlank()) {
@@ -11643,7 +11702,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val pill = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        background = ContextCompat.getDrawable(this@MediaHubActivity, R.drawable.bg_ai_pill)
+                        background = ContextCompat.getDrawable(
+                            this@MediaHubActivity,
+                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                        )
                         setPadding((10 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -11669,7 +11731,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             marginEnd = (6 * density).toInt()
                         }
                         setImageResource(R.drawable.ic_world)
-                        setColorFilter(Color.parseColor("#64748B"))
+                        setColorFilter(Color.parseColor(if (isLight) "#475569" else "#64748B"))
                     }
                     val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
                     if (pillDomain.isNotBlank()) {
@@ -11695,7 +11757,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val pillTv = TextView(this@MediaHubActivity).apply {
                         text = FokkSearchAggregator.cleanPublisherName(pillDomain)
-                        setTextColor(Color.parseColor("#CBD5E1"))
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
                     }
