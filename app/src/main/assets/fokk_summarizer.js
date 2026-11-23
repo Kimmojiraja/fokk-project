@@ -304,28 +304,96 @@
         return null;
     }
 
-    // Platform-Aware Lead Image Extractor (fixes X generic placeholder & Instagram feed mismatch)
+    // Platform-Aware Lead Image Extractor with JSON-LD, lazy-load & relative URL normalization
+    function normalizeImageUrl(u) {
+        if (!u || typeof u !== 'string') return null;
+        const trimmed = u.trim();
+        if (!trimmed || trimmed.startsWith('data:') || trimmed.length < 5) return null;
+        try {
+            const parsed = new URL(trimmed, window.location.href).href;
+            if (/^https?:\/\//i.test(parsed) && !/\/(?:default|placeholder|logo|twitter_card_logo|rweb|og-default|blank|spacer|1x1)\b/i.test(parsed)) {
+                return parsed;
+            }
+        } catch (_) {}
+        return null;
+    }
+
     function extractLeadImage(pageType, socialMeta) {
         if (pageType === 'twitter' || pageType === 'instagram') {
-            return socialMeta?.leadImage || null;
+            return normalizeImageUrl(socialMeta?.leadImage);
         }
 
-        const metaImg = document.querySelector('meta[property="og:image"]')?.content ||
-                        document.querySelector('meta[name="twitter:image"]')?.content ||
-                        document.querySelector('meta[property="og:image:secure_url"]')?.content;
-        if (metaImg && metaImg.startsWith('http') &&
-            !/\/(?:default|placeholder|logo|twitter_card_logo|rweb|og-default)/i.test(metaImg)) {
-            return metaImg;
+        // 1. Meta tag inspection (OpenGraph, Twitter Card, Schema thumbnail, image_src)
+        const metaCandidates = [
+            document.querySelector('meta[property="og:image"]')?.content,
+            document.querySelector('meta[property="og:image:secure_url"]')?.content,
+            document.querySelector('meta[property="og:image:url"]')?.content,
+            document.querySelector('meta[name="twitter:image"]')?.content,
+            document.querySelector('meta[name="twitter:image:src"]')?.content,
+            document.querySelector('meta[name="thumbnail"]')?.content,
+            document.querySelector('link[rel="image_src"]')?.href
+        ];
+        for (const cand of metaCandidates) {
+            const norm = normalizeImageUrl(cand);
+            if (norm) return norm;
         }
 
-        const articleImgs = Array.from(document.querySelectorAll('article img, main img, figure img, [role="main"] img, .post img'));
-        for (const img of articleImgs) {
-            const src = img.currentSrc || img.src;
-            if (src && src.startsWith('http') && !src.includes('avatar') && !src.includes('icon') && !src.includes('logo')) {
-                const rect = img.getBoundingClientRect();
-                if ((rect.width > 200 && rect.height > 120) || (img.naturalWidth > 250 && img.naturalHeight > 150)) {
-                    return src;
+        // 2. Structured Data JSON-LD (NewsArticle, Article, BlogPosting, WebPage)
+        try {
+            const ldScripts = document.querySelectorAll('script[type="application/ld+json"]');
+            for (const s of ldScripts) {
+                const text = s.textContent?.trim();
+                if (!text) continue;
+                const data = JSON.parse(text);
+                const items = Array.isArray(data) ? data : [data, ...(data['@graph'] || [])];
+                for (const item of items) {
+                    if (item && typeof item === 'object') {
+                        const img = item.image;
+                        if (typeof img === 'string') {
+                            const n = normalizeImageUrl(img);
+                            if (n) return n;
+                        } else if (Array.isArray(img) && img.length > 0) {
+                            const first = typeof img[0] === 'string' ? img[0] : img[0]?.url;
+                            const n = normalizeImageUrl(first);
+                            if (n) return n;
+                        } else if (img && typeof img === 'object' && img.url) {
+                            const n = normalizeImageUrl(img.url);
+                            if (n) return n;
+                        }
+                        if (item.thumbnailUrl) {
+                            const n = normalizeImageUrl(item.thumbnailUrl);
+                            if (n) return n;
+                        }
+                    }
                 }
+            }
+        } catch (_) {}
+
+        // 3. Substantive content image from article/main/post/figure elements with lazy-loading support
+        const articleImgs = Array.from(document.querySelectorAll('article img, main img, figure img, [role="main"] img, .post img, .article-body img, #content img'));
+        for (const img of articleImgs) {
+            const rawSrc = img.currentSrc ||
+                           img.getAttribute('src') ||
+                           img.getAttribute('data-src') ||
+                           img.getAttribute('data-lazy-src') ||
+                           img.getAttribute('data-original') ||
+                           img.getAttribute('data-srcset')?.split(' ')[0] ||
+                           img.getAttribute('srcset')?.split(' ')[0];
+            const norm = normalizeImageUrl(rawSrc);
+            if (!norm) continue;
+
+            const lower = norm.toLowerCase();
+            if (lower.includes('avatar') || lower.includes('icon') || lower.includes('badge') ||
+                lower.includes('favicon') || lower.includes('pixel') || lower.includes('banner-ad')) {
+                continue;
+            }
+
+            const rect = img.getBoundingClientRect();
+            const w = img.naturalWidth || rect.width || parseInt(img.getAttribute('width') || '0', 10);
+            const h = img.naturalHeight || rect.height || parseInt(img.getAttribute('height') || '0', 10);
+
+            if ((w > 140 && h > 80) || (w === 0 && !lower.includes('logo'))) {
+                return norm;
             }
         }
         return null;

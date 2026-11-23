@@ -10360,6 +10360,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F8FAFC"))
+                sheetBinding.btnShareSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
+                sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
+                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                val divColor = Color.parseColor("#E2E8F0")
+                sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
+                sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
+                sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
+                sheetBinding.dividerGhostAi.setBackgroundColor(divColor)
             } else {
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
@@ -10374,6 +10384,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#E2E8F0"))
                 sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
+                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
+                sheetBinding.btnShareSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
+                sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
+                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#E2E8F0"))
+                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
+                val divColor = Color.parseColor("#1E293B")
+                sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
+                sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
+                sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
+                sheetBinding.dividerGhostAi.setBackgroundColor(divColor)
             }
 
             // Show "Resume Chat" banner if user opened this source tab from an active Ask AI chat
@@ -10451,16 +10471,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetDialog.dismiss()
             }
 
-            // Lead Image
-            if (leadImage.isNotBlank() && (leadImage.startsWith("http://") || leadImage.startsWith("https://"))) {
+            // Resilient Lead Image Loader with Browser CDN Headers & Fallback Support
+            fun loadLeadImage(url: String) {
+                val cleanUrl = url.trim()
+                if (cleanUrl.isBlank() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) return
                 sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
                 Thread {
                     try {
-                        val conn = java.net.URL(leadImage).openConnection() as java.net.HttpURLConnection
+                        val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                            setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                            setRequestProperty("Referer", activeUrl.ifBlank { "https://google.com/" })
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                            instanceFollowRedirects = true
+                            doInput = true
+                        }
                         val bitmap = try {
-                            conn.connectTimeout = 4000
-                            conn.readTimeout = 4000
-                            conn.doInput = true
                             conn.connect()
                             conn.inputStream.use { BitmapFactory.decodeStream(it) }
                         } finally {
@@ -10469,16 +10496,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (bitmap != null && sheetDialog.isShowing) {
                                 sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
-                            } else {
+                                sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
+                            } else if (sheetBinding.imgAiSummaryLead.drawable == null) {
                                 sheetBinding.layoutLeadImageCard.visibility = View.GONE
                             }
                         }
                     } catch (_: Exception) {
                         runOnUiThread {
-                            sheetBinding.layoutLeadImageCard.visibility = View.GONE
+                            if (sheetBinding.imgAiSummaryLead.drawable == null) {
+                                sheetBinding.layoutLeadImageCard.visibility = View.GONE
+                            }
                         }
                     }
                 }.start()
+            }
+
+            if (leadImage.isNotBlank() && (leadImage.startsWith("http://") || leadImage.startsWith("https://"))) {
+                loadLeadImage(leadImage)
             } else {
                 sheetBinding.layoutLeadImageCard.visibility = View.GONE
             }
@@ -10737,12 +10771,9 @@ open class MediaHubActivity : AppCompatActivity() {
             // analyses easy to scan without hiding any result or action.
             fun makeSectionCollapsible(header: View, content: View) {
                 val headerText = header as? TextView
-                val baseLabel = headerText?.text?.toString()
+                val baseLabel = headerText?.text?.toString() ?: ""
                 var expanded = true
-                fun updateLabel() {
-                    headerText?.text = if (expanded) "$baseLabel  ⌃" else "$baseLabel  ⌄"
-                    header.contentDescription = if (expanded) "Collapse $baseLabel" else "Expand $baseLabel"
-                }
+                header.contentDescription = "Toggle $baseLabel"
                 header.isClickable = true
                 header.isFocusable = true
                 header.setOnClickListener {
@@ -10757,9 +10788,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (!expanded) content.visibility = View.GONE
                         }.start()
                     }
-                    updateLabel()
+                    header.contentDescription = if (expanded) "Collapse $baseLabel" else "Expand $baseLabel"
                 }
-                updateLabel()
             }
 
             // Render clean takeaway / claim row with subtle micro-tag and markdown bold support
@@ -11198,6 +11228,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 }, 1500L)
             }
 
+            sheetBinding.btnShareSummary.setOnClickListener {
+                val shareText = buildReadableBriefText()
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Fokk AI: $title")
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                startActivity(Intent.createChooser(sendIntent, "Share Intelligence Briefing"))
+            }
+
             // Play / Pause / Resume Audio Brief (true sentence-chunked pause & resume!)
             sheetBinding.btnListenSummary.setOnClickListener {
                 if (ttsPlaybackState == 1 && ttsCurrentSourceTag == "summary") {
@@ -11492,13 +11532,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 whatsMissing = initialEval.whatsMissing
             )
 
-            // Populate initial Claims Breakdown & Ratios
-            sheetBinding.layoutAiExtractedClaims.removeAllViews()
             val initialClaims = currentBullets.take(4).ifEmpty {
                 if (currentExecutiveSummary.isNotBlank()) listOf(currentExecutiveSummary) else emptyList()
-            }
-            initialClaims.forEachIndexed { idx, claim ->
-                renderBulletRow(claim, sheetBinding.layoutAiExtractedClaims, showDivider = idx < initialClaims.size - 1)
             }
             val initAiProvenance = FokkAiEngine.evaluateAiProvenance(lastAiPageContext, sourceHost)
             renderBiasSpectrumAndRatios(
@@ -11557,6 +11592,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     container.removeViewAt(container.childCount - 1)
                 }
 
+                // Compute combined sources early so interactive inline citations can reference them
+                val allSources = mutableListOf<BrowserSearchResult>()
+                val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
+                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                if (pageSourceHost.isNotBlank() && pageSourceUrl.isNotBlank() && !isInternalUrl && !isInternalTitle) {
+                    allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
+                }
+                allSources.addAll(searchSources.filter { it.url != pageSourceUrl && it.url.isNotBlank() })
+
                 // 1. Minimal Clean Header: Fokk AI logo + "Fokk AI" (no score, no verdict, no source count)
                 val aiHeaderRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -11591,7 +11635,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 aiHeaderRow.addView(aiTitleTv)
                 container.addView(aiHeaderRow)
 
-                // 1.5 Interactive Verified Entity Fact Badges (from canonical encyclopedic & factual records)
+                // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails (Item 5)
                 val verifiedFactSources = searchSources.filter {
                     it.sourceType == "FACT_DB" || it.sourceType == "ENCYCLOPEDIA"
                 }.take(3)
@@ -11612,16 +11656,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     for (vSrc in verifiedFactSources) {
                         val cleanEntityName = vSrc.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "").trim()
-                        val badge = TextView(this@MediaHubActivity).apply {
-                            text = "✓ Verified Entity: $cleanEntityName"
-                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                            textSize = 11f
-                            setTypeface(null, Typeface.BOLD)
+                        val badgePill = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
                             background = ContextCompat.getDrawable(
                                 this@MediaHubActivity,
                                 if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
                             )
-                            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                            setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -11643,17 +11685,86 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        verifiedBadgeRow.addView(badge)
+
+                        val thumbCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                            radius = 9 * density
+                            cardElevation = 0f
+                            setCardBackgroundColor(Color.TRANSPARENT)
+                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                                marginEnd = (6 * density).toInt()
+                            }
+                        }
+
+                        val thumbIv = ImageView(this@MediaHubActivity).apply {
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            setImageResource(R.drawable.ic_check_circle)
+                            setColorFilter(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        }
+                        thumbCard.addView(thumbIv)
+
+                        // Asynchronously fetch Wikipedia page thumbnail photo for verified badge
+                        Thread {
+                            try {
+                                val enc = Uri.encode(cleanEntityName.replace(' ', '_'))
+                                val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$enc&prop=pageimages&pithumbsize=96&format=json"
+                                val conn = (java.net.URL(apiUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                    setRequestProperty("User-Agent", "FokkBrowser/2.8")
+                                    connectTimeout = 3000
+                                    readTimeout = 3000
+                                }
+                                val imgUrl = try {
+                                    val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                                    val pages = JSONObject(jsonStr).optJSONObject("query")?.optJSONObject("pages")
+                                    val firstKey = pages?.keys()?.asSequence()?.firstOrNull()
+                                    if (firstKey != null) {
+                                        pages.optJSONObject(firstKey)?.optJSONObject("thumbnail")?.optString("source", "")
+                                    } else null
+                                } finally {
+                                    conn.disconnect()
+                                }
+                                if (!imgUrl.isNullOrBlank()) {
+                                    val imgConn = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        setRequestProperty("User-Agent", "FokkBrowser/2.8")
+                                        connectTimeout = 3500
+                                        readTimeout = 3500
+                                    }
+                                    val bmp = try {
+                                        imgConn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                    } finally {
+                                        imgConn.disconnect()
+                                    }
+                                    if (bmp != null) runOnUiThread {
+                                        if (sheetDialog.isShowing) {
+                                            thumbIv.clearColorFilter()
+                                            thumbIv.setImageBitmap(bmp)
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }.start()
+
+                        val badgeTv = TextView(this@MediaHubActivity).apply {
+                            text = "Verified: $cleanEntityName"
+                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                        }
+                        badgePill.addView(thumbCard)
+                        badgePill.addView(badgeTv)
+                        verifiedBadgeRow.addView(badgePill)
                     }
                     container.addView(verifiedBadgeScroll)
                 }
 
-                // 2. Crisp Answer TextView
+                // 2. Crisp Answer TextView with Clickable Inline Citations (Item 1)
                 val aTv = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
                     textSize = 14.5f
                     setLineSpacing(5 * density, 1f)
                     setTextIsSelectable(true)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    highlightColor = Color.TRANSPARENT
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -11668,7 +11779,51 @@ open class MediaHubActivity : AppCompatActivity() {
                         .trim()
                 )
 
-                // 3. Minimal Action Row: Copy, Listen / Stop, Web Search
+                fun buildInteractiveSpanned(text: String): CharSequence {
+                    val spanned = formatMarkdownToSpanned(text)
+                    val ssb = SpannableStringBuilder(spanned)
+                    val urlSpans = ssb.getSpans(0, ssb.length, URLSpan::class.java)
+                    for (urlSpan in urlSpans) {
+                        val href = urlSpan.url ?: continue
+                        if (href.startsWith("fokkcite://")) {
+                            val numStr = href.removePrefix("fokkcite://")
+                            val idx = (numStr.toIntOrNull() ?: 1) - 1
+                            val targetUrl = searchSources.getOrNull(idx)?.url
+                                ?: allSources.getOrNull(idx)?.url
+                                ?: pageSourceUrl
+                            val start = ssb.getSpanStart(urlSpan)
+                            val end = ssb.getSpanEnd(urlSpan)
+                            val flags = ssb.getSpanFlags(urlSpan)
+                            ssb.removeSpan(urlSpan)
+
+                            if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
+                                val clickableSpan = object : ClickableSpan() {
+                                    override fun onClick(widget: View) {
+                                        pendingAiReturnState = AiSourceReturnState(
+                                            originalTabIndex = activeTabIndex,
+                                            openedNewTab = true,
+                                            summaryJson = persistedSummaryJson,
+                                            activeAiTab = 1,
+                                            sessionKey = sessionKey
+                                        )
+                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                        sheetDialog.dismiss()
+                                        addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
+                                    }
+
+                                    override fun updateDrawState(ds: TextPaint) {
+                                        ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                                        ds.isUnderlineText = false
+                                    }
+                                }
+                                ssb.setSpan(clickableSpan, start, end, flags)
+                            }
+                        }
+                    }
+                    return ssb
+                }
+
+                // 3. Action Row: Copy, Listen / Stop, Share (Item 2), Web Search
                 val actionRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     visibility = View.GONE
@@ -11715,6 +11870,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 activeChatListenChips[turnAudioTag] = listenChip
                 actionRow.addView(listenChip)
+
+                actionRow.addView(makeActionChip("Share") {
+                    val shareBody = "Q: $question\n\nA: $cleanAnswerText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Fokk AI: $question")
+                        putExtra(Intent.EXTRA_TEXT, shareBody)
+                    }
+                    startActivity(Intent.createChooser(sendIntent, "Share Fokk AI Answer"))
+                })
 
                 actionRow.addView(makeActionChip("Web Search") {
                     pendingAiReturnState = AiSourceReturnState(
@@ -11769,14 +11934,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 sourcesScroll.addView(sourcesRow)
                 sourcesContainer.addView(sourcesScroll)
-
-                val allSources = mutableListOf<BrowserSearchResult>()
-                val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
-                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
-                if (pageSourceHost.isNotBlank() && pageSourceUrl.isNotBlank() && !isInternalUrl && !isInternalTitle) {
-                    allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
-                }
-                allSources.addAll(searchSources.filter { it.url != pageSourceUrl && it.url.isNotBlank() })
 
                 if (allSources.isNotEmpty()) {
                     sourcesContainer.visibility = View.VISIBLE
@@ -11896,7 +12053,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // 6. Smooth Non-Intrusive Text Reveal (instant when restoring saved chat turns)
                 val words = cleanAnswerText.split(" ")
                 if (!animate || words.size <= 8) {
-                    aTv.text = formatMarkdownToSpanned(cleanAnswerText)
+                    aTv.text = buildInteractiveSpanned(cleanAnswerText)
                     actionRow.visibility = View.VISIBLE
                     if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                     if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
@@ -11922,7 +12079,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             scrollChatToBottomIfNearEnd()
                             streamHandler.postDelayed(streamRunnable, 22L)
                         } else {
-                            aTv.text = formatMarkdownToSpanned(cleanAnswerText)
+                            aTv.text = buildInteractiveSpanned(cleanAnswerText)
                             actionRow.visibility = View.VISIBLE
                             if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                             if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
@@ -12174,6 +12331,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else false
             }
 
+            // Context Scope Indicator (Item 3: This Page vs Universal Web)
+            val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true) || sourceHost.isBlank()
+            if (isInternalScope) {
+                sheetBinding.textChatScopeLabel.text = "Universal Web Search"
+                sheetBinding.dotChatScopeIndicator.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+            } else {
+                sheetBinding.textChatScopeLabel.text = "Grounded in ${FokkSearchAggregator.cleanPublisherName(sourceHost)}"
+                sheetBinding.dotChatScopeIndicator.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
+            }
+            if (isLight) {
+                sheetBinding.layoutChatScopeIndicator.background = ContextCompat.getDrawable(this, R.drawable.bg_ai_pill_light)
+                sheetBinding.textChatScopeLabel.setTextColor(Color.parseColor("#475569"))
+            }
+
             sheetDialog.show()
 
             // Background Live Corroboration & Deep AI Synthesis
@@ -12326,12 +12497,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         val resolvedClaims = if (analysis.verifiedClaims.isNotEmpty()) {
-                            sheetBinding.layoutAiExtractedClaims.removeAllViews()
-                            val claims = analysis.verifiedClaims.map { stripEmojis(it) }
-                            claims.forEachIndexed { idx, claim ->
-                                renderBulletRow(claim, sheetBinding.layoutAiExtractedClaims, showDivider = idx < claims.size - 1)
-                            }
-                            claims
+                            analysis.verifiedClaims.map { stripEmojis(it) }
                         } else {
                             initialClaims
                         }
@@ -12399,6 +12565,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             withContext(Dispatchers.Main) {
                                 if (sheetDialog.isShowing && visuals.isNotEmpty()) {
                                     renderVisualEvidenceGallery(visuals)
+                                    if (sheetBinding.layoutLeadImageCard.visibility == View.GONE || sheetBinding.imgAiSummaryLead.drawable == null) {
+                                        val topVisualImg = visuals.firstOrNull { it.imageUrl.isNotBlank() }?.imageUrl
+                                        if (!topVisualImg.isNullOrBlank()) {
+                                            loadLeadImage(topVisualImg)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -12489,7 +12661,9 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
             .replace(Regex("""(?m)^[•*-]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
             .replace(Regex("""(?m)^(\d+)\.\s+(.*?)$"""), "<b><font color=\"$accentColor\">$1.</font></b> $2<br>")
-            .replace(Regex("""\[(\d+)]"""), "<font color=\"$accentColor\"><sup>[$1]</sup></font>")
+            .replace(Regex("""\^(\d+)"""), "[$1]")
+            .replace("^", "")
+            .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\"><b>[$1]</b></font></a>")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")

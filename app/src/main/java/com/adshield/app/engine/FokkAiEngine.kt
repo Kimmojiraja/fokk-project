@@ -70,13 +70,13 @@ object FokkAiEngine {
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
     private const val DEFAULT_READ_TIMEOUT = 16000
 
-    // Verified active, fast OpenRouter free models ordered by latency and quality.
+    // Verified active, high-intelligence OpenRouter models ordered by reasoning depth and factual accuracy.
     private val FAILOVER_MODELS = listOf(
-        "nvidia/nemotron-3.5-lightning:free",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "inclusionai/ling-3.2-flash:free",
-        "google/gemma-4-31b-it:free"
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+        "google/gemma-4-31b-it:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-lightning:free"
     )
 
     private val GEMINI_MODELS = listOf(
@@ -134,6 +134,8 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
+        // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
+        s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         return stripEmojis(cleanDropCaps(s)).trim()
     }
 
@@ -298,7 +300,8 @@ object FokkAiEngine {
             append("- If the user asks 'who posted it' or 'who wrote this', clearly state the publisher/site, author/byline (if known), and who/what the piece is about.\n")
             append("- Never cite internal browser pages as an external source for real-world topics.\n")
             append("- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.\n")
-            append("- Cite external web sources naturally with [1], [2] only when actually drawing facts from them.\n")
+            append("- INLINE CITATIONS ONLY: Cite external web sources naturally in-line like [1] or [2] immediately following the statement they support (e.g. 'David Raya is the first-choice goalkeeper [1]'). NEVER dump a standalone list of brackets like '[1] [2] [3]' or '[1] [2] [3] [4] [5]' on a separate line at the end of your answer.\n")
+            append("- ROSTER INTEGRITY: Never confuse outfield defenders/midfielders with goalkeepers. Never claim a defender played in goal unless an official match record in the sources explicitly records it.\n")
             append("- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.\n")
             append("- Strictly ZERO emojis anywhere in your response.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
@@ -375,14 +378,12 @@ object FokkAiEngine {
 
         // OpenRouter inference with verified fast models + future-proof free router fallback
         for (model in FAILOVER_MODELS) {
-            val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma")
             val resp = callOpenRouterEndpoint(
                 apiKey = apiKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
                 model = model,
-                conversationHistory = conversationHistory,
-                disableReasoning = disableReasoning
+                conversationHistory = conversationHistory
             )
             if (resp.isNotBlank()) return resp
         }
@@ -471,8 +472,7 @@ object FokkAiEngine {
         systemPrompt: String,
         userQuery: String,
         model: String,
-        conversationHistory: List<Pair<String, String>> = emptyList(),
-        disableReasoning: Boolean = true
+        conversationHistory: List<Pair<String, String>> = emptyList()
     ): String {
         return try {
             val endpoint = "https://openrouter.ai/api/v1/chat/completions"
@@ -501,9 +501,6 @@ object FokkAiEngine {
                 put("model", model)
                 put("max_tokens", 1400)
                 put("temperature", 0.1)
-                if (disableReasoning) {
-                    put("reasoning", JSONObject().put("max_tokens", 0))
-                }
                 put("messages", messages)
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
