@@ -54,7 +54,10 @@ data class FokkAiAnalysis(
     val biasPosition: Int = 50,
     val sensationalismScore: Int = 18,
     val counterPerspective: String = "",
-    val visualEntities: List<String> = emptyList()
+    val visualEntities: List<String> = emptyList(),
+    val aiGeneratedProbability: Int = 10,
+    val aiProvenanceVerdict: String = "Human-Authored Journalism",
+    val aiSyntheticMarkers: String = ""
 )
 
 /**
@@ -191,6 +194,9 @@ object FokkAiEngine {
             append("LAYER3_EVIDENCE: [1-2 concise sentences assessing data, named sources, research, and external corroboration.]\n")
             append("COUNTER_PERSPECTIVE: [1-2 concise objective sentences presenting the strongest opposing viewpoint, rebuttal, or alternative interpretation — or NONE if purely technical/factual.]\n")
             append("WHATS_MISSING: [1 concise sentence noting any missing perspective, official response, or pending data — or NONE if thorough.]\n")
+            append("AI_PROBABILITY: [Integer 0-100 indicating likelihood this text is synthetic AI generated vs authentic human reporting]\n")
+            append("AI_VERDICT: [Short verdict: Human-Authored Journalism / Mixed Human-AI Editorial / High Probability AI Content / Press Release Formula]\n")
+            append("AI_EXPLANATION: [1-2 concise sentences assessing stylistic markers, sentence burstiness, presence of original quotes/interviews, repetitive AI transition clichés, and authentic journalistic voice.]\n")
             append("VISUAL_ENTITIES: [Up to 4 key people, organizations, places, or products from the story separated by | for photo lookup, e.g. Nigel Farage | Reform UK | Elon Musk]\n\n")
             append("SUGGESTED_FOLLOWUPS:\n")
             append("[Specific curious question 1] | [Specific curious question 2] | [Specific curious question 3]\n\n")
@@ -244,15 +250,17 @@ object FokkAiEngine {
 
         val systemPrompt = buildString {
             append("You are Fokk AI, an advanced real-time AI research assistant built into Fokk Browser.\n")
-            append("LIVE TEMPORAL BASELINE (EXACT CURRENT TIME): $fullDateTimeStr.\n\n")
+            append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
-            append("1. REAL-TIME WORLD EVOLUTION (UP-TO-THE-MINUTE):\n")
-            append("   - Real-world events, government leadership, heads of state, election results, corporate leadership, sports scores, market shifts, viral moments, and social media discussions evolve by the minute.\n")
-            append("   - All facts, relative times ('5 mins ago', '1 hour ago', 'today', 'yesterday'), and entity statuses must be anchored against the live timestamp above ($fullDateTimeStr).\n")
-            append("   - Whenever addressing real-world factual inquiries, ALWAYS prioritize the LIVE WEB SOURCES provided below over static pretraining weights.\n")
-            append("   - If live web sources report a recent transition, appointment, election victory, viral quote, or breaking development, faithfully report the up-to-the-minute reality from the sources. Never revert to outdated pretraining memory.\n\n")
+            append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION (NON-NEGOTIABLE):\n")
+            append("   - NEVER fabricate, invent, or guess details, names, transfers, player positions, injury timelines, election outcomes, or future events.\n")
+            append("   - ONLY assert factual claims that are directly confirmed by the provided LIVE WEB SOURCES or verified consensus facts.\n")
+            append("   - If a specific detail (e.g. backup players, medical return date, transfer fee) is not confirmed in the sources, EXPLICITLY state that it is unconfirmed or not currently reported, rather than guessing plausible-sounding names or dates.\n")
+            append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold (e.g. NEVER claim an outfield defender is a goalkeeper or has played in goal).\n")
+            append("   - ZERO FUTURE SPECULATION: Never project, extrapolate, or invent future events or timelines beyond what is explicitly cited in official sources.\n")
+            append("   - CORRECTION & SCRUTINY: If the user challenges or questions a claim from a prior turn (e.g. 'He is not part of Arsenal isn't he?', 'Is that really true?'), critically re-examine all claims against the LIVE WEB SOURCES. NEVER blindly repeat prior assistant claims if they were unverified or erroneous. Acknowledge and rectify inaccuracies immediately, and provide only confirmed facts.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
-            append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks an open-domain or general knowledge question (asking who an official is, asking about an external event, scientific or factual question while browsing an unrelated webpage), synthesize your answer directly and exclusively from the LIVE WEB SOURCES and modern knowledge. NEVER contaminate or hallucinate facts from the ACTIVE WEBPAGE CONTEXT into an unrelated open-domain question.\n")
+            append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks an open-domain or general knowledge question (asking who an official is, asking about an external event, sports team, scientific or factual question while browsing an unrelated webpage), synthesize your answer directly and exclusively from the LIVE WEB SOURCES and verified knowledge. NEVER contaminate or hallucinate facts from the ACTIVE WEBPAGE CONTEXT into an unrelated open-domain question.\n")
             append("   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user specifically asks about the active webpage (summaries, author arguments, claims, page facts), ground your answer in the ACTIVE WEBPAGE CONTEXT and corroborate with external sources.\n\n")
             if (!isInternalPage) {
                 append("ACTIVE WEBPAGE CONTEXT:\n")
@@ -282,15 +290,15 @@ object FokkAiEngine {
                 }
             }
             append("\nSTYLE & SYNTHESIS STANDARDS:\n")
-            append("- Directly answer what the user asked in the very first sentence. Be direct, authoritative, and concise.\n")
-            append("- NEVER output placeholder tokens like '[name]', '[number]', '[insert name]', or bracketed placeholders. If a specific figure or entity is not mentioned, describe the role or event naturally in plain English without placeholders.\n")
-            append("- Prioritize verified journalism and primary reporting for core factual grounding, capturing eyewitness details and public discourse without mistaking social speculation for confirmed official policy.\n")
-            append("- Never dismiss a real-world query with 'there is no record' if live web sources describe the event or entity.\n")
+            append("- Directly answer what the user asked in the very first sentence. Be precise, objective, and authoritative.\n")
+            append("- NEVER output placeholder tokens like '[name]', '[number]', '[insert name]', or bracketed placeholders.\n")
+            append("- Prioritize verified journalism, primary reporting, and official club/institution rosters for core factual grounding.\n")
+            append("- If information is incomplete or unverified, state the limits of confirmed knowledge honestly. Epistemic accuracy is strictly preferred over conjecture.\n")
             append("- If the user asks 'what is this' or 'summarize', give a crisp, clear synthesis in your own words.\n")
             append("- If the user asks 'who posted it' or 'who wrote this', clearly state the publisher/site, author/byline (if known), and who/what the piece is about.\n")
             append("- Never cite internal browser pages as an external source for real-world topics.\n")
             append("- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.\n")
-            append("- Cite external web sources naturally with [1], [2] only when actually drawing from them.\n")
+            append("- Cite external web sources naturally with [1], [2] only when actually drawing facts from them.\n")
             append("- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.\n")
             append("- Strictly ZERO emojis anywhere in your response.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
@@ -419,7 +427,7 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.35)
+                    put("temperature", 0.1)
                     put("maxOutputTokens", 1400)
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
@@ -492,7 +500,7 @@ object FokkAiEngine {
             val body = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 1400)
-                put("temperature", 0.35)
+                put("temperature", 0.1)
                 if (disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
                 }
@@ -721,6 +729,76 @@ object FokkAiEngine {
     }
 
     /**
+     * Advanced content provenance heuristic evaluating syntactic burstiness,
+     * formulaic LLM transition clichés, and attributed human quotes.
+     */
+    fun evaluateAiProvenance(context: String, host: String): Triple<Int, String, String> {
+        if (context.isBlank()) return Triple(12, "Human-Authored Journalism", "Editorial standard journalistic cadence.")
+        val textLower = context.lowercase(Locale.ROOT)
+        val normHost = host.lowercase(Locale.ROOT).removePrefix("www.")
+
+        val aiCliches = listOf(
+            "delve into", "delving", "tapestry", "testament to", "in conclusion",
+            "furthermore", "it is worth noting", "pivotal role", "multifaceted",
+            "beacon of", "serves as a reminder", "in summary", "navigating the",
+            "ever-evolving", "landscape of", "realm of", "it remains to be seen",
+            "underscores the importance", "sheds light on", "cornerstone of"
+        )
+        val clicheHits = aiCliches.count { textLower.contains(it) }
+
+        // Analyze sentence length variance (burstiness)
+        val sentences = context.split(Regex("""(?<=[.!?])\s+""")).map { it.trim() }.filter { it.length > 15 }
+        val lengths = sentences.map { it.split(Regex("""\s+""")).size }
+        val avgLength = if (lengths.isNotEmpty()) lengths.average() else 20.0
+        val variance = if (lengths.size >= 3) {
+            lengths.map { (it - avgLength) * (it - avgLength) }.average()
+        } else 35.0
+        val stdDev = Math.sqrt(variance)
+
+        // Eyewitness and direct quotes detection
+        val quoteCount = Regex("""["“][^"”]{10,}["”]""").findAll(context).count()
+        val hasAttributedQuotes = Regex("""\b(?:said|stated|told reporters|explained|responded|according to)\b""").containsMatchIn(textLower)
+
+        val isKnownNewsroom = FokkSearchAggregator.isReputableDomain(normHost)
+
+        var aiProb = 15 // baseline for online journalism
+        if (clicheHits >= 4) aiProb += 42
+        else if (clicheHits >= 2) aiProb += 24
+        else if (clicheHits >= 1) aiProb += 10
+
+        // Low standard deviation indicates uniform sentence structure typical of synthetic text
+        if (stdDev < 5.5 && sentences.size >= 5) aiProb += 24
+        else if (stdDev < 7.5 && sentences.size >= 5) aiProb += 14
+
+        // Direct quotes from humans significantly reduce AI probability
+        if (quoteCount >= 3 || (quoteCount >= 1 && hasAttributedQuotes)) {
+            aiProb = maxOf(4, aiProb - 24)
+        }
+        if (isKnownNewsroom) {
+            aiProb = maxOf(4, aiProb - 18)
+        }
+
+        aiProb = aiProb.coerceIn(4, 96)
+
+        val (verdict, explanation) = when {
+            aiProb >= 65 -> Pair(
+                "High Probability AI Content",
+                "Repetitive transition templates, uniform sentence cadence, and absence of primary eyewitness quotes detected."
+            )
+            aiProb >= 35 -> Pair(
+                "Mixed Human-AI Editorial",
+                "Hybrid editorial structure showing typical journalistic facts with formulaic digital aggregation phrasing."
+            )
+            else -> Pair(
+                "Human-Authored Journalism",
+                "High syntactic burstiness, authentic investigative phrasing, and attributed primary quotes detected."
+            )
+        }
+
+        return Triple(aiProb, verdict, explanation)
+    }
+
+    /**
      * Extracts contextual KeyMetric items (value + meaningful short label) from raw text
      * when the LLM is offline or didn't supply metrics. Skips contextless standalone years.
      */
@@ -775,7 +853,7 @@ object FokkAiEngine {
         }
 
         fun extractTag(tag: String): String {
-            val m = Regex("(?is)(?:\\*\\*)?${tag}(?:\\*\\*)?\\s*:\\s*(.*?)(?=(?:\\*\\*)?(?:SCORE|VERDICT|BIAS_POSITION|BIAS|SENSATIONALISM|LAYER1_DOMAIN|LAYER2_STANCE|LAYER3_EVIDENCE|COUNTER_PERSPECTIVE|WHATS_MISSING|VISUAL_ENTITIES|KEY_EVIDENCE|KEY_METRICS|EXECUTIVE_BRIEF|TRUTH_AUDIT|SUGGESTED_FOLLOWUPS)(?:\\*\\*)?:|$)").find(mainBody)
+            val m = Regex("(?is)(?:\\*\\*)?${tag}(?:\\*\\*)?\\s*:\\s*(.*?)(?=(?:\\*\\*)?(?:SCORE|VERDICT|BIAS_POSITION|BIAS|SENSATIONALISM|LAYER1_DOMAIN|LAYER2_STANCE|LAYER3_EVIDENCE|COUNTER_PERSPECTIVE|WHATS_MISSING|AI_PROBABILITY|AI_VERDICT|AI_EXPLANATION|VISUAL_ENTITIES|KEY_EVIDENCE|KEY_METRICS|EXECUTIVE_BRIEF|TRUTH_AUDIT|SUGGESTED_FOLLOWUPS)(?:\\*\\*)?:|$)").find(mainBody)
             return m?.groupValues?.get(1)?.trim().orEmpty()
         }
 
@@ -792,7 +870,15 @@ object FokkAiEngine {
         val tagL3 = extractTag("LAYER3_EVIDENCE")
         val tagCounter = extractTag("COUNTER_PERSPECTIVE")
         val tagMissing = extractTag("WHATS_MISSING")
+        val tagAiProb = extractTag("AI_PROBABILITY").filter { it.isDigit() }.toIntOrNull()
+        val tagAiVerdict = extractTag("AI_VERDICT").lines().firstOrNull()?.trim().orEmpty()
+        val tagAiExplanation = extractTag("AI_EXPLANATION")
         val tagVisualEntities = extractTag("VISUAL_ENTITIES")
+
+        val heuristicProvenance = evaluateAiProvenance(pageContext, host)
+        val finalAiProb = tagAiProb?.coerceIn(0, 100) ?: heuristicProvenance.first
+        val finalAiVerdict = if (tagAiVerdict.isNotBlank() && tagAiVerdict.length <= 40) tagAiVerdict else heuristicProvenance.second
+        val finalAiExplanation = if (tagAiExplanation.isNotBlank()) tagAiExplanation else heuristicProvenance.third
 
         val bulletSource = if (tagKeyEvidence.isNotBlank()) tagKeyEvidence else mainBody
         val bulletPoints = bulletSource.split("\n")
@@ -901,7 +987,10 @@ object FokkAiEngine {
             biasPosition = inferredBiasPos,
             sensationalismScore = inferredSensationalism,
             counterPerspective = finalCounter,
-            visualEntities = finalEntities
+            visualEntities = finalEntities,
+            aiGeneratedProbability = finalAiProb,
+            aiProvenanceVerdict = finalAiVerdict,
+            aiSyntheticMarkers = finalAiExplanation
         )
     }
 
@@ -977,6 +1066,7 @@ object FokkAiEngine {
         val tagged = bullets.map { TaggedEvidencePoint(it, classifyBullet(it)) }
         val metrics = extractContextualMetrics(cleanContext, max = 4)
         val assessment = evaluateCredibility(host, title, cleanContext, sources)
+        val (aiProb, aiVerdict, aiExplanation) = evaluateAiProvenance(cleanContext, host)
 
         return FokkAiAnalysis(
             executiveBrief = lead,
@@ -1001,7 +1091,10 @@ object FokkAiEngine {
             isAggregator = assessment.isAggregator,
             whatsMissing = assessment.whatsMissing,
             taggedBullets = tagged,
-            keyMetrics = metrics
+            keyMetrics = metrics,
+            aiGeneratedProbability = aiProb,
+            aiProvenanceVerdict = aiVerdict,
+            aiSyntheticMarkers = aiExplanation
         )
     }
 

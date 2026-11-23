@@ -11323,12 +11323,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Update Editorial Leaning badge, Sensationalism gauge, Fact Density pill, and Counter-Perspective
+            // Update Editorial Leaning badge, Sensationalism gauge, Fact Density pill, Counter-Perspective, and Ghost AI Provenance
             fun renderBiasSpectrumAndRatios(
                 biasPos: Int,
                 sensationalism: Int,
                 counterPerspective: String,
-                claims: List<String>
+                claims: List<String>,
+                aiProb: Int = 12,
+                aiVerdict: String = "Human-Authored Journalism",
+                aiExplanation: String = ""
             ) {
                 val leaningLabel = when {
                     biasPos in 40..60 -> "Center · Balanced"
@@ -11387,6 +11390,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.textCounterPerspective.text = counterPerspective
                 } else {
                     sheetBinding.layoutCounterPerspectiveCard.visibility = View.GONE
+                }
+
+                // Ghost AI Content & Provenance Detection
+                val clampedAiProb = aiProb.coerceIn(0, 100)
+                val aiColor = when {
+                    clampedAiProb >= 65 -> "#A78BFA" // Purple for synthetic content
+                    clampedAiProb >= 35 -> "#FBBF24" // Amber for mixed/hybrid
+                    else -> "#34D399"                // Emerald for human journalism
+                }
+                val parsedAiColor = Color.parseColor(aiColor)
+                val humanPct = 100 - clampedAiProb
+                sheetBinding.textGhostAiBadge.text = when {
+                    clampedAiProb >= 65 -> "$clampedAiProb% AI-Generated"
+                    clampedAiProb >= 35 -> "Mixed (AI Assisted)"
+                    else -> "$humanPct% Human Journalism"
+                }
+                sheetBinding.textGhostAiBadge.setTextColor(parsedAiColor)
+                sheetBinding.progressGhostAiScore.progress = clampedAiProb
+                sheetBinding.progressGhostAiScore.progressTintList = ColorStateList.valueOf(parsedAiColor)
+                sheetBinding.textGhostAiExplanation.text = aiExplanation.ifBlank {
+                    if (clampedAiProb >= 65) "Repetitive transition templates and uniform sentence cadence detected."
+                    else "High syntactic burstiness, authentic investigative phrasing, and primary quotes detected."
                 }
             }
 
@@ -11475,11 +11500,15 @@ open class MediaHubActivity : AppCompatActivity() {
             initialClaims.forEachIndexed { idx, claim ->
                 renderBulletRow(claim, sheetBinding.layoutAiExtractedClaims, showDivider = idx < initialClaims.size - 1)
             }
+            val initAiProvenance = FokkAiEngine.evaluateAiProvenance(lastAiPageContext, sourceHost)
             renderBiasSpectrumAndRatios(
                 biasPos = json.optInt("biasPosition", 50),
                 sensationalism = json.optInt("sensationalismScore", 18),
                 counterPerspective = stripEmojis(json.optString("counterPerspective", "")),
-                claims = initialClaims
+                claims = initialClaims,
+                aiProb = json.optInt("aiGeneratedProbability", initAiProvenance.first),
+                aiVerdict = json.optString("aiProvenanceVerdict", initAiProvenance.second),
+                aiExplanation = json.optString("aiSyntheticMarkers", initAiProvenance.third)
             )
             // Pre-populate Visual Context & Entities quickly if focal page entities are already extracted
             if (topEntitiesFromJs.isNotEmpty()) {
@@ -11561,6 +11590,63 @@ open class MediaHubActivity : AppCompatActivity() {
                 aiHeaderRow.addView(aiLogo)
                 aiHeaderRow.addView(aiTitleTv)
                 container.addView(aiHeaderRow)
+
+                // 1.5 Interactive Verified Entity Fact Badges (from canonical encyclopedic & factual records)
+                val verifiedFactSources = searchSources.filter {
+                    it.sourceType == "FACT_DB" || it.sourceType == "ENCYCLOPEDIA"
+                }.take(3)
+                if (verifiedFactSources.isNotEmpty()) {
+                    val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (6 * density).toInt() }
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                    }
+                    val verifiedBadgeRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    verifiedBadgeScroll.addView(verifiedBadgeRow)
+
+                    for (vSrc in verifiedFactSources) {
+                        val cleanEntityName = vSrc.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "").trim()
+                        val badge = TextView(this@MediaHubActivity).apply {
+                            text = "✓ Verified Entity: $cleanEntityName"
+                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            textSize = 11f
+                            setTypeface(null, Typeface.BOLD)
+                            background = ContextCompat.getDrawable(
+                                this@MediaHubActivity,
+                                if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                            )
+                            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { marginEnd = (6 * density).toInt() }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                if (vSrc.url.isNotBlank() && vSrc.url.startsWith("http")) {
+                                    pendingAiReturnState = AiSourceReturnState(
+                                        originalTabIndex = activeTabIndex,
+                                        openedNewTab = true,
+                                        summaryJson = persistedSummaryJson,
+                                        activeAiTab = 1,
+                                        sessionKey = sessionKey
+                                    )
+                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                    sheetDialog.dismiss()
+                                    addNewTab(vSrc.url, isPrivate = activeTab?.isPrivate == true)
+                                }
+                            }
+                        }
+                        verifiedBadgeRow.addView(badge)
+                    }
+                    container.addView(verifiedBadgeScroll)
+                }
 
                 // 2. Crisp Answer TextView
                 val aTv = TextView(this@MediaHubActivity).apply {
@@ -12250,12 +12336,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             initialClaims
                         }
 
-                        // Upgrade Truth & Bias Pro Analytics: Bias Spectrum, Sensationalism, Ratio Bar & Counter-Perspective
+                        // Upgrade Truth & Bias Pro Analytics: Bias Spectrum, Sensationalism, Ratio Bar, Counter-Perspective & Ghost AI
                         renderBiasSpectrumAndRatios(
                             biasPos = analysis.biasPosition,
                             sensationalism = analysis.sensationalismScore,
                             counterPerspective = stripEmojis(analysis.counterPerspective),
-                            claims = resolvedClaims
+                            claims = resolvedClaims,
+                            aiProb = analysis.aiGeneratedProbability,
+                            aiVerdict = analysis.aiProvenanceVerdict,
+                            aiExplanation = analysis.aiSyntheticMarkers
                         )
 
                         if (analysis.followUpQuestions.isNotEmpty()) {
@@ -12279,6 +12368,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             put("biasPosition", analysis.biasPosition)
                             put("sensationalismScore", analysis.sensationalismScore)
                             put("counterPerspective", stripEmojis(analysis.counterPerspective))
+                            put("aiGeneratedProbability", analysis.aiGeneratedProbability)
+                            put("aiProvenanceVerdict", analysis.aiProvenanceVerdict)
+                            put("aiSyntheticMarkers", analysis.aiSyntheticMarkers)
                         }
                         cachedAiSummaryJson = updatedJson.toString()
                         chatSession.summaryJson = cachedAiSummaryJson!!

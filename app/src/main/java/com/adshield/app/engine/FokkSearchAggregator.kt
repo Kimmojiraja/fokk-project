@@ -52,7 +52,36 @@ object FokkSearchAggregator {
         "brainly.in", "chegg.com", "scribd.com", "slideshare.net",
         "ebay.com", "amazon.com", "aliexpress.com", "walmart.com",
         "etsy.com", "fixthecourt.com",
-        "duckduckgo.com", "bing.com", "google.com", "msn.com"
+        "duckduckgo.com", "bing.com", "google.com", "msn.com",
+        // Content farms, scraper blogs, tabloid clickbait & unverified rumor aggregators
+        "sportslens.com", "footballtransfers.com", "givemesport.com", "sportsmole.co.uk",
+        "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",
+        "dailycannon.com", "footballinsider247.com", "ghanasoccernet.com", "soccersouls.com",
+        "fandom.com", "answers.com", "ask.com", "sportskeeda.com",
+        "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "tribuna.com"
+    )
+
+    private val ACRONYM_MAP = mapOf(
+        "gk" to "goalkeeper",
+        "gks" to "goalkeepers",
+        "cb" to "centre-back",
+        "cbs" to "centre-backs",
+        "rb" to "right-back",
+        "lb" to "left-back",
+        "cmf" to "central midfielder",
+        "dmf" to "defensive midfielder",
+        "amf" to "attacking midfielder",
+        "st" to "striker",
+        "cf" to "centre forward",
+        "pm" to "prime minister",
+        "cm" to "chief minister",
+        "ceo" to "chief executive officer",
+        "cfo" to "chief financial officer",
+        "cto" to "chief technology officer",
+        "potus" to "president",
+        "vp" to "vice president",
+        "mp" to "member of parliament",
+        "mla" to "member of legislative assembly"
     )
 
     private val SOCIAL_DOMAINS = setOf(
@@ -75,22 +104,22 @@ object FokkSearchAggregator {
     )
 
     private val FUNCTIONAL_STOP_WORDS = setOf(
-        "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "aren't",
+        "a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "aren't", "aren",
         "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by",
-        "can", "can't", "cannot", "could", "couldn't", "did", "didn't", "do", "does", "doesn't", "doing",
-        "don't", "down", "during", "each", "few", "for", "from", "further", "had", "hadn't", "has", "hasn't",
-        "have", "haven't", "having", "he", "he'd", "he'll", "he's", "her", "here", "here's", "hers", "herself",
+        "can", "can't", "cannot", "could", "couldn't", "couldn", "did", "didn't", "didn", "do", "does", "doesn't", "doesn", "doing",
+        "don't", "don", "down", "during", "each", "few", "for", "from", "further", "had", "hadn't", "hadn", "has", "hasn't", "hasn",
+        "have", "haven't", "haven", "having", "he", "he'd", "he'll", "he's", "her", "here", "here's", "hers", "herself",
         "him", "himself", "his", "how", "how's", "i", "i'd", "i'll", "i'm", "i've", "if", "in", "into", "is",
-        "isn't", "it", "it's", "its", "itself", "let's", "me", "more", "most", "mustn't", "my", "myself", "no",
+        "isn't", "isn", "it", "it's", "its", "itself", "let's", "me", "more", "most", "mustn't", "mustn", "my", "myself", "no",
         "nor", "not", "of", "off", "on", "once", "only", "or", "other", "ought", "our", "ours", "ourselves",
-        "out", "over", "own", "same", "shan't", "she", "she'd", "she'll", "she's", "should", "shouldn't", "so",
+        "out", "over", "own", "same", "shan't", "shan", "she", "she'd", "she'll", "she's", "should", "shouldn't", "shouldn", "so",
         "some", "such", "than", "that", "that's", "the", "their", "theirs", "them", "themselves", "then", "there",
         "there's", "these", "they", "they'd", "they'll", "they're", "they've", "this", "those", "through", "to",
-        "too", "under", "until", "up", "very", "was", "wasn't", "we", "we'd", "we'll", "we're", "we've", "were",
-        "weren't", "what", "what's", "when", "when's", "where", "where's", "which", "while", "who", "who's", "whom",
-        "why", "why's", "with", "won't", "would", "wouldn't", "you", "you'd", "you'll", "you're", "you've", "your",
+        "too", "under", "until", "up", "very", "was", "wasn't", "wasn", "we", "we'd", "we'll", "we're", "we've", "were",
+        "weren't", "weren", "what", "what's", "when", "when's", "where", "where's", "which", "while", "who", "who's", "whom",
+        "why", "why's", "with", "won't", "won", "would", "wouldn't", "wouldn", "you", "you'd", "you'll", "you're", "you've", "your",
         "yours", "yourself", "yourselves", "tell", "explain", "summarize", "page", "article", "post", "posted",
-        "brief", "give", "just", "make", "made", "said", "says", "like"
+        "brief", "give", "just", "make", "made", "said", "says", "like", "part"
     )
 
     fun isFunctionalStopWord(term: String): Boolean {
@@ -191,10 +220,33 @@ object FokkSearchAggregator {
             variants.add(cleanedOneLine.take(100))
         }
 
-        // 2. Distilled substantive keywords (zero arbitrary short-term filtering)
-        val keywords = cleanedOneLine.lowercase(Locale.ROOT)
+        // 2. Acronym expansion variant (e.g. "Who are other GKs of Arsenal" -> "Who are other goalkeepers of Arsenal")
+        val words = cleanedOneLine.split(Regex("""\s+"""))
+        var hasAcronym = false
+        val expandedWords = words.map { w ->
+            val cleanW = w.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]"""), "")
+            val expansion = ACRONYM_MAP[cleanW]
+            if (expansion != null) {
+                hasAcronym = true
+                expansion
+            } else {
+                w
+            }
+        }
+        if (hasAcronym) {
+            val expandedQuery = expandedWords.joinToString(" ").replace(Regex("""\s+"""), " ").trim()
+            if (expandedQuery.isNotBlank() && !variants.contains(expandedQuery)) {
+                // Priority variant placed first for news/search lookups
+                variants.add(0, expandedQuery.take(100))
+            }
+        }
+
+        // 3. Distilled substantive keywords with acronym normalization
+        val sourceForKeywords = if (hasAcronym) expandedWords.joinToString(" ") else cleanedOneLine
+        val keywords = sourceForKeywords.lowercase(Locale.ROOT)
             .split(Regex("[^a-z0-9]+"))
-            .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
+            .map { ACRONYM_MAP[it] ?: it }
+            .filter { it.isNotBlank() && it.length > 1 && !isFunctionalStopWord(it) }
 
         if (keywords.isNotEmpty()) {
             val distilled = keywords.take(8).joinToString(" ")
@@ -202,7 +254,7 @@ object FokkSearchAggregator {
                 variants.add(distilled)
             }
 
-            // 3. Temporal / Modern query if the query seeks current facts / leadership / updates
+            // 4. Temporal / Modern query if the query seeks current facts / leadership / updates
             val isStatusInquiry = Regex("""^(?:who|what|where|when|which|latest|current|who's|whats|how)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(q)
             if (isStatusInquiry && keywords.size >= 2) {
@@ -302,15 +354,16 @@ object FokkSearchAggregator {
                 var score = baseScore + (keywordHits * 10)
                 if (isReputableDomain(normDomain)) score += 35
                 if (src.sourceType == "NEWS") score += 25
-                if (src.sourceType == "FACT_DB") score += 15
+                if (src.sourceType == "ENCYCLOPEDIA") score += 25
+                if (src.sourceType == "FACT_DB") score += 20
 
-                // Dynamic recency bonus: automatically adapts to the system's current year and relative timestamps
-                val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                val prevYear = currentYear - 1
-                if (haystack.contains(currentYear.toString()) || haystack.contains(prevYear.toString()) ||
-                    haystack.contains("current") || haystack.contains("latest") ||
-                    src.timestamp.contains("ago") || src.timestamp.contains("hour") || src.timestamp.contains("minute")) {
-                    score += 20
+                // Verified recency bonus: exclusively for real news/journalism or timestamped reporting,
+                // never for unverified scraped web text (prevents SEO blogs citing future years from overtaking facts)
+                if (src.sourceType == "NEWS" || src.timestamp.isNotBlank()) {
+                    if (src.timestamp.contains("ago") || src.timestamp.contains("hour") || src.timestamp.contains("minute") ||
+                        haystack.contains("current") || haystack.contains("latest")) {
+                        score += 20
+                    }
                 }
 
                 seenUrls.add(normUrl)
@@ -318,25 +371,24 @@ object FokkSearchAggregator {
                 candidates.add(Pair(src, score))
             }
 
-            googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
+            googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 50, strictRelevance = true) }
             bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
-            ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 30, strictRelevance = false) }
-            ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = false) }
-
             wikiResults.forEach { w ->
                 val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
                 val hasHit = topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
                 if (hasHit) {
-                    evaluateAndAdd(w, baseScore = 25, strictRelevance = false)
+                    evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
                 }
             }
             wikidataResults.forEach { wd ->
                 val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
                 val hasHit = topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
                 if (hasHit) {
-                    evaluateAndAdd(wd, baseScore = 15, strictRelevance = false)
+                    evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
                 }
             }
+            ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = false) }
+            ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = false) }
 
             candidates
                 .sortedByDescending { it.second }
@@ -350,10 +402,11 @@ object FokkSearchAggregator {
      */
     fun fetchBingNews(query: String, max: Int = 5): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val rssUrl = "https://www.bing.com/news/search?q=$encodedQuery&format=rss"
-            val conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -411,7 +464,10 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
@@ -420,10 +476,11 @@ object FokkSearchAggregator {
      */
     fun fetchDuckDuckGoInstant(query: String): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val apiUrl = "https://api.duckduckgo.com/?q=$encodedQuery&format=json&no_html=1&skip_disambig=1"
-            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -471,7 +528,10 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
@@ -499,10 +559,11 @@ object FokkSearchAggregator {
      */
     fun fetchGoogleNews(query: String, max: Int = 4): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val rssUrl = "https://news.google.com/rss/search?q=$encodedQuery&hl=en-US&gl=US&ceid=US:en"
-            val conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -564,7 +625,10 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
@@ -573,10 +637,11 @@ object FokkSearchAggregator {
      */
     fun fetchDuckDuckGoHtml(query: String, max: Int = 5): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val searchUrl = "https://html.duckduckgo.com/html/?q=$encodedQuery"
-            val conn = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
@@ -631,8 +696,38 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
+    }
+
+    /**
+     * Queries Wikipedia REST API for clean, authoritative, zero-hallucination entity summary extract.
+     */
+    fun fetchWikipediaSummaryExtract(title: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encodedTitle = Uri.encode(title.replace(' ', '_'))
+            val summaryUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/$encodedTitle"
+            conn = (URL(summaryUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
+                connectTimeout = 2500
+                readTimeout = 2500
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val root = JSONObject(jsonText)
+                root.optString("extract", "").trim()
+            } else {
+                ""
+            }
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /**
@@ -640,11 +735,12 @@ object FokkSearchAggregator {
      */
     fun fetchWikipedia(query: String, max: Int = 2): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encodedQuery&format=json&utf8=&srlimit=$max"
-            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
             }
@@ -657,23 +753,30 @@ object FokkSearchAggregator {
                 for (i in 0 until searchArr.length()) {
                     val item = searchArr.getJSONObject(i)
                     val title = item.optString("title", "").trim()
-                    val snippet = cleanHtmlText(item.optString("snippet", ""))
+                    if (title.isBlank()) continue
+
+                    val searchSnippet = cleanHtmlText(item.optString("snippet", ""))
                     val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
 
-                    if (title.isNotBlank()) {
-                        results.add(
-                            CorroboratedSource(
-                                title = "$title - Wikipedia",
-                                url = pageUrl,
-                                domain = "en.wikipedia.org",
-                                snippet = snippet,
-                                sourceType = "ENCYCLOPEDIA"
-                            )
+                    // Fetch authoritative first-paragraph REST extract for deep factual accuracy
+                    val restExtract = fetchWikipediaSummaryExtract(title)
+                    val bestSnippet = if (restExtract.isNotBlank()) restExtract else searchSnippet
+
+                    results.add(
+                        CorroboratedSource(
+                            title = "$title - Wikipedia",
+                            url = pageUrl,
+                            domain = "en.wikipedia.org",
+                            snippet = bestSnippet,
+                            sourceType = "ENCYCLOPEDIA"
                         )
-                    }
+                    )
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
@@ -682,11 +785,12 @@ object FokkSearchAggregator {
      */
     fun fetchWikidata(query: String, max: Int = 1): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
             val apiUrl = "https://www.wikidata.org/w/api.php?action=wbsearchentities&search=$encodedQuery&language=en&format=json&limit=$max"
-            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
             }
@@ -716,7 +820,10 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
@@ -770,11 +877,12 @@ object FokkSearchAggregator {
 
     private fun fetchSingleWikipediaVisual(query: String): List<VisualEvidenceItem> {
         val results = mutableListOf<VisualEvidenceItem>()
+        var conn: HttpURLConnection? = null
         try {
             val encoded = Uri.encode(query)
             val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=2&prop=pageimages|description&piprop=thumbnail&pithumbsize=480&format=json"
-            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
             }
@@ -807,7 +915,10 @@ object FokkSearchAggregator {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
         return results
     }
 
