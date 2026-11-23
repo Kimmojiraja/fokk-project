@@ -1,6 +1,6 @@
 {
-    "changelog":  "- Refined Daylight/Light Theme: Transparent body when custom wallpaper is loaded, and luminous pearl ivory scrim overlay on .wallpaper-scrim-layer for crystal-clear readability with high-contrast text and branding.\n- Cold-Start Wallpaper Recovery: Instant bridge theme bootstrap from native SharedPreferences before DOM renders, plus safely-quoted IPC transfer preventing Binder transaction limits on restarts.\n- Fully Responsive Navigation Buttons: Non-duplicating timestamp routing on fokk:// actions for three-dots, tabs, ghost mode, and search engine dropdowns.",
-    "versionCode":  317,
-    "versionName":  "3.1.7",
-    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.7/app-debug.apk"
+    "changelog":  "- FOKKNOX Stability & Core Reliability: Resolved bitmap concurrency races, eliminated dialog window leaks on rotation/destroy, and prevented private profile session wipes from affecting standard storage.\n- Tab Lifecycle & Session Persistence: Expanded cold-start session tab capacity from 12 to 50 tabs, preserved tab identity and live thumbnails during renderer recoveries, and prevented system back button from silently terminating tabs.\n- Hibernation & Battery Optimization: Complete hardware rendering resumption (onResume) on tab switch and gated background media wakelocks behind active playback.",
+    "versionCode":  318,
+    "versionName":  "3.1.8",
+    "downloadUrl":  "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.8/app-debug.apk"
 }
