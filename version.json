@@ -1,6 +1,6 @@
 {
-    "changelog": "- Zero-Hallucination Cognitive Protocol: Strict factual grounding, epistemic honesty, temporal decoupling, and multi-turn challenge scrutiny across all AI responses.\n- Advanced Search Intelligence: Universal domain acronym expansion (GK, CB, PM, CM, CEO, etc.), Wikipedia REST Summary integration, and content-farm spam filtering.\n- Ghost AI & Content Provenance Detector: Real-time detection of synthetic AI vs. authentic human journalism with burstiness variance, cliché detection, and attributed quote verification.\n- Interactive Verified Entity Badges: Clickable verification cards linking to canonical Wikipedia/Wikidata records in Ask AI.\n- Minimalist Modern AI UI: Underline indicator tabs, dynamic Ask AI page prompts, and typewriter streaming.",
-    "versionCode": 320,
-    "versionName": "3.2.0",
-    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.2.0/app-debug.apk"
+    "changelog": "- Factual Accuracy & Hallucination Elimination: Enforced strict Zero-Hallucination Protocol with sports roster/role integrity, epistemic honesty, and automated query expansion.\n- Interactive Citations & One-Tap Share: Clickable in-text source references ([1], [2]) that navigate directly to origin pages, and quick-share action for AI answers.\n- Resilient Lead Image Extraction: Upgraded mobile DOM extraction with browser CDN spoofing headers and visual entity photo fallbacks.\n- Unboxed Modern Truth & Bias: Replaced heavy card containers with sleek, borderless layout dividers and eliminated redundant claim repetitions.\n- UI & Formatting Polish: Cleaned stray caret characters, added live Ask AI grounding scope indicator, and enhanced verified entity photo badges.",
+    "versionCode": 321,
+    "versionName": "3.2.1",
+    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.2.1/app-debug.apk"
 }
