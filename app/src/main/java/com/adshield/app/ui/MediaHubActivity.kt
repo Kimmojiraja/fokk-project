@@ -10447,14 +10447,17 @@ open class MediaHubActivity : AppCompatActivity() {
             if (leadImage.isNotBlank() && (leadImage.startsWith("http://") || leadImage.startsWith("https://"))) {
                 sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
                 Thread {
-                    var conn: java.net.HttpURLConnection? = null
                     try {
-                        conn = java.net.URL(leadImage).openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 4000
-                        conn.readTimeout = 4000
-                        conn.doInput = true
-                        conn.connect()
-                        val bitmap = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                        val conn = java.net.URL(leadImage).openConnection() as java.net.HttpURLConnection
+                        val bitmap = try {
+                            conn.connectTimeout = 4000
+                            conn.readTimeout = 4000
+                            conn.doInput = true
+                            conn.connect()
+                            conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                        } finally {
+                            conn.disconnect()
+                        }
                         runOnUiThread {
                             if (bitmap != null && sheetDialog.isShowing) {
                                 sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
@@ -10466,8 +10469,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         runOnUiThread {
                             sheetBinding.layoutLeadImageCard.visibility = View.GONE
                         }
-                    } finally {
-                        try { conn?.disconnect() } catch (_: Exception) {}
                     }
                 }.start()
             } else {
@@ -10492,12 +10493,15 @@ open class MediaHubActivity : AppCompatActivity() {
             if (sourceHost.isNotBlank()) {
                 val favUrl = "https://www.google.com/s2/favicons?domain=" + Uri.encode(sourceHost) + "&sz=64"
                 Thread {
-                    var conn: java.net.HttpURLConnection? = null
                     try {
-                        conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 3000
-                        conn.readTimeout = 3000
-                        val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                        val conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
+                        val bmp = try {
+                            conn.connectTimeout = 3000
+                            conn.readTimeout = 3000
+                            conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                        } finally {
+                            conn.disconnect()
+                        }
                         if (bmp != null) {
                             runOnUiThread {
                                 if (sheetDialog.isShowing) {
@@ -10506,10 +10510,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                    } catch (_: Exception) {
-                    } finally {
-                        try { conn?.disconnect() } catch (_: Exception) {}
-                    }
+                    } catch (_: Exception) {}
                 }.start()
             }
 
@@ -11198,22 +11199,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     card.addView(imgCard)
 
                     Thread {
-                        var conn: java.net.HttpURLConnection? = null
                         try {
-                            conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
-                            conn.connectTimeout = 4000
-                            conn.readTimeout = 4000
-                            conn.setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
-                            val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                            val conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
+                            val bmp = try {
+                                conn.connectTimeout = 4000
+                                conn.readTimeout = 4000
+                                conn.setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
+                                conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                            } finally {
+                                conn.disconnect()
+                            }
                             if (bmp != null) {
                                 runOnUiThread {
                                     if (sheetDialog.isShowing) iv.setImageBitmap(bmp)
                                 }
                             }
-                        } catch (_: Exception) {
-                        } finally {
-                            try { conn?.disconnect() } catch (_: Exception) {}
-                        }
+                        } catch (_: Exception) {}
                     }.start()
 
                     val textWrap = LinearLayout(this@MediaHubActivity).apply {
@@ -11653,23 +11654,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
                     if (pillDomain.isNotBlank()) {
                         Thread {
-                            var conn: java.net.HttpURLConnection? = null
                             try {
                                 val fUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(pillDomain)}&sz=32"
-                                conn = java.net.URL(fUrl).openConnection() as java.net.HttpURLConnection
-                                conn.connectTimeout = 3000
-                                conn.readTimeout = 3000
-                                val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                val conn = java.net.URL(fUrl).openConnection() as java.net.HttpURLConnection
+                                val bmp = try {
+                                    conn.connectTimeout = 3000
+                                    conn.readTimeout = 3000
+                                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                } finally {
+                                    conn.disconnect()
+                                }
                                 if (bmp != null) runOnUiThread {
                                     if (sheetDialog.isShowing) {
                                         pillFavicon.clearColorFilter()
                                         pillFavicon.setImageBitmap(bmp)
                                     }
                                 }
-                            } catch (_: Exception) {
-                            } finally {
-                                try { conn?.disconnect() } catch (_: Exception) {}
-                            }
+                            } catch (_: Exception) {}
                         }.start()
                     }
                     val pillTv = TextView(this@MediaHubActivity).apply {
@@ -12052,22 +12053,22 @@ open class MediaHubActivity : AppCompatActivity() {
 
                                 val favUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(src.domain)}&sz=32"
                                 Thread {
-                                    var conn: java.net.HttpURLConnection? = null
                                     try {
-                                        conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
-                                        conn.connectTimeout = 3000
-                                        conn.readTimeout = 3000
-                                        val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                        val conn = java.net.URL(favUrl).openConnection() as java.net.HttpURLConnection
+                                        val bmp = try {
+                                            conn.connectTimeout = 3000
+                                            conn.readTimeout = 3000
+                                            conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                        } finally {
+                                            conn.disconnect()
+                                        }
                                         if (bmp != null) runOnUiThread {
                                             if (sheetDialog.isShowing) {
                                                 faviconIv.clearColorFilter()
                                                 faviconIv.setImageBitmap(bmp)
                                             }
                                         }
-                                    } catch (_: Exception) {
-                                    } finally {
-                                        try { conn?.disconnect() } catch (_: Exception) {}
-                                    }
+                                    } catch (_: Exception) {}
                                 }.start()
 
                                 val domainTv = TextView(this@MediaHubActivity).apply {
