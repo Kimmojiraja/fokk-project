@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "issued_at": "2026-11-22T23:17:39Z",
-  "expires_at": "2026-11-24T23:17:39Z",
+  "issued_at": "2026-11-23T05:54:35Z",
+  "expires_at": "2026-11-25T05:54:35Z",
   "signed": false,
   "nodes": [
     {
@@ -17,8 +17,8 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 354,
-      "quality_score": 88,
+      "latency_ms": 326,
+      "quality_score": 89,
       "verified": true
     },
     {
@@ -34,25 +34,8 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 415,
-      "quality_score": 86,
-      "verified": true
-    },
-    {
-      "host": "101.36.104.239",
-      "port": 10808,
-      "country": "JP",
-      "city": "Tokyo",
-      "type": "socks5",
-      "tier": "balanced",
-      "ingress_relay": true,
-      "supports_dual_hop": true,
-      "tls": false,
-      "sni": "",
-      "username": "",
-      "password": "",
-      "latency_ms": 984,
-      "quality_score": 67,
+      "latency_ms": 423,
+      "quality_score": 85,
       "verified": true
     },
     {
@@ -68,8 +51,25 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 986,
+      "latency_ms": 985,
       "quality_score": 67,
+      "verified": true
+    },
+    {
+      "host": "101.36.104.239",
+      "port": 10808,
+      "country": "JP",
+      "city": "Tokyo",
+      "type": "socks5",
+      "tier": "balanced",
+      "ingress_relay": true,
+      "supports_dual_hop": true,
+      "tls": false,
+      "sni": "",
+      "username": "",
+      "password": "",
+      "latency_ms": 1207,
+      "quality_score": 59,
       "verified": true
     },
     {
@@ -85,25 +85,8 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 2139,
-      "quality_score": 28,
-      "verified": true
-    },
-    {
-      "host": "49.13.22.249",
-      "port": 10805,
-      "country": "CA",
-      "city": "Frankfurt",
-      "type": "socks5",
-      "tier": "balanced",
-      "ingress_relay": true,
-      "supports_dual_hop": true,
-      "tls": false,
-      "sni": "",
-      "username": "",
-      "password": "",
-      "latency_ms": 2146,
-      "quality_score": 28,
+      "latency_ms": 1224,
+      "quality_score": 59,
       "verified": true
     },
     {
@@ -119,13 +102,13 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 2326,
-      "quality_score": 22,
+      "latency_ms": 1489,
+      "quality_score": 50,
       "verified": true
     },
     {
       "host": "49.13.22.249",
-      "port": 10802,
+      "port": 10805,
       "country": "US",
       "city": "Frankfurt",
       "type": "socks5",
@@ -136,7 +119,7 @@
       "sni": "",
       "username": "",
       "password": "",
-      "latency_ms": 4803,
+      "latency_ms": 2717,
       "quality_score": 10,
       "verified": true
     }
