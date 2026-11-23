@@ -7601,7 +7601,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else if (v.id == R.id.viewAiDragHandle) {
                     v.setBackgroundResource(R.drawable.bg_ai_handle_light)
                 } else if (v.id == R.id.layoutAiTabsContainer) {
-                    v.setBackgroundResource(R.drawable.bg_ai_tab_track_light)
+                    v.setBackgroundColor(Color.TRANSPARENT)
+                } else if (v.id == R.id.dividerAiTabs) {
+                    v.setBackgroundColor(Color.parseColor("#E2E8F0"))
                 } else if (v.id == R.id.btnAiVoiceInput || v.id == R.id.btnSendAiQuestion) {
                     v.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 } else {
@@ -10340,11 +10342,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 applyLightThemeToSheet(sheetBinding.root, sheetDialog)
                 sheetBinding.layoutAiComposerDock.setBackgroundColor(Color.parseColor("#FAF9F6"))
                 sheetBinding.layoutAiTopFixedArea.setBackgroundColor(Color.parseColor("#FAF9F6"))
-                sheetBinding.layoutAiTabsContainer.setBackgroundResource(R.drawable.bg_ai_tab_track_light)
-                sheetBinding.btnTabAiSummary.setBackgroundResource(R.drawable.bg_ai_tab_selected_light)
-                sheetBinding.btnTabAiSummary.setTextColor(Color.parseColor("#0F172A"))
-                sheetBinding.btnTabAiChat.setTextColor(Color.parseColor("#475569"))
-                sheetBinding.btnTabAiAudit.setTextColor(Color.parseColor("#475569"))
+                sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
+                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#E2E8F0"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
@@ -10362,6 +10361,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
             } else {
+                sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
+                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
@@ -10712,18 +10713,24 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_ai_tab_selected
                 val selTxt = if (isLight) "#0F172A" else "#FFFFFF"
                 val unselTxt = if (isLight) "#64748B" else "#8B95A5"
+                val indicatorColor = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#00E5FF")
 
-                sheetBinding.btnTabAiSummary.setBackgroundResource(if (mode == 0) selBg else 0)
                 sheetBinding.btnTabAiSummary.setTextColor(Color.parseColor(if (mode == 0) selTxt else unselTxt))
+                sheetBinding.btnTabAiSummary.setTypeface(null, if (mode == 0) Typeface.BOLD else Typeface.NORMAL)
+                sheetBinding.indicatorTabAiSummary.visibility = if (mode == 0) View.VISIBLE else View.INVISIBLE
+                sheetBinding.indicatorTabAiSummary.backgroundTintList = ColorStateList.valueOf(indicatorColor)
 
-                sheetBinding.btnTabAiChat.setBackgroundResource(if (mode == 1) selBg else 0)
                 sheetBinding.btnTabAiChat.setTextColor(Color.parseColor(if (mode == 1) selTxt else unselTxt))
+                sheetBinding.btnTabAiChat.setTypeface(null, if (mode == 1) Typeface.BOLD else Typeface.NORMAL)
+                sheetBinding.indicatorTabAiChat.visibility = if (mode == 1) View.VISIBLE else View.INVISIBLE
+                sheetBinding.indicatorTabAiChat.backgroundTintList = ColorStateList.valueOf(indicatorColor)
 
-                sheetBinding.btnTabAiAudit.setBackgroundResource(if (mode == 2) selBg else 0)
                 sheetBinding.btnTabAiAudit.setTextColor(Color.parseColor(if (mode == 2) selTxt else unselTxt))
+                sheetBinding.btnTabAiAudit.setTypeface(null, if (mode == 2) Typeface.BOLD else Typeface.NORMAL)
+                sheetBinding.indicatorTabAiAudit.visibility = if (mode == 2) View.VISIBLE else View.INVISIBLE
+                sheetBinding.indicatorTabAiAudit.backgroundTintList = ColorStateList.valueOf(indicatorColor)
             }
 
             // Editorial sections stay compact until wanted; this keeps longer AI
@@ -11145,8 +11152,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             sheetBinding.btnTabAiSummary.setOnClickListener { switchAiMode(0) }
+            sheetBinding.tabAiSummaryContainer.setOnClickListener { switchAiMode(0) }
             sheetBinding.btnTabAiChat.setOnClickListener { switchAiMode(1) }
+            sheetBinding.tabAiChatContainer.setOnClickListener { switchAiMode(1) }
             sheetBinding.btnTabAiAudit.setOnClickListener { switchAiMode(2) }
+            sheetBinding.tabAiAuditContainer.setOnClickListener { switchAiMode(2) }
 
             val autoOpenChat = lastChatSessionLeftForSource?.sessionKey == sessionKey && chatSession.turns.isNotEmpty()
             if (autoOpenChat) {
