@@ -7551,6 +7551,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     v.setTextColor(colorText)
                     v.iconTint = tintDark
                     v.strokeColor = ColorStateList.valueOf(colorBorder)
+                    val bgTint = v.backgroundTintList
+                    if (bgTint != null) {
+                        val c = bgTint.defaultColor
+                        val r = Color.red(c)
+                        val g = Color.green(c)
+                        val b = Color.blue(c)
+                        val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                        if (luminance < 0.35) {
+                            v.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+                        }
+                    }
                 }
             }
 
@@ -7584,6 +7595,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     v.setBackgroundResource(R.drawable.bg_ai_handle_light)
                 } else if (v.id == R.id.layoutAiTabsContainer) {
                     v.setBackgroundResource(R.drawable.bg_ai_tab_track_light)
+                } else if (v.id == R.id.btnAiVoiceInput || v.id == R.id.btnSendAiQuestion) {
+                    v.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 } else {
                     val h = v.layoutParams?.height ?: 0
                     if (h in 20..42) {
@@ -10326,9 +10339,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnTabAiAudit.setTextColor(Color.parseColor("#475569"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
+                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
+                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+                sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
+                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+            } else {
+                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle)
+                sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
+                sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
+                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#E2E8F0"))
+                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
             }
 
             val density = resources.displayMetrics.density
@@ -11074,6 +11102,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Summary", buildReadableBriefText()))
                 Toast.makeText(this, "Summary copied", Toast.LENGTH_SHORT).show()
+                sheetBinding.btnCopySummary.text = "Copied!"
+                sheetBinding.btnCopySummary.setIconResource(R.drawable.ic_check)
+                sheetBinding.btnCopySummary.postDelayed({
+                    sheetBinding.btnCopySummary.text = "Copy"
+                    sheetBinding.btnCopySummary.setIconResource(R.drawable.ic_copy)
+                }, 1500L)
             }
 
             // Play / Pause / Resume Audio Brief (true sentence-chunked pause & resume!)

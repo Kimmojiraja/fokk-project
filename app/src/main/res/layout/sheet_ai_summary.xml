@@ -754,6 +754,11 @@
                             android:textColor="#E2E8F0"
                             android:textSize="13sp"
                             android:textStyle="bold"
+                            app:icon="@drawable/ic_copy"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="16dp"
+                            app:iconTint="#E2E8F0"
                             app:backgroundTint="#161E2E"
                             app:strokeColor="#253247"
                             app:strokeWidth="1dp"
@@ -1336,8 +1341,9 @@
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:background="@drawable/bg_voice_circle"
-                            android:src="@drawable/btn_voice_waveform"
-                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_mic"
+                            app:tint="#06080D"
+                            android:scaleType="centerInside"
                             android:padding="8dp"
                             android:contentDescription="Voice Input" />
 
