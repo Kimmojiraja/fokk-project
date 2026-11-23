@@ -143,18 +143,22 @@
     }
 
     function findFocalInstagramPost() {
-        const modalArticle = document.querySelector('[role="dialog"] article');
+        const modalArticle = document.querySelector('[role="dialog"] article, [role="dialog"]');
         if (modalArticle) return modalArticle;
         const articles = document.querySelectorAll('article');
         const visibleArticle = findMostVisibleElement(articles);
         if (visibleArticle) return visibleArticle;
-        // Fallback for Instagram Reels or single-post layout without <article>
-        const mainVideos = document.querySelectorAll('main video, [role="main"] video');
+        // Fallback for Instagram Reels, feed items, or single-post layout without <article>
+        const postContainers = document.querySelectorAll('main section, [role="main"] section, main div[style*="transform"], main > div > div > div, div[role="presentation"]');
+        const visibleContainer = findMostVisibleElement(postContainers);
+        if (visibleContainer) return visibleContainer;
+
+        const mainVideos = document.querySelectorAll('main video, [role="main"] video, video');
         const visibleVideo = findMostVisibleElement(mainVideos);
         if (visibleVideo) {
             return visibleVideo.closest('article, section, [role="presentation"], main > div > div') || visibleVideo.parentElement;
         }
-        return articles[0] || null;
+        return articles[0] || document.querySelector('main') || null;
     }
 
     function extractSocialPostMeta(pageType) {
@@ -372,7 +376,7 @@
             return socialMeta.paragraphs;
         }
 
-        // 2. Adapter: Reddit (Submission title and post text, or visible feed post)
+        // 2. Adapter: Reddit (Submission title, post text, and top upvoted community discussions)
         if (pageType === 'reddit') {
             const visiblePost = findMostVisibleElement(document.querySelectorAll('shreddit-post, [data-testid="post-container"]'));
             const scope = visiblePost || document;
@@ -389,21 +393,39 @@
                 if (pList.length > 0) paragraphs.push(...pList);
                 else if (postBodyElem.innerText) paragraphs.push(fixDropCaps(postBodyElem.innerText.trim()));
             }
+
+            // Extract top upvoted community comments for rich discussion context
+            const commentNodes = Array.from(document.querySelectorAll('shreddit-comment, div[data-testid="comment"], div.comment')).slice(0, 4);
+            for (const c of commentNodes) {
+                const author = c.getAttribute('author') || c.querySelector('a[href*="/user/"]')?.innerText || '';
+                const body = c.querySelector('div[slot="comment"], [data-testid="comment"], .md')?.innerText || '';
+                const cleanBody = fixDropCaps((body || '').replace(/\s+/g, ' ').trim());
+                if (cleanBody.length > 20 && !isScrapingJunk(cleanBody)) {
+                    paragraphs.push(author ? `Top Community Comment (${author}): ${cleanBody.slice(0, 300)}` : `Top Community Comment: ${cleanBody.slice(0, 300)}`);
+                }
+            }
             if (paragraphs.length > 0) return paragraphs;
         }
 
-        // 3. Adapter: YouTube (Video title, channel name, and description excerpt)
+        // 3. Adapter: YouTube (Mobile & Desktop video title, channel name, and full description)
         if (pageType === 'youtube') {
-            const ytTitle = document.querySelector('h1.ytd-video-primary-info-renderer, #title h1, meta[name="title"]')?.content ||
-                            document.querySelector('h1')?.innerText || '';
-            const ytChannel = document.querySelector('#channel-name, ytd-channel-name a, meta[itemprop="name"]')?.content ||
-                              document.querySelector('#channel-name a')?.innerText || '';
-            const ytDesc = document.querySelector('#description-inline-expander, ytd-text-inline-expander, meta[name="description"]')?.content ||
-                           document.querySelector('#description')?.innerText || '';
+            const ytTitle = document.querySelector('.slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1.ytd-video-primary-info-renderer, #title h1, meta[name="title"]')?.content ||
+                            document.querySelector('.slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1')?.innerText ||
+                            (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim();
+
+            const ytChannel = document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name, #channel-name, ytd-channel-name a, meta[itemprop="name"]')?.content ||
+                              document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name a, #channel-name a')?.innerText || '';
+
+            const ytDesc = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, meta[name="description"]')?.content ||
+                           document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description')?.innerText || '';
+
             const ytLines = [];
             if (ytTitle.trim()) ytLines.push(ytTitle.trim());
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
-            if (ytDesc.trim()) ytLines.push(ytDesc.trim().slice(0, 800));
+            if (ytDesc.trim()) {
+                const cleanDesc = ytDesc.trim().replace(/\s+/g, ' ').slice(0, 1500);
+                ytLines.push(`Description: ${cleanDesc}`);
+            }
             if (ytLines.length > 0) return ytLines;
         }
 

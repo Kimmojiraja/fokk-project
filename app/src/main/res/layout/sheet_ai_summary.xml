@@ -133,62 +133,119 @@
                 android:contentDescription="Close" />
         </LinearLayout>
 
-        <!-- Clean Minimal 3-Category Segmented Tabs -->
+        <!-- Clean Sleek Editorial Category Tabs (Decent Minimalist Design, No Bulky Button Enclosures) -->
         <LinearLayout
             android:id="@+id/layoutAiTabsContainer"
             android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/bg_ai_tab_track"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@android:color/transparent"
             android:orientation="horizontal"
-            android:padding="3dp">
+            android:paddingHorizontal="4dp">
 
-            <TextView
-                android:id="@+id/btnTabAiSummary"
+            <!-- Summary Tab -->
+            <LinearLayout
+                android:id="@+id/tabAiSummaryContainer"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@drawable/bg_ai_tab_selected"
                 android:gravity="center"
-                android:text="Summary"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:orientation="vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true">
 
-            <TextView
-                android:id="@+id/btnTabAiChat"
+                <TextView
+                    android:id="@+id/btnTabAiSummary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Summary"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <View
+                    android:id="@+id/indicatorTabAiSummary"
+                    android:layout_width="38dp"
+                    android:layout_height="2.5dp"
+                    android:background="@drawable/bg_ai_tab_indicator" />
+            </LinearLayout>
+
+            <!-- Ask AI Tab -->
+            <LinearLayout
+                android:id="@+id/tabAiChatContainer"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:background="@android:color/transparent"
                 android:gravity="center"
-                android:text="Ask AI"
-                android:textColor="#8B95A5"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:orientation="vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true">
 
-            <TextView
-                android:id="@+id/btnTabAiAudit"
+                <TextView
+                    android:id="@+id/btnTabAiChat"
+                    android:layout_width="wrap_content"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Ask AI"
+                    android:textColor="#8B95A5"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <View
+                    android:id="@+id/indicatorTabAiChat"
+                    android:layout_width="38dp"
+                    android:layout_height="2.5dp"
+                    android:visibility="invisible"
+                    android:background="@drawable/bg_ai_tab_indicator" />
+            </LinearLayout>
+
+            <!-- Truth & Bias Tab -->
+            <LinearLayout
+                android:id="@+id/tabAiAuditContainer"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1.1"
-                android:background="@android:color/transparent"
                 android:gravity="center"
-                android:text="Truth &amp; Bias"
-                android:textColor="#8B95A5"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:maxLines="1"
-                android:ellipsize="end" />
+                android:orientation="vertical"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    android:id="@+id/btnTabAiAudit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="Truth &amp; Bias"
+                    android:textColor="#8B95A5"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
+
+                <View
+                    android:id="@+id/indicatorTabAiAudit"
+                    android:layout_width="52dp"
+                    android:layout_height="2.5dp"
+                    android:visibility="invisible"
+                    android:background="@drawable/bg_ai_tab_indicator" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
     <!-- Subtle Hairline Divider -->
     <View
+        android:id="@+id/dividerAiTabs"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="#131B29" />

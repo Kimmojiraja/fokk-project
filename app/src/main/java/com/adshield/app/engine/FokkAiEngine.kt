@@ -68,15 +68,12 @@ object FokkAiEngine {
     private const val DEFAULT_READ_TIMEOUT = 16000
 
     // Verified active, fast OpenRouter free models ordered by latency and quality.
-    // "openrouter/free" is kept last as a future-proof automatic free router.
     private val FAILOVER_MODELS = listOf(
         "nvidia/nemotron-3.5-lightning:free",
-        "particle-ai/particle-1:free",
-        "inclusionai/ling-3.2-flash:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "google/gemma-4-31b-it:free",
-        "google/gemma-4-26b-a4b-it:free",
-        "openrouter/free"
+        "inclusionai/ling-3.2-flash:free",
+        "google/gemma-4-31b-it:free"
     )
 
     private val GEMINI_MODELS = listOf(
@@ -435,19 +432,23 @@ object FokkAiEngine {
                 doOutput = true
             }
 
-            conn.outputStream.use { it.write(body) }
+            try {
+                conn.outputStream.use { it.write(body) }
 
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                val root = JSONObject(resp)
-                val candidates = root.optJSONArray("candidates") ?: return ""
-                if (candidates.length() == 0) return ""
-                val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
-                if (parts.length() == 0) return ""
-                val text = parts.getJSONObject(0).optString("text", "")
-                sanitizeLlmOutput(text)
-            } else {
-                ""
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val root = JSONObject(resp)
+                    val candidates = root.optJSONArray("candidates") ?: return ""
+                    if (candidates.length() == 0) return ""
+                    val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
+                    if (parts.length() == 0) return ""
+                    val text = parts.getJSONObject(0).optString("text", "")
+                    sanitizeLlmOutput(text)
+                } else {
+                    ""
+                }
+            } finally {
+                conn.disconnect()
             }
         } catch (_: Exception) {
             ""
@@ -493,7 +494,7 @@ object FokkAiEngine {
                 put("max_tokens", 1400)
                 put("temperature", 0.35)
                 if (disableReasoning) {
-                    put("reasoning", JSONObject().put("enabled", false))
+                    put("reasoning", JSONObject().put("max_tokens", 0))
                 }
                 put("messages", messages)
             }.toString().toByteArray(StandardCharsets.UTF_8)
@@ -511,23 +512,27 @@ object FokkAiEngine {
                 doOutput = true
             }
 
-            conn.outputStream.use { it.write(body) }
+            try {
+                conn.outputStream.use { it.write(body) }
 
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                val json = JSONObject(resp)
-                val choices = json.optJSONArray("choices") ?: return ""
-                if (choices.length() == 0) return ""
-                val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val json = JSONObject(resp)
+                    val choices = json.optJSONArray("choices") ?: return ""
+                    if (choices.length() == 0) return ""
+                    val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
 
-                val text = message.optString("content", "").trim()
-                if (text.isBlank() || text == "null") {
-                    ""
+                    val text = message.optString("content", "").trim()
+                    if (text.isBlank() || text == "null") {
+                        ""
+                    } else {
+                        sanitizeLlmOutput(text)
+                    }
                 } else {
-                    sanitizeLlmOutput(text)
+                    ""
                 }
-            } else {
-                ""
+            } finally {
+                conn.disconnect()
             }
         } catch (_: Exception) {
             ""
