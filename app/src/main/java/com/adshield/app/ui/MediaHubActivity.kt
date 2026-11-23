@@ -4165,16 +4165,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                if (loadedTab != null && pageUrl != null && !isHomePageUrl(pageUrl)) {
+                if (loadedTab != null && pageUrl != null) {
                     view?.postDelayed({
                         if (!isFinishing && !isDestroyed && view.width > 0 && view.height > 0) {
                             if (loadedTab === activeTab) {
                                 captureActiveTabThumbnail(loadedTab)
-                            } else {
-                                captureTabThumbnailSoftware(loadedTab, view)
                             }
                         }
-                    }, 600)
+                    }, 500)
+                    view?.postDelayed({
+                        if (!isFinishing && !isDestroyed && view.width > 0 && view.height > 0) {
+                            if (loadedTab === activeTab) {
+                                captureActiveTabThumbnail(loadedTab)
+                            }
+                        }
+                    }, 1500)
                 }
 
                 // If tab is in desktop mode, inject desktop viewport meta override
@@ -4874,7 +4879,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val previousTab = activeTab
         previousTab?.lastActiveTime = System.currentTimeMillis()
         if (previousTab != null && previousTab !== current) {
-            previousTab.webView?.let { wv -> captureTabThumbnailSoftware(previousTab, wv) }
+            captureActiveTabThumbnail(previousTab)
         }
 
         activeTabIndex = index
@@ -4950,6 +4955,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         val previousActiveIndex = activeTabIndex
         val removed = tabs.removeAt(index)
+        deleteTabThumbnailFromDisk(removed.id)
         removed.thumbnail?.recycle()
         removed.thumbnail = null
         removed.webView?.let { webView ->
@@ -5048,7 +5054,16 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val restorableTabs = publicTabs.drop(firstSavedIndex).take(MAX_RESTORED_TABS)
         restorableTabs.forEach { tab ->
-            state.put(JSONObject().put("url", sessionUrl(tab)).put("desktop", tab.isDesktop))
+            state.put(
+                JSONObject()
+                    .put("id", tab.id)
+                    .put("title", tab.title)
+                    .put("url", sessionUrl(tab))
+                    .put("desktop", tab.isDesktop)
+            )
+            if (tab.thumbnail != null && !tab.thumbnail!!.isRecycled && isBitmapValid(tab.thumbnail)) {
+                saveTabThumbnailToDisk(tab)
+            }
         }
         val activeRestorableIndex = if (activePublicIndex >= 0) activePublicIndex - firstSavedIndex else -1
         localPrefs.edit()
@@ -5091,17 +5106,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (tabs.size >= MAX_RESTORED_TABS) break
                 val item = items.getJSONObject(i)
                 val url = item.optString("url")
+                val tabId = item.optString("id").ifEmpty { UUID.randomUUID().toString() }
+                val defaultTitle = if (url.contains("fokk_start.html")) "New Tab" else (Uri.parse(url).host?.removePrefix("www.") ?: "New Tab")
+                val title = item.optString("title").ifEmpty { defaultTitle }
                 if (isRestorableSessionUrl(url)) {
                     if (i == savedActiveIndex) restoredActiveIndex = tabs.size
-                    tabs.add(BrowserTab(
-                        title = Uri.parse(url).host ?: "New Tab",
+                    val tab = BrowserTab(
+                        id = tabId,
+                        title = title,
                         url = url,
                         isDesktop = item.optBoolean("desktop", false),
                         shouldLoadOnSelect = true,
                         isSuspended = true,
                         isPrivate = false,
                         webView = null
-                    ))
+                    )
+                    tab.thumbnail = loadTabThumbnailFromDisk(tab)
+                    tabs.add(tab)
                 }
             }
         } catch (_: Exception) { }
@@ -6441,6 +6462,97 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun getTabThumbsDir(): File {
+        val dir = File(filesDir, "tab_thumbs")
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        return dir
+    }
+
+    private fun getTabThumbFile(tabId: String): File {
+        return File(getTabThumbsDir(), "$tabId.jpg")
+    }
+
+    private fun isBitmapValid(bmp: Bitmap?): Boolean {
+        if (bmp == null || bmp.isRecycled || bmp.width <= 10 || bmp.height <= 10) return false
+        val w = bmp.width
+        val h = bmp.height
+        val samplePoints = listOf(
+            0.15f to 0.15f, 0.5f to 0.15f, 0.85f to 0.15f,
+            0.15f to 0.35f, 0.5f to 0.35f, 0.85f to 0.35f,
+            0.15f to 0.50f, 0.5f to 0.50f, 0.85f to 0.50f,
+            0.15f to 0.65f, 0.5f to 0.65f, 0.85f to 0.65f,
+            0.15f to 0.85f, 0.5f to 0.85f, 0.85f to 0.85f
+        )
+        var nonBlackOrNonEmptyFound = false
+        var allTransparent = true
+        for ((px, py) in samplePoints) {
+            val x = (w * px).toInt().coerceIn(0, w - 1)
+            val y = (h * py).toInt().coerceIn(0, h - 1)
+            val pixel = bmp.getPixel(x, y)
+            val a = Color.alpha(pixel)
+            val r = Color.red(pixel)
+            val g = Color.green(pixel)
+            val b = Color.blue(pixel)
+            if (a > 10) {
+                allTransparent = false
+                if (r > 12 || g > 12 || b > 12) {
+                    nonBlackOrNonEmptyFound = true
+                }
+            }
+        }
+        return !allTransparent && nonBlackOrNonEmptyFound
+    }
+
+    private fun saveTabThumbnailToDisk(tab: BrowserTab) {
+        val bmp = tab.thumbnail ?: return
+        if (bmp.isRecycled || !isBitmapValid(bmp)) return
+        val tabId = tab.id
+        Thread {
+            try {
+                val file = getTabThumbFile(tabId)
+                val tempFile = File(getTabThumbsDir(), "$tabId.tmp")
+                FileOutputStream(tempFile).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                    out.flush()
+                }
+                if (tempFile.exists()) {
+                    tempFile.renameTo(file)
+                }
+            } catch (e: Exception) {
+                Log.w("MediaHubActivity", "Failed to save tab thumbnail to disk", e)
+            }
+        }.start()
+    }
+
+    private fun loadTabThumbnailFromDisk(tab: BrowserTab): Bitmap? {
+        try {
+            val file = getTabThumbFile(tab.id)
+            if (file.exists() && file.length() > 0) {
+                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                if (bmp != null && isBitmapValid(bmp)) {
+                    return bmp
+                } else {
+                    bmp?.recycle()
+                    file.delete()
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("MediaHubActivity", "Failed to load tab thumbnail from disk", e)
+        }
+        return null
+    }
+
+    private fun deleteTabThumbnailFromDisk(tabId: String) {
+        try {
+            val file = getTabThumbFile(tabId)
+            if (file.exists()) {
+                file.delete()
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun captureActiveTabThumbnail(tab: BrowserTab, onComplete: (() -> Unit)? = null) {
         val wv = tab.webView ?: run {
             onComplete?.invoke()
@@ -6450,25 +6562,40 @@ open class MediaHubActivity : AppCompatActivity() {
             onComplete?.invoke()
             return
         }
-        captureTabThumbnailSoftware(tab, wv)
         try {
             if (wv.isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val location = IntArray(2)
                 wv.getLocationInWindow(location)
-                val rect = Rect(location[0], location[1], location[0] + wv.width, location[1] + wv.height)
+                val decor = window.decorView
+                val decorW = decor.width
+                val decorH = decor.height
+
+                val left = location[0].coerceIn(0, decorW)
+                val top = location[1].coerceIn(0, decorH)
+                val right = (location[0] + wv.width).coerceIn(left, decorW)
+                val bottom = (location[1] + wv.height).coerceIn(top, decorH)
+
+                if (right - left <= 10 || bottom - top <= 10) {
+                    onComplete?.invoke()
+                    return
+                }
+
+                val rect = Rect(left, top, right, bottom)
                 val targetW = 480
-                val scale = targetW.toFloat() / wv.width.toFloat()
-                val targetH = (wv.height * scale).toInt().coerceIn(240, 960)
+                val scale = targetW.toFloat() / (right - left).toFloat()
+                val targetH = ((bottom - top) * scale).toInt().coerceIn(240, 960)
                 val pixelBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
                 PixelCopy.request(window, rect, pixelBitmap, { copyResult ->
                     if (copyResult == PixelCopy.SUCCESS) {
                         runOnUiThread {
-                            if (!isFinishing && !isDestroyed) {
+                            if (!isFinishing && !isDestroyed && isBitmapValid(pixelBitmap)) {
                                 tab.thumbnail?.recycle()
                                 tab.thumbnail = pixelBitmap
+                                saveTabThumbnailToDisk(tab)
                                 onComplete?.invoke()
                             } else {
                                 pixelBitmap.recycle()
+                                onComplete?.invoke()
                             }
                         }
                     } else {
@@ -6484,23 +6611,6 @@ open class MediaHubActivity : AppCompatActivity() {
         onComplete?.invoke()
     }
 
-    private fun captureTabThumbnailSoftware(tab: BrowserTab, wv: WebView) {
-        try {
-            if (wv.width <= 0 || wv.height <= 0) return
-            val targetW = 480
-            val scale = targetW.toFloat() / wv.width.toFloat()
-            val targetH = (wv.height * scale).toInt().coerceIn(240, 960)
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.scale(scale, scale)
-            wv.draw(canvas)
-            tab.thumbnail?.recycle()
-            tab.thumbnail = bitmap
-        } catch (e: Throwable) {
-            Log.d("MediaHubActivity", "Software capture fallback: ${e.message}")
-        }
-    }
-
     private fun bindTabCard(
         cardBinding: ItemTabCardBinding,
         tab: BrowserTab,
@@ -6508,67 +6618,122 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog: BottomSheetDialog,
         onRefresh: () -> Unit
     ) {
+        val isLight = isAppInLightMode()
         val lowerUrl = tab.url.lowercase()
         val parsedHost = try {
             val h = Uri.parse(tab.url).host
             if (!h.isNullOrBlank()) h.removePrefix("www.") else ""
         } catch (e: Exception) { "" }
 
+        val displayTitle = when {
+            lowerUrl.contains("fokk_start.html") -> "New Tab"
+            lowerUrl.contains("fokk_about.html") -> "About FOKKNOX"
+            tab.title.isNotBlank() && !tab.title.startsWith("http://") && !tab.title.startsWith("https://") -> tab.title
+            lowerUrl.contains("youtube.com") -> "YouTube"
+            lowerUrl.contains("reddit.com") -> "Reddit"
+            parsedHost.isNotEmpty() -> parsedHost
+            else -> "New Tab"
+        }
+        cardBinding.textTabTitle.text = displayTitle
+
         when {
             lowerUrl.contains("fokk_about.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_info)
-                cardBinding.textTabTitle.text = "About FOKKNOX"
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.textTabDomain.text = "About FOKKNOX"
                 cardBinding.textTabUrl.text = "fokk://about"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_shield_check)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0C2338"))
             }
             lowerUrl.contains("fokk_start.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_home)
-                cardBinding.textTabTitle.text = "New Tab"
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.textTabDomain.text = "FOKKNOX Home"
                 cardBinding.textTabUrl.text = "fokk://home"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_home)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0C2338"))
             }
             lowerUrl.contains("youtube.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_youtube)
-                cardBinding.textTabTitle.text = tab.title.ifEmpty { "YouTube" }
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
                 cardBinding.textTabDomain.text = "YouTube"
-                cardBinding.textTabUrl.text = "m.youtube.com"
+                cardBinding.textTabUrl.text = "youtube.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_youtube)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#EF4444"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#FEE2E2") else Color.parseColor("#3B1214"))
             }
             lowerUrl.contains("reddit.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_reddit)
-                cardBinding.textTabTitle.text = tab.title.ifEmpty { "Reddit" }
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#FF4500"))
                 cardBinding.textTabDomain.text = "Reddit"
                 cardBinding.textTabUrl.text = "reddit.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_reddit)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#FF4500"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#FFEDD5") else Color.parseColor("#331808"))
             }
             lowerUrl.contains("x.com") || lowerUrl.contains("twitter.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_twitter)
-                cardBinding.textTabTitle.text = tab.title.ifEmpty { "X" }
+                val iconTint = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#FFFFFF")
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(iconTint)
                 cardBinding.textTabDomain.text = "X"
                 cardBinding.textTabUrl.text = "x.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_twitter)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(iconTint)
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B"))
             }
             lowerUrl.contains("instagram.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_instagram)
-                cardBinding.textTabTitle.text = tab.title.ifEmpty { "Instagram" }
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#E1306C"))
                 cardBinding.textTabDomain.text = "Instagram"
                 cardBinding.textTabUrl.text = "instagram.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_instagram)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#E1306C"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#FCE7F3") else Color.parseColor("#301026"))
+            }
+            lowerUrl.contains("github.com") -> {
+                cardBinding.imgTabIcon.setImageResource(R.drawable.ic_github)
+                val iconTint = if (isLight) Color.parseColor("#24292E") else Color.parseColor("#FFFFFF")
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(iconTint)
+                cardBinding.textTabDomain.text = "GitHub"
+                cardBinding.textTabUrl.text = "github.com"
+                cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_github)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(iconTint)
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B"))
+            }
+            lowerUrl.contains("spotify.com") -> {
+                cardBinding.imgTabIcon.setImageResource(R.drawable.ic_spotify)
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#1DB954"))
+                cardBinding.textTabDomain.text = "Spotify"
+                cardBinding.textTabUrl.text = "spotify.com"
+                cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_spotify)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#1DB954"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#DCFCE7") else Color.parseColor("#0C2B18"))
             }
             else -> {
-                cardBinding.imgTabIcon.setImageResource(R.drawable.ic_launch)
-                cardBinding.textTabTitle.text = tab.title.ifEmpty { parsedHost.ifEmpty { "New Tab" } }
-                cardBinding.textTabDomain.text = if (parsedHost.isNotEmpty()) parsedHost else (tab.title.ifEmpty { "Web Page" })
+                cardBinding.imgTabIcon.setImageResource(R.drawable.ic_globe)
+                val iconTint = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(iconTint)
+                val domainName = if (parsedHost.isNotEmpty()) parsedHost else (tab.title.ifEmpty { "Web Page" })
+                cardBinding.textTabDomain.text = domainName
                 cardBinding.textTabUrl.text = if (parsedHost.isNotEmpty()) parsedHost else tab.url
-                cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_launch)
+                cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_globe)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(iconTint)
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B"))
             }
         }
 
         // Live Thumbnail Snapshot Preview
-        val thumb = tab.thumbnail
-        if (thumb != null && !thumb.isRecycled) {
+        var thumb = tab.thumbnail
+        if (thumb == null || thumb.isRecycled || !isBitmapValid(thumb)) {
+            thumb = loadTabThumbnailFromDisk(tab)
+            if (thumb != null) {
+                tab.thumbnail = thumb
+            }
+        }
+
+        if (thumb != null && !thumb.isRecycled && isBitmapValid(thumb)) {
             cardBinding.imgTabThumbnail.visibility = View.VISIBLE
             cardBinding.layoutTabFallback.visibility = View.GONE
             cardBinding.viewThumbnailScrim.visibility = View.VISIBLE
@@ -6601,7 +6766,6 @@ open class MediaHubActivity : AppCompatActivity() {
             cardBinding.viewThumbnailScrim.visibility = View.GONE
         }
 
-        val isLight = isAppInLightMode()
         if (globalIndex == activeTabIndex) {
             val strokeCol = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
             cardBinding.cardTab.strokeColor = strokeCol
@@ -6624,23 +6788,18 @@ open class MediaHubActivity : AppCompatActivity() {
 
         if (isLight) {
             cardBinding.cardTab.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
-            cardBinding.layoutCardHeader.setBackgroundColor(Color.parseColor("#FFFFFF"))
             cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#F1F5F9"))
-            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#0284C7"))
             cardBinding.textTabTitle.setTextColor(Color.parseColor("#0F172A"))
             cardBinding.textTabDomain.setTextColor(Color.parseColor("#0F172A"))
             cardBinding.textTabUrl.setTextColor(Color.parseColor("#64748B"))
             cardBinding.btnCloseTab.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
-            cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
         } else {
             cardBinding.cardTab.setCardBackgroundColor(Color.parseColor("#121216"))
             cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#0A0A0E"))
-            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
             cardBinding.textTabTitle.setTextColor(Color.parseColor("#FFFFFF"))
             cardBinding.textTabDomain.setTextColor(Color.parseColor("#F8FAFC"))
             cardBinding.textTabUrl.setTextColor(Color.parseColor("#64748B"))
             cardBinding.btnCloseTab.imageTintList = ColorStateList.valueOf(Color.parseColor("#A1A1AA"))
-            cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#FFFFFF"))
         }
 
         cardBinding.cardTab.setOnClickListener {
@@ -6659,10 +6818,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun showTabSwitcherDialog() {
         if (!shouldOpenBottomSheet("tabs")) return
-        activeTab?.let { cur ->
-            cur.webView?.let { wv -> captureTabThumbnailSoftware(cur, wv) }
-            captureActiveTabThumbnail(cur)
-        }
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("tabs", dialog)
         val sheetBinding = SheetTabSwitcherBinding.inflate(layoutInflater)
@@ -6934,6 +7089,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         updateTabsView()
         dialog.show()
+        activeTab?.let { cur ->
+            captureActiveTabThumbnail(cur) {
+                if (dialog.isShowing) {
+                    updateTabsView()
+                }
+            }
+        }
     }
 
     private fun saveCurrentPage() {
@@ -13070,6 +13232,7 @@ open class MediaHubActivity : AppCompatActivity() {
         armWebMediaForBackground()
         super.onPause()
         isActivityResumed = false
+        activeTab?.let { cur -> captureActiveTabThumbnail(cur) }
         persistSession()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
@@ -13865,6 +14028,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             tabs.clear()
+            getTabThumbsDir().listFiles()?.forEach { runCatching { it.delete() } }
             addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
             updateTabCounter()
             updateToolbarLayoutForUrl("file:///android_asset/fokk_start.html", animated = false)
