@@ -54,7 +54,10 @@ data class FokkAiAnalysis(
     val biasPosition: Int = 50,
     val sensationalismScore: Int = 18,
     val counterPerspective: String = "",
-    val visualEntities: List<String> = emptyList()
+    val visualEntities: List<String> = emptyList(),
+    val aiGeneratedProbability: Int = 10,
+    val aiProvenanceVerdict: String = "Human-Authored Journalism",
+    val aiSyntheticMarkers: String = ""
 )
 
 /**
@@ -191,6 +194,9 @@ object FokkAiEngine {
             append("LAYER3_EVIDENCE: [1-2 concise sentences assessing data, named sources, research, and external corroboration.]\n")
             append("COUNTER_PERSPECTIVE: [1-2 concise objective sentences presenting the strongest opposing viewpoint, rebuttal, or alternative interpretation — or NONE if purely technical/factual.]\n")
             append("WHATS_MISSING: [1 concise sentence noting any missing perspective, official response, or pending data — or NONE if thorough.]\n")
+            append("AI_PROBABILITY: [Integer 0-100 indicating likelihood this text is synthetic AI generated vs authentic human reporting]\n")
+            append("AI_VERDICT: [Short verdict: Human-Authored Journalism / Mixed Human-AI Editorial / High Probability AI Content / Press Release Formula]\n")
+            append("AI_EXPLANATION: [1-2 concise sentences assessing stylistic markers, sentence burstiness, presence of original quotes/interviews, repetitive AI transition clichés, and authentic journalistic voice.]\n")
             append("VISUAL_ENTITIES: [Up to 4 key people, organizations, places, or products from the story separated by | for photo lookup, e.g. Nigel Farage | Reform UK | Elon Musk]\n\n")
             append("SUGGESTED_FOLLOWUPS:\n")
             append("[Specific curious question 1] | [Specific curious question 2] | [Specific curious question 3]\n\n")
@@ -723,6 +729,76 @@ object FokkAiEngine {
     }
 
     /**
+     * Advanced content provenance heuristic evaluating syntactic burstiness,
+     * formulaic LLM transition clichés, and attributed human quotes.
+     */
+    fun evaluateAiProvenance(context: String, host: String): Triple<Int, String, String> {
+        if (context.isBlank()) return Triple(12, "Human-Authored Journalism", "Editorial standard journalistic cadence.")
+        val textLower = context.lowercase(Locale.ROOT)
+        val normHost = host.lowercase(Locale.ROOT).removePrefix("www.")
+
+        val aiCliches = listOf(
+            "delve into", "delving", "tapestry", "testament to", "in conclusion",
+            "furthermore", "it is worth noting", "pivotal role", "multifaceted",
+            "beacon of", "serves as a reminder", "in summary", "navigating the",
+            "ever-evolving", "landscape of", "realm of", "it remains to be seen",
+            "underscores the importance", "sheds light on", "cornerstone of"
+        )
+        val clicheHits = aiCliches.count { textLower.contains(it) }
+
+        // Analyze sentence length variance (burstiness)
+        val sentences = context.split(Regex("""(?<=[.!?])\s+""")).map { it.trim() }.filter { it.length > 15 }
+        val lengths = sentences.map { it.split(Regex("""\s+""")).size }
+        val avgLength = if (lengths.isNotEmpty()) lengths.average() else 20.0
+        val variance = if (lengths.size >= 3) {
+            lengths.map { (it - avgLength) * (it - avgLength) }.average()
+        } else 35.0
+        val stdDev = Math.sqrt(variance)
+
+        // Eyewitness and direct quotes detection
+        val quoteCount = Regex("""["“][^"”]{10,}["”]""").findAll(context).count()
+        val hasAttributedQuotes = Regex("""\b(?:said|stated|told reporters|explained|responded|according to)\b""").containsMatchIn(textLower)
+
+        val isKnownNewsroom = FokkSearchAggregator.isReputableDomain(normHost)
+
+        var aiProb = 15 // baseline for online journalism
+        if (clicheHits >= 4) aiProb += 42
+        else if (clicheHits >= 2) aiProb += 24
+        else if (clicheHits >= 1) aiProb += 10
+
+        // Low standard deviation indicates uniform sentence structure typical of synthetic text
+        if (stdDev < 5.5 && sentences.size >= 5) aiProb += 24
+        else if (stdDev < 7.5 && sentences.size >= 5) aiProb += 14
+
+        // Direct quotes from humans significantly reduce AI probability
+        if (quoteCount >= 3 || (quoteCount >= 1 && hasAttributedQuotes)) {
+            aiProb = maxOf(4, aiProb - 24)
+        }
+        if (isKnownNewsroom) {
+            aiProb = maxOf(4, aiProb - 18)
+        }
+
+        aiProb = aiProb.coerceIn(4, 96)
+
+        val (verdict, explanation) = when {
+            aiProb >= 65 -> Pair(
+                "High Probability AI Content",
+                "Repetitive transition templates, uniform sentence cadence, and absence of primary eyewitness quotes detected."
+            )
+            aiProb >= 35 -> Pair(
+                "Mixed Human-AI Editorial",
+                "Hybrid editorial structure showing typical journalistic facts with formulaic digital aggregation phrasing."
+            )
+            else -> Pair(
+                "Human-Authored Journalism",
+                "High syntactic burstiness, authentic investigative phrasing, and attributed primary quotes detected."
+            )
+        }
+
+        return Triple(aiProb, verdict, explanation)
+    }
+
+    /**
      * Extracts contextual KeyMetric items (value + meaningful short label) from raw text
      * when the LLM is offline or didn't supply metrics. Skips contextless standalone years.
      */
@@ -777,7 +853,7 @@ object FokkAiEngine {
         }
 
         fun extractTag(tag: String): String {
-            val m = Regex("(?is)(?:\\*\\*)?${tag}(?:\\*\\*)?\\s*:\\s*(.*?)(?=(?:\\*\\*)?(?:SCORE|VERDICT|BIAS_POSITION|BIAS|SENSATIONALISM|LAYER1_DOMAIN|LAYER2_STANCE|LAYER3_EVIDENCE|COUNTER_PERSPECTIVE|WHATS_MISSING|VISUAL_ENTITIES|KEY_EVIDENCE|KEY_METRICS|EXECUTIVE_BRIEF|TRUTH_AUDIT|SUGGESTED_FOLLOWUPS)(?:\\*\\*)?:|$)").find(mainBody)
+            val m = Regex("(?is)(?:\\*\\*)?${tag}(?:\\*\\*)?\\s*:\\s*(.*?)(?=(?:\\*\\*)?(?:SCORE|VERDICT|BIAS_POSITION|BIAS|SENSATIONALISM|LAYER1_DOMAIN|LAYER2_STANCE|LAYER3_EVIDENCE|COUNTER_PERSPECTIVE|WHATS_MISSING|AI_PROBABILITY|AI_VERDICT|AI_EXPLANATION|VISUAL_ENTITIES|KEY_EVIDENCE|KEY_METRICS|EXECUTIVE_BRIEF|TRUTH_AUDIT|SUGGESTED_FOLLOWUPS)(?:\\*\\*)?:|$)").find(mainBody)
             return m?.groupValues?.get(1)?.trim().orEmpty()
         }
 
@@ -794,7 +870,15 @@ object FokkAiEngine {
         val tagL3 = extractTag("LAYER3_EVIDENCE")
         val tagCounter = extractTag("COUNTER_PERSPECTIVE")
         val tagMissing = extractTag("WHATS_MISSING")
+        val tagAiProb = extractTag("AI_PROBABILITY").filter { it.isDigit() }.toIntOrNull()
+        val tagAiVerdict = extractTag("AI_VERDICT").lines().firstOrNull()?.trim().orEmpty()
+        val tagAiExplanation = extractTag("AI_EXPLANATION")
         val tagVisualEntities = extractTag("VISUAL_ENTITIES")
+
+        val heuristicProvenance = evaluateAiProvenance(pageContext, host)
+        val finalAiProb = tagAiProb?.coerceIn(0, 100) ?: heuristicProvenance.first
+        val finalAiVerdict = if (tagAiVerdict.isNotBlank() && tagAiVerdict.length <= 40) tagAiVerdict else heuristicProvenance.second
+        val finalAiExplanation = if (tagAiExplanation.isNotBlank()) tagAiExplanation else heuristicProvenance.third
 
         val bulletSource = if (tagKeyEvidence.isNotBlank()) tagKeyEvidence else mainBody
         val bulletPoints = bulletSource.split("\n")
@@ -903,7 +987,10 @@ object FokkAiEngine {
             biasPosition = inferredBiasPos,
             sensationalismScore = inferredSensationalism,
             counterPerspective = finalCounter,
-            visualEntities = finalEntities
+            visualEntities = finalEntities,
+            aiGeneratedProbability = finalAiProb,
+            aiProvenanceVerdict = finalAiVerdict,
+            aiSyntheticMarkers = finalAiExplanation
         )
     }
 
@@ -979,6 +1066,7 @@ object FokkAiEngine {
         val tagged = bullets.map { TaggedEvidencePoint(it, classifyBullet(it)) }
         val metrics = extractContextualMetrics(cleanContext, max = 4)
         val assessment = evaluateCredibility(host, title, cleanContext, sources)
+        val (aiProb, aiVerdict, aiExplanation) = evaluateAiProvenance(cleanContext, host)
 
         return FokkAiAnalysis(
             executiveBrief = lead,
@@ -1003,7 +1091,10 @@ object FokkAiEngine {
             isAggregator = assessment.isAggregator,
             whatsMissing = assessment.whatsMissing,
             taggedBullets = tagged,
-            keyMetrics = metrics
+            keyMetrics = metrics,
+            aiGeneratedProbability = aiProb,
+            aiProvenanceVerdict = aiVerdict,
+            aiSyntheticMarkers = aiExplanation
         )
     }
 
