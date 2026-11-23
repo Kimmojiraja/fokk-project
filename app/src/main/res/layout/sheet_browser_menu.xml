@@ -33,11 +33,15 @@
             android:orientation="horizontal"
             android:paddingHorizontal="4dp">
 
-            <ImageView
+            <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/imgMenuProfileAvatar"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:src="@drawable/ic_fokk_logo"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:scaleType="centerCrop"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
+                app:strokeColor="#38BDF8"
+                app:strokeWidth="1.5dp"
+                android:src="@drawable/ic_avatar_falcon"
                 android:contentDescription="User Avatar" />
 
             <LinearLayout

@@ -632,7 +632,7 @@ webview.active {
 .menu-avatar {
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: 50%;
     border: 1.5px solid rgba(0, 229, 255, 0.4);
     object-fit: cover;
     display: block;
