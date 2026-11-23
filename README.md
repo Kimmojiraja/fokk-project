@@ -1,9 +1,9 @@
-# Fokk Nox Browser
+# FOKKNOX Browser
 
 > **The lightweight browser that fact-checks what you read, privately.**
 
 <p align="center">
-  <img width="800" alt="Fokk Nox Browser" src="https://github.com/user-attachments/assets/70e9a0ca-0f16-46ad-ae70-c9cf176e186e" />
+  <img width="800" alt="FOKKNOX Browser" src="https://github.com/user-attachments/assets/70e9a0ca-0f16-46ad-ae70-c9cf176e186e" />
 </p>
 
 <p align="center">

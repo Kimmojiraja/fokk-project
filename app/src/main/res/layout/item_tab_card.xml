@@ -62,36 +62,73 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:background="#0A0A0A"
-            android:padding="8dp">
+            android:background="#0A0A0E">
 
-            <!-- Watermark / URL in Preview -->
+            <!-- Real Live Webpage Snapshot Thumbnail -->
+            <ImageView
+                android:id="@+id/imgTabThumbnail"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="matrix"
+                android:contentDescription="Tab webpage preview"
+                android:visibility="gone" />
+
+            <!-- Fallback Styled Card Body (when no snapshot yet) -->
             <LinearLayout
+                android:id="@+id/layoutTabFallback"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:gravity="center"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                android:padding="12dp">
 
-                <ImageView
-                    android:id="@+id/imgPreviewLogo"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:alpha="0.4"
-                    android:src="@drawable/ic_shield_check"
-                    app:tint="#FFFFFF" />
+                <FrameLayout
+                    android:id="@+id/wrapPreviewIcon"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/bg_circle_icon_button">
+
+                    <ImageView
+                        android:id="@+id/imgPreviewLogo"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_shield_check"
+                        app:tint="#38BDF8" />
+                </FrameLayout>
 
                 <TextView
-                    android:id="@+id/textTabUrl"
+                    android:id="@+id/textTabDomain"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:paddingHorizontal="8dp"
+                    android:text="FOKKNOX Home"
+                    android:textColor="#F8FAFC"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textTabUrl"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
                     android:text="fokk://home"
-                    android:textColor="#71717A"
-                    android:textSize="10.5sp" />
+                    android:textColor="#64748B"
+                    android:textSize="10sp" />
             </LinearLayout>
+
+            <!-- Bottom Scrim / Gradient for subtle depth -->
+            <View
+                android:id="@+id/viewThumbnailScrim"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:layout_gravity="bottom"
+                android:background="@drawable/bg_tab_scrim"
+                android:visibility="gone" />
 
             <!-- Active Tab Indicator Badge -->
             <TextView
@@ -99,11 +136,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|end"
+                android:layout_margin="6dp"
                 android:background="@drawable/bg_stat_chip"
-                android:paddingHorizontal="7dp"
-                android:paddingVertical="2dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
                 android:text="ACTIVE"
-                android:textColor="#FFFFFF"
+                android:textColor="#38BDF8"
                 android:textSize="8.5sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
@@ -114,9 +152,10 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|start"
+                android:layout_margin="6dp"
                 android:background="#2E1644"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="2dp"
+                android:paddingHorizontal="7dp"
+                android:paddingVertical="2.5dp"
                 android:text="GHOST"
                 android:textColor="#D8B4FE"
                 android:textSize="8sp"

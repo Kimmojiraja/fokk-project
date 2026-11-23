@@ -38,8 +38,13 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Rect
 import android.graphics.Typeface
+import android.view.PixelCopy
+import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.animation.ValueAnimator
@@ -232,7 +237,8 @@ open class MediaHubActivity : AppCompatActivity() {
         var isHibernated: Boolean = false,
         var savedScrollY: Int = 0,
         val isPrivate: Boolean = false,
-        var webView: WebView? = null
+        var webView: WebView? = null,
+        var thumbnail: Bitmap? = null
     )
 
     private data class PendingWebPermission(
@@ -4159,6 +4165,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
+                if (loadedTab != null && pageUrl != null && !isHomePageUrl(pageUrl)) {
+                    view?.postDelayed({
+                        if (!isFinishing && !isDestroyed && view.width > 0 && view.height > 0) {
+                            if (loadedTab === activeTab) {
+                                captureActiveTabThumbnail(loadedTab)
+                            } else {
+                                captureTabThumbnailSoftware(loadedTab, view)
+                            }
+                        }
+                    }, 600)
+                }
+
                 // If tab is in desktop mode, inject desktop viewport meta override
                 if (loadedTab?.isDesktop == true && !isThirdPartyMediaService(pageUrl)) {
                     val js = "javascript:(function(){let vp=document.querySelector('meta[name=\"viewport\"]');if(vp){vp.setAttribute('content','width=1280, initial-scale=0.85');}})();"
@@ -4622,7 +4640,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        val initialTitle = if (url.contains("fokk_start.html")) "New Tab" else "Fokk Nox"
+        val initialTitle = if (url.contains("fokk_start.html")) "New Tab" else "FOKKNOX"
         val tab = BrowserTab(title = initialTitle, url = url, isPrivate = isPrivate, webView = webView)
         binding.tabContainer.addView(webView)
         return tab
@@ -4855,6 +4873,9 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val previousTab = activeTab
         previousTab?.lastActiveTime = System.currentTimeMillis()
+        if (previousTab != null && previousTab !== current) {
+            previousTab.webView?.let { wv -> captureTabThumbnailSoftware(previousTab, wv) }
+        }
 
         activeTabIndex = index
         current.lastActiveTime = System.currentTimeMillis()
@@ -4929,6 +4950,8 @@ open class MediaHubActivity : AppCompatActivity() {
         if (index !in tabs.indices) return
         val previousActiveIndex = activeTabIndex
         val removed = tabs.removeAt(index)
+        removed.thumbnail?.recycle()
+        removed.thumbnail = null
         removed.webView?.let { webView ->
             cancelPendingWebPermission(webView)
             cancelPendingLocationPermission(webView)
@@ -6001,7 +6024,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     defaultBrowserLauncher.launch(roleIntent)
                     return
                 } else {
-                    Toast.makeText(this, "Fokk Nox is already your default browser", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "FOKKNOX is already your default browser", Toast.LENGTH_SHORT).show()
                     return
                 }
             }
@@ -6418,6 +6441,66 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun captureActiveTabThumbnail(tab: BrowserTab, onComplete: (() -> Unit)? = null) {
+        val wv = tab.webView ?: run {
+            onComplete?.invoke()
+            return
+        }
+        if (wv.width <= 0 || wv.height <= 0 || isFinishing || isDestroyed) {
+            onComplete?.invoke()
+            return
+        }
+        captureTabThumbnailSoftware(tab, wv)
+        try {
+            if (wv.isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val location = IntArray(2)
+                wv.getLocationInWindow(location)
+                val rect = Rect(location[0], location[1], location[0] + wv.width, location[1] + wv.height)
+                val targetW = 480
+                val scale = targetW.toFloat() / wv.width.toFloat()
+                val targetH = (wv.height * scale).toInt().coerceIn(240, 960)
+                val pixelBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(window, rect, pixelBitmap, { copyResult ->
+                    if (copyResult == PixelCopy.SUCCESS) {
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                tab.thumbnail?.recycle()
+                                tab.thumbnail = pixelBitmap
+                                onComplete?.invoke()
+                            } else {
+                                pixelBitmap.recycle()
+                            }
+                        }
+                    } else {
+                        pixelBitmap.recycle()
+                        onComplete?.invoke()
+                    }
+                }, Handler(Looper.getMainLooper()))
+                return
+            }
+        } catch (e: Throwable) {
+            Log.d("MediaHubActivity", "PixelCopy fallback: ${e.message}")
+        }
+        onComplete?.invoke()
+    }
+
+    private fun captureTabThumbnailSoftware(tab: BrowserTab, wv: WebView) {
+        try {
+            if (wv.width <= 0 || wv.height <= 0) return
+            val targetW = 480
+            val scale = targetW.toFloat() / wv.width.toFloat()
+            val targetH = (wv.height * scale).toInt().coerceIn(240, 960)
+            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.scale(scale, scale)
+            wv.draw(canvas)
+            tab.thumbnail?.recycle()
+            tab.thumbnail = bitmap
+        } catch (e: Throwable) {
+            Log.d("MediaHubActivity", "Software capture fallback: ${e.message}")
+        }
+    }
+
     private fun bindTabCard(
         cardBinding: ItemTabCardBinding,
         tab: BrowserTab,
@@ -6425,90 +6508,139 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog: BottomSheetDialog,
         onRefresh: () -> Unit
     ) {
-        cardBinding.textTabTitle.text = tab.title.ifEmpty { "New Tab" }
         val lowerUrl = tab.url.lowercase()
+        val parsedHost = try {
+            val h = Uri.parse(tab.url).host
+            if (!h.isNullOrBlank()) h.removePrefix("www.") else ""
+        } catch (e: Exception) { "" }
 
         when {
             lowerUrl.contains("fokk_about.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_info)
-                cardBinding.textTabTitle.text = "About Fokk"
+                cardBinding.textTabTitle.text = "About FOKKNOX"
+                cardBinding.textTabDomain.text = "About FOKKNOX"
                 cardBinding.textTabUrl.text = "fokk://about"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_shield_check)
             }
             lowerUrl.contains("fokk_start.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_home)
                 cardBinding.textTabTitle.text = "New Tab"
+                cardBinding.textTabDomain.text = "FOKKNOX Home"
                 cardBinding.textTabUrl.text = "fokk://home"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_home)
             }
             lowerUrl.contains("youtube.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_youtube)
+                cardBinding.textTabTitle.text = tab.title.ifEmpty { "YouTube" }
+                cardBinding.textTabDomain.text = "YouTube"
                 cardBinding.textTabUrl.text = "m.youtube.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_youtube)
             }
             lowerUrl.contains("reddit.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_reddit)
+                cardBinding.textTabTitle.text = tab.title.ifEmpty { "Reddit" }
+                cardBinding.textTabDomain.text = "Reddit"
                 cardBinding.textTabUrl.text = "reddit.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_reddit)
             }
             lowerUrl.contains("x.com") || lowerUrl.contains("twitter.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_twitter)
+                cardBinding.textTabTitle.text = tab.title.ifEmpty { "X" }
+                cardBinding.textTabDomain.text = "X"
                 cardBinding.textTabUrl.text = "x.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_twitter)
             }
             lowerUrl.contains("instagram.com") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_instagram)
+                cardBinding.textTabTitle.text = tab.title.ifEmpty { "Instagram" }
+                cardBinding.textTabDomain.text = "Instagram"
                 cardBinding.textTabUrl.text = "instagram.com"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_instagram)
             }
             else -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_launch)
-                cardBinding.textTabUrl.text = try { Uri.parse(tab.url).host ?: tab.url } catch (e: Exception) { tab.url }
+                cardBinding.textTabTitle.text = tab.title.ifEmpty { parsedHost.ifEmpty { "New Tab" } }
+                cardBinding.textTabDomain.text = if (parsedHost.isNotEmpty()) parsedHost else (tab.title.ifEmpty { "Web Page" })
+                cardBinding.textTabUrl.text = if (parsedHost.isNotEmpty()) parsedHost else tab.url
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_launch)
             }
         }
 
+        // Live Thumbnail Snapshot Preview
+        val thumb = tab.thumbnail
+        if (thumb != null && !thumb.isRecycled) {
+            cardBinding.imgTabThumbnail.visibility = View.VISIBLE
+            cardBinding.layoutTabFallback.visibility = View.GONE
+            cardBinding.viewThumbnailScrim.visibility = View.VISIBLE
+            cardBinding.imgTabThumbnail.setImageBitmap(thumb)
+            val viewW = cardBinding.imgTabThumbnail.width.toFloat()
+            if (viewW > 0f && thumb.width > 0) {
+                val scale = viewW / thumb.width.toFloat()
+                val matrix = Matrix()
+                matrix.setScale(scale, scale)
+                cardBinding.imgTabThumbnail.imageMatrix = matrix
+                cardBinding.imgTabThumbnail.scaleType = ImageView.ScaleType.MATRIX
+            } else {
+                cardBinding.imgTabThumbnail.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                    override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                        v.removeOnLayoutChangeListener(this)
+                        val w = (r - l).toFloat()
+                        if (w > 0f && thumb.width > 0) {
+                            val scale = w / thumb.width.toFloat()
+                            val m = Matrix()
+                            m.setScale(scale, scale)
+                            cardBinding.imgTabThumbnail.imageMatrix = m
+                            cardBinding.imgTabThumbnail.scaleType = ImageView.ScaleType.MATRIX
+                        }
+                    }
+                })
+            }
+        } else {
+            cardBinding.imgTabThumbnail.visibility = View.GONE
+            cardBinding.layoutTabFallback.visibility = View.VISIBLE
+            cardBinding.viewThumbnailScrim.visibility = View.GONE
+        }
+
+        val isLight = isAppInLightMode()
         if (globalIndex == activeTabIndex) {
-            cardBinding.cardTab.strokeColor = android.graphics.Color.parseColor("#FFFFFF")
+            val strokeCol = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+            cardBinding.cardTab.strokeColor = strokeCol
             cardBinding.cardTab.strokeWidth = (2f * resources.displayMetrics.density).toInt()
             cardBinding.badgeActiveTab.visibility = View.VISIBLE
         } else {
-            cardBinding.cardTab.strokeColor = android.graphics.Color.parseColor("#27272A")
-            cardBinding.cardTab.strokeWidth = (1 * resources.displayMetrics.density).toInt()
+            val strokeCol = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#27272A")
+            cardBinding.cardTab.strokeColor = strokeCol
+            cardBinding.cardTab.strokeWidth = (1f * resources.displayMetrics.density).toInt()
             cardBinding.badgeActiveTab.visibility = View.GONE
         }
 
         if (tab.isPrivate) {
             cardBinding.badgePrivateTab.visibility = View.VISIBLE
-            cardBinding.layoutCardHeader.setBackgroundColor(android.graphics.Color.parseColor("#241829"))
+            cardBinding.layoutCardHeader.setBackgroundColor(Color.parseColor("#241829"))
         } else {
             cardBinding.badgePrivateTab.visibility = View.GONE
-            cardBinding.layoutCardHeader.setBackgroundColor(android.graphics.Color.parseColor("#18181B"))
+            cardBinding.layoutCardHeader.setBackgroundColor(if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#18181B"))
         }
 
-        val isLight = isAppInLightMode()
         if (isLight) {
             cardBinding.cardTab.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
             cardBinding.layoutCardHeader.setBackgroundColor(Color.parseColor("#FFFFFF"))
-            cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#F8FAFC"))
-            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
-            cardBinding.imgPreviewLogo.alpha = 0.5f
+            cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#F1F5F9"))
+            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#0284C7"))
             cardBinding.textTabTitle.setTextColor(Color.parseColor("#0F172A"))
+            cardBinding.textTabDomain.setTextColor(Color.parseColor("#0F172A"))
             cardBinding.textTabUrl.setTextColor(Color.parseColor("#64748B"))
             cardBinding.btnCloseTab.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
             cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
-            if (globalIndex == activeTabIndex) {
-                cardBinding.cardTab.strokeColor = Color.parseColor("#0F172A")
-                cardBinding.cardTab.strokeWidth = (2f * resources.displayMetrics.density).toInt()
-            } else {
-                cardBinding.cardTab.strokeColor = Color.parseColor("#E2E8F0")
-                cardBinding.cardTab.strokeWidth = (1 * resources.displayMetrics.density).toInt()
-            }
         } else {
-            cardBinding.cardTab.setCardBackgroundColor(Color.parseColor("#121212"))
-            cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#0A0A0A"))
-            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#FFFFFF"))
-            cardBinding.imgPreviewLogo.alpha = 0.4f
+            cardBinding.cardTab.setCardBackgroundColor(Color.parseColor("#121216"))
+            cardBinding.layoutTabPreview.setBackgroundColor(Color.parseColor("#0A0A0E"))
+            cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            cardBinding.textTabTitle.setTextColor(Color.parseColor("#FFFFFF"))
+            cardBinding.textTabDomain.setTextColor(Color.parseColor("#F8FAFC"))
+            cardBinding.textTabUrl.setTextColor(Color.parseColor("#64748B"))
+            cardBinding.btnCloseTab.imageTintList = ColorStateList.valueOf(Color.parseColor("#A1A1AA"))
+            cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#FFFFFF"))
         }
 
         cardBinding.cardTab.setOnClickListener {
@@ -6527,6 +6659,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun showTabSwitcherDialog() {
         if (!shouldOpenBottomSheet("tabs")) return
+        activeTab?.let { cur ->
+            cur.webView?.let { wv -> captureTabThumbnailSoftware(cur, wv) }
+            captureActiveTabThumbnail(cur)
+        }
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("tabs", dialog)
         val sheetBinding = SheetTabSwitcherBinding.inflate(layoutInflater)
@@ -7066,8 +7202,9 @@ open class MediaHubActivity : AppCompatActivity() {
         // Profile row
         b.textMenuProfileName.setTextColor(textPrimary)
         b.rowMenuProfile.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
-        // Profile avatar: light rounded background
-        b.imgMenuProfileAvatar.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        // Profile avatar: circular outline
+        b.imgMenuProfileAvatar.background = null
+        b.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
 
         // Navigation bar
         b.layoutMenuQuickNav.setBackgroundResource(R.drawable.bg_menu_nav_bar_light)
@@ -7321,6 +7458,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val userAlias = prefs.getString(PREF_USER_ALIAS, "Fokk User") ?: "Fokk User"
         sheetBinding.textMenuProfileName.text = userAlias
+        sheetBinding.imgMenuProfileAvatar.background = null
+        if (!isAppInLightMode()) {
+            sheetBinding.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+        }
         loadAvatarInto(sheetBinding.imgMenuProfileAvatar)
         sheetBinding.rowMenuProfile.setOnClickListener {
             dialog.dismiss()
@@ -13169,6 +13310,10 @@ open class MediaHubActivity : AppCompatActivity() {
         try { mediaSession?.release() } catch (e: Exception) {}
         mediaSession = null
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
+        for (tab in tabs) {
+            tab.thumbnail?.recycle()
+            tab.thumbnail = null
+        }
         super.onDestroy()
     }
 
@@ -13177,19 +13322,26 @@ open class MediaHubActivity : AppCompatActivity() {
         for (tab in tabs) {
             if (tab !== activeTab) {
                 tab.webView?.clearCache(false)
+                tab.thumbnail?.recycle()
+                tab.thumbnail = null
             }
         }
         activeWebView?.clearCache(false)
     }
 
     private fun loadAvatarInto(imageView: ImageView) {
+        imageView.scaleType = ImageView.ScaleType.CENTER_CROP
         val avatar = prefs.getString(PREF_USER_AVATAR, "falcon") ?: "falcon"
         if (avatar == "custom") {
             val file = File(filesDir, "custom_avatar.jpg")
             if (file.exists()) {
                 val bmp = BitmapFactory.decodeFile(file.absolutePath)
                 if (bmp != null) {
-                    imageView.setImageBitmap(bmp)
+                    val roundDrawable = RoundedBitmapDrawableFactory.create(resources, bmp).apply {
+                        isCircular = true
+                        setAntiAlias(true)
+                    }
+                    imageView.setImageDrawable(roundDrawable)
                     return
                 }
             }
@@ -13202,7 +13354,16 @@ open class MediaHubActivity : AppCompatActivity() {
             "spectre" -> R.drawable.ic_avatar_spectre
             else -> R.drawable.ic_avatar_falcon
         }
-        imageView.setImageResource(resId)
+        val bmp = BitmapFactory.decodeResource(resources, resId)
+        if (bmp != null) {
+            val roundDrawable = RoundedBitmapDrawableFactory.create(resources, bmp).apply {
+                isCircular = true
+                setAntiAlias(true)
+            }
+            imageView.setImageDrawable(roundDrawable)
+        } else {
+            imageView.setImageResource(resId)
+        }
     }
 
     private fun showPrivacyAccountDialog() {
