@@ -108,9 +108,10 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/textAboutVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Version 2.6.2 (Multi-Platform)"
+                    android:text="Version 3.2.4 (Multi-Platform)"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />

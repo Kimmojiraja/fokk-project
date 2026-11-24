@@ -561,7 +561,7 @@ object FokkSearchAggregator {
             return headlines.take(3).joinToString(" | ")
         }
         val cleaned = cleanHtmlText(rawDesc)
-        if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) return ""
+        if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.contains("<") || cleaned.contains("&")) return ""
         return cleaned
     }
 
