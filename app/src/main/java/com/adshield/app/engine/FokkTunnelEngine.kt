@@ -618,9 +618,25 @@ object FokkTunnelEngine {
         return null
     }
 
+    private fun isSearchEngineOrCaptchaSensitiveHost(host: String): Boolean {
+        val h = host.lowercase(Locale.ROOT)
+        return h == "google.com" || h.endsWith(".google.com") ||
+               h == "google.co.in" || h.endsWith(".google.co.in") ||
+               h == "google.co.uk" || h.endsWith(".google.co.uk") ||
+               h == "google.ca" || h.endsWith(".google.ca") ||
+               h == "google.de" || h.endsWith(".google.de") ||
+               h == "google.fr" || h.endsWith(".google.fr") ||
+               h == "gstatic.com" || h.endsWith(".gstatic.com") ||
+               h == "googleusercontent.com" || h.endsWith(".googleusercontent.com") ||
+               h == "recaptcha.net" || h.endsWith(".recaptcha.net") ||
+               h == "bing.com" || h.endsWith(".bing.com") ||
+               h == "duckduckgo.com" || h.endsWith(".duckduckgo.com")
+    }
+
     private fun routeConnect(targetHost: String, targetPort: Int): Socket? {
-        if (currentRegion == "SMART_CLOAK") {
-            return connectSmartCloak(targetHost, targetPort)
+        if (currentRegion == "SMART_CLOAK" || isSearchEngineOrCaptchaSensitiveHost(targetHost)) {
+            val scSock = connectSmartCloak(targetHost, targetPort)
+            if (scSock != null) return scSock
         }
         if (currentRegion == "EDGE") {
             val edgeSock = connectEdgeRelay(targetHost, targetPort)

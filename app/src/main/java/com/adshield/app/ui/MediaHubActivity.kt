@@ -3631,7 +3631,28 @@ open class MediaHubActivity : AppCompatActivity() {
 
         videoGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                toggleFullscreenVideoZoom()
+                val screenW = binding.fullscreenContainer.width.takeIf { it > 0 }
+                    ?: customView?.width?.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                val x = e.x
+                val ratio = x / screenW.toFloat()
+
+                when {
+                    ratio < 0.40f -> {
+                        // Double tap on Left (0-40%) -> Skip 10s Backward
+                        rewindMedia10()
+                        showVideoZoomHud("-10s")
+                    }
+                    ratio > 0.60f -> {
+                        // Double tap on Right (60-100%) -> Skip 10s Forward
+                        forwardMedia10()
+                        showVideoZoomHud("+10s")
+                    }
+                    else -> {
+                        // Double tap in Center (40-60%) -> Toggle Zoom to fill / Fit to screen
+                        toggleFullscreenVideoZoom()
+                    }
+                }
                 return true
             }
         })
@@ -4393,6 +4414,33 @@ open class MediaHubActivity : AppCompatActivity() {
                         return createBlockedResourceResponse(urlStr)
                     }
                     return super.shouldInterceptRequest(view, request)
+                }
+
+                // Dedicated Video Ad & VAST/VPAID Interceptor:
+                // Intercept VAST XML and preroll ad networks so players receive an empty VAST 3.0 document
+                // and skip ads upfront instantly without waiting for prerolls to play!
+                val isVastOrPrerollAd = urlStr.contains("/vast?") ||
+                    urlStr.contains("/vast/") ||
+                    urlStr.endsWith("/vast") ||
+                    urlStr.contains("/ad_break") ||
+                    urlStr.contains("/vpaid") ||
+                    urlStr.contains("preroll") ||
+                    hostLower.contains("trafficjunky") ||
+                    hostLower.contains("exoclick") ||
+                    hostLower.contains("tsyndicate") ||
+                    hostLower.contains("ero-advertising") ||
+                    hostLower.contains("eroadvertising") ||
+                    hostLower.contains("adxadserv") ||
+                    hostLower.contains("juicyads") ||
+                    hostLower.contains("popcash") ||
+                    hostLower.contains("popads") ||
+                    hostLower.contains("stripchat") ||
+                    hostLower.contains("chaturbate") ||
+                    (hostLower.contains("xhamster") && (urlStr.contains("/ad/") || urlStr.contains("/ad_") || urlStr.contains("/ads/")))
+
+                if (isVastOrPrerollAd) {
+                    recordFilteredRequest(view, host)
+                    return createBlockedResourceResponse(urlStr)
                 }
 
                 // Streaming media infrastructure & manifests bypass: never block streaming CDN or video players
@@ -5466,9 +5514,22 @@ open class MediaHubActivity : AppCompatActivity() {
                             background-color: #12141a !important;
                             color: #e4e7eb !important;
                         }
-                        article, section, main, header, footer, nav, aside {
+                        /* All layout containers, list items, and video cards inherit transparent background */
+                        article, section, main, header, footer, nav, aside,
+                        div:not([role="img"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]),
+                        ul, ol, li, table, tr, td, th,
+                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"] {
                             background-color: transparent !important;
                             border-color: #27272a !important;
+                        }
+                        /* Darken any element with explicit white or light background styles */
+                        [style*="background:#fff" i], [style*="background: #fff" i],
+                        [style*="background:#ffffff" i], [style*="background: #ffffff" i],
+                        [style*="background-color:#fff" i], [style*="background-color: #fff" i],
+                        [style*="background-color:#ffffff" i], [style*="background-color: #ffffff" i],
+                        [style*="background:white" i], [style*="background: white" i],
+                        [style*="background-color:white" i], [style*="background-color: white" i] {
+                            background-color: #12141a !important;
                         }
                         h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, label, time, address, cite, font {
                             color: #e4e7eb !important;
@@ -5479,8 +5540,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         span:not([class*="icon"]):not([aria-hidden="true"]) {
                             color: inherit !important;
                         }
-                        a, a * {
+                        a {
                             color: #38bdf8 !important;
+                        }
+                        /* Video titles and card headings must always be crisp, bright white */
+                        [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
+                            color: #f1f5f9 !important;
+                        }
+                        [class*="meta"], [class*="view"], [class*="sub"], [class*="info"], [class*="desc"], [class*="date"] {
+                            color: #94a3b8 !important;
                         }
                         a:visited, a:visited * {
                             color: #a78bfa !important;
@@ -15031,13 +15099,47 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun rewindMedia10() {
         activeWebView?.evaluateJavascript(
-            "if (typeof window.__fokk_mediaSeek === 'function') { window.__fokk_mediaSeek(-10); } else { var v = document.querySelector('video'); if (v) v.currentTime = Math.max(0, v.currentTime - 10); }", null
+            """(function(){
+                if (typeof window.__fokk_mediaSeek === 'function') {
+                    window.__fokk_mediaSeek(-10);
+                    return;
+                }
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    var v = vids[i];
+                    if (!v.paused || v.currentTime > 0) {
+                        v.currentTime = Math.max(0, v.currentTime - 10);
+                        return;
+                    }
+                }
+                var v0 = document.querySelector('video');
+                if (v0) v0.currentTime = Math.max(0, v0.currentTime - 10);
+            })();""".trimIndent(), null
         )
     }
 
     private fun forwardMedia10() {
         activeWebView?.evaluateJavascript(
-            "if (typeof window.__fokk_mediaSeek === 'function') { window.__fokk_mediaSeek(10); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
+            """(function(){
+                if (typeof window.__fokk_mediaSeek === 'function') {
+                    window.__fokk_mediaSeek(10);
+                    return;
+                }
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    var v = vids[i];
+                    if (!v.paused || v.currentTime > 0) {
+                        var dur = isFinite(v.duration) ? v.duration : (v.currentTime + 10);
+                        v.currentTime = Math.min(dur, v.currentTime + 10);
+                        return;
+                    }
+                }
+                var v0 = document.querySelector('video');
+                if (v0) {
+                    var dur = isFinite(v0.duration) ? v0.duration : (v0.currentTime + 10);
+                    v0.currentTime = Math.min(dur, v0.currentTime + 10);
+                }
+            })();""".trimIndent(), null
         )
     }
 

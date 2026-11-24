@@ -185,9 +185,13 @@ object FokkNodeManifest {
         }
     }
 
+    private val BURNED_RELAY_IPS = setOf(
+        "69.55.49.177"
+    )
+
     fun isSafePublicRelayHost(host: String): Boolean {
         val clean = host.trim().lowercase()
-        if (clean.isBlank() || clean == "localhost" || clean == "0.0.0.0") return false
+        if (clean.isBlank() || clean == "localhost" || clean == "0.0.0.0" || clean in BURNED_RELAY_IPS) return false
         if (clean.startsWith("127.") ||
             clean.startsWith("10.") ||
             clean.startsWith("192.168.") ||

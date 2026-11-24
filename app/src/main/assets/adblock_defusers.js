@@ -276,6 +276,62 @@
         }
     } catch(e) {}
 
+    // 5b. VAST & Preroll Ad XHR/Fetch Defuser
+    // Intercepts client-side VAST XML and preroll queries (TrafficJunky, ExoClick, VPAID, xHamster, etc.)
+    // returning a compliant empty VAST 3.0 response so players skip ads immediately with zero delay.
+    try {
+        var isVastAdUrl = function(u) {
+            if (!u || typeof u !== 'string') return false;
+            var lower = u.toLowerCase();
+            return lower.includes('/vast?') || lower.includes('/vast/') || lower.includes('vast=') ||
+                   lower.includes('trafficjunky') || lower.includes('exoclick') || lower.includes('tsyndicate') ||
+                   (lower.includes('xhamster') && (lower.includes('/vast') || lower.includes('/ad/')));
+        };
+        var emptyVastXml = '<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>';
+
+        if (window.fetch) {
+            var origFetch = window.fetch;
+            window.fetch = function(input, init) {
+                var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                if (isVastAdUrl(url)) {
+                    return Promise.resolve(new Response(emptyVastXml, {
+                        status: 200,
+                        statusText: 'OK',
+                        headers: { 'Content-Type': 'application/xml' }
+                    }));
+                }
+                return origFetch.apply(this, arguments);
+            };
+        }
+
+        if (window.XMLHttpRequest) {
+            var origOpen = XMLHttpRequest.prototype.open;
+            var origSend = XMLHttpRequest.prototype.send;
+            XMLHttpRequest.prototype.open = function(method, url) {
+                this.__fokk_is_vast = isVastAdUrl(url);
+                return origOpen.apply(this, arguments);
+            };
+            XMLHttpRequest.prototype.send = function() {
+                if (this.__fokk_is_vast) {
+                    var self = this;
+                    setTimeout(function() {
+                        try {
+                            Object.defineProperty(self, 'readyState', { value: 4, writable: true });
+                            Object.defineProperty(self, 'status', { value: 200, writable: true });
+                            Object.defineProperty(self, 'statusText', { value: 'OK', writable: true });
+                            Object.defineProperty(self, 'responseText', { value: emptyVastXml, writable: true });
+                            Object.defineProperty(self, 'response', { value: emptyVastXml, writable: true });
+                            if (typeof self.onreadystatechange === 'function') self.onreadystatechange();
+                            if (typeof self.onload === 'function') self.onload();
+                        } catch(e) {}
+                    }, 5);
+                    return;
+                }
+                return origSend.apply(this, arguments);
+            };
+        }
+    } catch(e) {}
+
     // 6. Universal Bait Element Defuser & Complete Dimension Spoofing
     // Modern anti-adblock scripts (Fox News, The Sun, Admiral, Sourcepoint, BlockAdBlock) create bait elements
     // and check offsetHeight === 0, getBoundingClientRect(), or display === 'none'.
