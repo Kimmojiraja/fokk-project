@@ -114,6 +114,7 @@ function cleanHtmlText(raw) {
     if (!raw) return '';
     return String(raw)
         .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+        .replace(/<!--[\s\S]*?-->/g, '')
         .replace(/<[^>]+?>/g, ' ')
         .replace(/&quot;/g, '"')
         .replace(/&amp;/g, '&')
@@ -121,6 +122,7 @@ function cleanHtmlText(raw) {
         .replace(/&lt;/g, '<')
         .replace(/&gt;/g, '>')
         .replace(/&nbsp;/g, ' ')
+        .replace(/<[^>]+?>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
 }
