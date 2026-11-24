@@ -10482,35 +10482,49 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (cleanUrl.isBlank() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) return
                 sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
                 Thread {
-                    try {
-                        val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
-                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                            setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-                            setRequestProperty("Referer", activeUrl.ifBlank { "https://google.com/" })
-                            connectTimeout = 5000
-                            readTimeout = 5000
-                            instanceFollowRedirects = true
-                            doInput = true
-                        }
-                        val bitmap = try {
-                            conn.connect()
-                            conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                        } finally {
-                            conn.disconnect()
-                        }
-                        runOnUiThread {
-                            if (bitmap != null && sheetDialog.isShowing) {
-                                sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
-                                sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
-                            } else if (sheetBinding.imgAiSummaryLead.drawable == null) {
-                                sheetBinding.layoutLeadImageCard.visibility = View.GONE
+                    fun fetchBitmap(withHeaders: Boolean): Bitmap? {
+                        return try {
+                            val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 4000
+                                readTimeout = 4000
+                                instanceFollowRedirects = true
+                                doInput = true
+                                if (withHeaders) {
+                                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                    setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                                    val cookie = runCatching {
+                                        android.webkit.CookieManager.getInstance().getCookie(cleanUrl)
+                                            ?: android.webkit.CookieManager.getInstance().getCookie(activeUrl)
+                                    }.getOrNull()
+                                    if (!cookie.isNullOrBlank()) {
+                                        setRequestProperty("Cookie", cookie)
+                                    }
+                                }
                             }
-                        }
-                    } catch (_: Exception) {
-                        runOnUiThread {
-                            if (sheetBinding.imgAiSummaryLead.drawable == null) {
-                                sheetBinding.layoutLeadImageCard.visibility = View.GONE
+                            try {
+                                conn.connect()
+                                if (conn.responseCode in 200..299) {
+                                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                } else null
+                            } finally {
+                                conn.disconnect()
                             }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+
+                    var bitmap = fetchBitmap(withHeaders = false)
+                    if (bitmap == null) {
+                        bitmap = fetchBitmap(withHeaders = true)
+                    }
+
+                    runOnUiThread {
+                        if (bitmap != null && sheetDialog.isShowing) {
+                            sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
+                            sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
+                        } else if (sheetBinding.imgAiSummaryLead.drawable == null) {
+                            sheetBinding.layoutLeadImageCard.visibility = View.GONE
                         }
                     }
                 }.start()

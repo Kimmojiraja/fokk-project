@@ -260,17 +260,17 @@
             const postImgs = Array.from(focal.querySelectorAll('img'));
             for (const img of postImgs) {
                 if (img.closest('header')) continue;
-                const src = img.currentSrc || img.src || '';
+                const src = img.currentSrc || img.src || img.getAttribute('src') || '';
                 const alt = (img.alt || '').toLowerCase();
                 if (!src.startsWith('http') || alt.includes('profile picture') || src.includes('s150x150')) continue;
                 const rect = img.getBoundingClientRect();
                 const w = rect.width || img.naturalWidth || 0;
                 const h = rect.height || img.naturalHeight || 0;
-                if (w < 140 || h < 140) continue;
+                if ((w > 0 && w < 80) || (h > 0 && h < 80)) continue;
                 // Prefer the slide actually inside the viewport horizontally (for carousels!)
                 const vw = window.innerWidth || 400;
-                if (rect.width > 0 && (rect.right < 20 || rect.left > vw - 20)) continue;
-                const area = w * h;
+                if (rect.width > 0 && (rect.right < 10 || rect.left > vw - 10)) continue;
+                const area = (w || 100) * (h || 100);
                 if (area > bestArea) {
                     bestArea = area;
                     mediaImg = src;
@@ -280,6 +280,11 @@
                 const vid = focal.querySelector('video[poster]');
                 const poster = vid?.getAttribute('poster') || '';
                 if (poster.startsWith('http')) mediaImg = poster;
+            }
+            if (!mediaImg) {
+                const og = document.querySelector('meta[property="og:image"]')?.content ||
+                           document.querySelector('meta[property="og:image:secure_url"]')?.content;
+                if (og && og.startsWith('http')) mediaImg = og;
             }
 
             // Use img alt description if caption was empty (common for photo/meme posts!)
@@ -320,7 +325,8 @@
 
     function extractLeadImage(pageType, socialMeta) {
         if (pageType === 'twitter' || pageType === 'instagram') {
-            return normalizeImageUrl(socialMeta?.leadImage);
+            const socialImg = normalizeImageUrl(socialMeta?.leadImage);
+            if (socialImg) return socialImg;
         }
 
         // 1. Meta tag inspection (OpenGraph, Twitter Card, Schema thumbnail, image_src)

@@ -70,13 +70,13 @@ object FokkAiEngine {
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
     private const val DEFAULT_READ_TIMEOUT = 16000
 
-    // Verified active, high-intelligence OpenRouter models ordered by reasoning depth and factual accuracy.
+    // Verified active, high-intelligence OpenRouter models ordered by reasoning depth, factual accuracy, and latency.
     private val FAILOVER_MODELS = listOf(
+        "nvidia/nemotron-3.5-lightning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
+        "nvidia/nemotron-3.5-super-vl:free",
         "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "google/gemma-4-31b-it:free",
-        "google/gemma-4-26b-a4b-it:free",
-        "nvidia/nemotron-3.5-lightning:free"
+        "google/gemma-4-31b-it:free"
     )
 
     private val GEMINI_MODELS = listOf(
@@ -378,12 +378,14 @@ object FokkAiEngine {
 
         // OpenRouter inference with verified fast models + future-proof free router fallback
         for (model in FAILOVER_MODELS) {
+            val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma")
             val resp = callOpenRouterEndpoint(
                 apiKey = apiKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
                 model = model,
-                conversationHistory = conversationHistory
+                conversationHistory = conversationHistory,
+                disableReasoning = disableReasoning
             )
             if (resp.isNotBlank()) return resp
         }
@@ -472,7 +474,8 @@ object FokkAiEngine {
         systemPrompt: String,
         userQuery: String,
         model: String,
-        conversationHistory: List<Pair<String, String>> = emptyList()
+        conversationHistory: List<Pair<String, String>> = emptyList(),
+        disableReasoning: Boolean = true
     ): String {
         return try {
             val endpoint = "https://openrouter.ai/api/v1/chat/completions"
@@ -501,6 +504,9 @@ object FokkAiEngine {
                 put("model", model)
                 put("max_tokens", 1400)
                 put("temperature", 0.1)
+                if (disableReasoning) {
+                    put("reasoning", JSONObject().put("max_tokens", 0))
+                }
                 put("messages", messages)
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
@@ -527,7 +533,12 @@ object FokkAiEngine {
                     if (choices.length() == 0) return ""
                     val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
 
-                    val text = message.optString("content", "").trim()
+                    val rawContent = message.optString("content", "").trim()
+                    val text = if (rawContent.isNotBlank() && rawContent != "null") {
+                        rawContent
+                    } else {
+                        message.optString("reasoning", "").trim()
+                    }
                     if (text.isBlank() || text == "null") {
                         ""
                     } else {
@@ -1204,8 +1215,13 @@ object FokkAiEngine {
                 if (preferLiveSources) {
                     sb.append("Based on live sources:\n\n")
                     scoredSources.map { it.first }.take(3).forEachIndexed { i, src ->
-                        sb.append("- **${src.title}** (${FokkSearchAggregator.cleanPublisherName(src.domain)}) [${i + 1}]")
-                        if (src.snippet.isNotBlank()) sb.append(": ${src.snippet}")
+                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
+                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
+                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
+                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                            sb.append(": $cleanSnippet")
+                        }
                         sb.append("\n")
                     }
                 } else if (scoredSentences.isNotEmpty()) {
@@ -1214,8 +1230,13 @@ object FokkAiEngine {
                 } else if (sources.isNotEmpty()) {
                     sb.append("Based on live sources:\n\n")
                     sources.take(3).forEachIndexed { i, src ->
-                        sb.append("- **${src.title}** (${FokkSearchAggregator.cleanPublisherName(src.domain)}) [${i + 1}]")
-                        if (src.snippet.isNotBlank()) sb.append(": ${src.snippet}")
+                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
+                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
+                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
+                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                            sb.append(": $cleanSnippet")
+                        }
                         sb.append("\n")
                     }
                 } else if (sentences.isNotEmpty()) {

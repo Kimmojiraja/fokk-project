@@ -1,6 +1,6 @@
 {
-    "changelog": "- Factual Accuracy & Hallucination Elimination: Enforced strict Zero-Hallucination Protocol with sports roster/role integrity, epistemic honesty, and automated query expansion.\n- Interactive Citations & One-Tap Share: Clickable in-text source references ([1], [2]) that navigate directly to origin pages, and quick-share action for AI answers.\n- Resilient Lead Image Extraction: Upgraded mobile DOM extraction with browser CDN spoofing headers and visual entity photo fallbacks.\n- Unboxed Modern Truth & Bias: Replaced heavy card containers with sleek, borderless layout dividers and eliminated redundant claim repetitions.\n- UI & Formatting Polish: Cleaned stray caret characters, added live Ask AI grounding scope indicator, and enhanced verified entity photo badges.",
-    "versionCode": 321,
-    "versionName": "3.2.1",
-    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.2.1/app-debug.apk"
+    "changelog": "- Restored High-Quality & Instant AI Synthesis: Re-established sub-second Nemotron-3.5 Lightning with reasoning token isolation, eliminating offline fallback stalls and restoring deep, articulate answer quality.\n- Complete HTML & Entity Sanitization: Eliminated raw RSS link leaks and anchor tags (<a href=...>) from search snippets and offline responses.\n- Resilient Post & Reel Lead Images: Restored OpenGraph image fallbacks for Instagram and social posts with dual-tier direct & cookie-authenticated CDN image loading.\n- Robust Roster & Factual Precision: Maintained strict role and squad roster integrity across all sports and live news inquiries.",
+    "versionCode": 322,
+    "versionName": "3.2.2",
+    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.2.2/app-debug.apk"
 }

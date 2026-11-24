@@ -933,16 +933,16 @@ object FokkSearchAggregator {
     /**
      * Strips HTML tags, entities, and excessive whitespace.
      */
+    /**
+     * Cleans raw HTML text, decodes HTML entities, and eliminates all markup tags.
+     */
     fun cleanHtmlText(raw: String): String {
         if (raw.isBlank()) return ""
-        val withoutTags = raw.replace(Regex("<[^>]+?>"), " ")
-        return try {
-            androidx.core.text.HtmlCompat.fromHtml(withoutTags, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY)
-                .toString()
-                .replace(Regex("\\s+"), " ")
-                .trim()
+        // 1. Unescape HTML entities first so encoded tags like &lt;a href="..."&gt; become real HTML tags
+        val unescaped = try {
+            androidx.core.text.HtmlCompat.fromHtml(raw, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
         } catch (_: Exception) {
-            withoutTags
+            raw
                 .replace("&quot;", "\"")
                 .replace("&amp;", "&")
                 .replace("&#39;", "'")
@@ -951,8 +951,12 @@ object FokkSearchAggregator {
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
                 .replace("&nbsp;", " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
         }
+        // 2. Strip all HTML tags thoroughly so no <a ...> or <font ...> can ever leak into the output
+        return unescaped
+            .replace(Regex("<[^>]+?>"), " ")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 }
