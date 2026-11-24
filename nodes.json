@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "updated_at": "2026-11-24T03:51:17.720964+00:00",
+  "updated_at": "2026-11-24T17:00:54.920954+00:00",
   "nodes": {
     "US": [
       {
@@ -9,27 +9,18 @@
         "isHttpConnect": false,
         "country": "US",
         "city": "Miami",
-        "latencyMs": 234,
+        "latencyMs": 242,
         "supportsDualHop": true
-      },
-      {
-        "host": "69.55.49.177",
-        "port": 38182,
-        "isHttpConnect": false,
-        "country": "US",
-        "city": "North Bergen",
-        "latencyMs": 576,
-        "supportsDualHop": false
       }
     ],
     "JP": [
       {
-        "host": "101.36.104.239",
-        "port": 10808,
+        "host": "49.13.22.249",
+        "port": 10805,
         "isHttpConnect": false,
         "country": "JP",
-        "city": "Tokyo",
-        "latencyMs": 1280,
+        "city": "Frankfurt",
+        "latencyMs": 2047,
         "supportsDualHop": true
       },
       {
@@ -38,7 +29,16 @@
         "isHttpConnect": false,
         "country": "JP",
         "city": "Osaka",
-        "latencyMs": 1526,
+        "latencyMs": 2567,
+        "supportsDualHop": true
+      },
+      {
+        "host": "101.36.104.239",
+        "port": 10808,
+        "isHttpConnect": false,
+        "country": "JP",
+        "city": "Tokyo",
+        "latencyMs": 2896,
         "supportsDualHop": true
       }
     ],
@@ -49,19 +49,8 @@
         "isHttpConnect": false,
         "country": "HK",
         "city": "Hong Kong",
-        "latencyMs": 1389,
-        "supportsDualHop": true
-      }
-    ],
-    "SE": [
-      {
-        "host": "171.25.158.95",
-        "port": 1080,
-        "isHttpConnect": false,
-        "country": "SE",
-        "city": "Stockholm",
-        "latencyMs": 2122,
-        "supportsDualHop": true
+        "latencyMs": 2901,
+        "supportsDualHop": false
       }
     ]
   }
