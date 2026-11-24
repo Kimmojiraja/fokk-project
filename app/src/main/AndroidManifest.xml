@@ -22,6 +22,7 @@
     <!-- Uninterrupted background audio and screen-off playback -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -108,6 +109,12 @@
         <service
             android:name=".service.FokkMediaPlaybackService"
             android:foregroundServiceType="mediaPlayback"
+            android:exported="false" />
+
+        <!-- High-Performance Foreground Resumable Download Service -->
+        <service
+            android:name=".service.FokkDownloadService"
+            android:foregroundServiceType="dataSync"
             android:exported="false" />
 
         <!-- Full-Device Fokk Mesh Privacy Service -->

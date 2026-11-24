@@ -1005,23 +1005,25 @@
     window.__fokk_beginBackgroundPlayback = function() {
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
-            if (!media.ended && (!media.paused || media.currentTime > 0)) {
+            // ONLY track media that was actively playing (!media.paused && !media.ended)
+            // NEVER resume media that the user explicitly paused!
+            if (!media.paused && !media.ended && media.currentTime > 0) {
                 fokkBackgroundMedia.add(media);
             }
         });
         window.__fokk_is_background = true;
-        fokkBackgroundMedia.forEach(function(media) {
-            if (media.paused && !media.ended) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
         return fokkBackgroundMedia.size > 0;
     };
     try {
         const originalPause = HTMLMediaElement.prototype.pause;
         HTMLMediaElement.prototype.pause = function() {
-            if (window.__fokk_is_background && !this.ended && (fokkBackgroundMedia.has(this) || fokkBackgroundMedia.size === 0)) {
-                // Background playback is active: suppress automatic pauses from web players
+            if (!window.__fokk_is_background) {
+                this._fokkWasPlaying = false;
+                fokkBackgroundMedia.delete(this);
+                return originalPause.apply(this, arguments);
+            }
+            if (fokkBackgroundMedia.has(this) && !this.ended) {
+                // Background playback is active: suppress automatic suspension pauses from browser
                 return;
             }
             return originalPause.apply(this, arguments);
@@ -1030,37 +1032,18 @@
     window.__fokk_prepareBackgroundPlayback = function() {
         let hasLiveMedia = false;
         window.__fokk_is_background = true;
-        document.querySelectorAll('audio, video').forEach(function(media) {
-            if (!media.ended && (!media.paused || media.currentTime > 0)) {
-                media._fokkWasPlaying = true;
-                fokkBackgroundMedia.add(media);
-            }
-        });
         Array.from(fokkBackgroundMedia).forEach(function(media) {
-            if (media.ended) {
+            if (media.ended || media.paused) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
             if (!media.isConnected) return;
-            if (media.paused) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
         });
         return hasLiveMedia;
     };
     window.__fokk_returnToForeground = function() {
         window.__fokk_is_background = false;
-        fokkBackgroundMedia.forEach(function(media) {
-            if (media && !media.ended && media.paused) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
-        document.querySelectorAll('audio, video').forEach(function(media) {
-            if (media && !media.ended && media.paused && media._fokkWasPlaying) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
     };
     window.__fokk_endBackgroundPlayback = function() {
         window.__fokk_returnToForeground();

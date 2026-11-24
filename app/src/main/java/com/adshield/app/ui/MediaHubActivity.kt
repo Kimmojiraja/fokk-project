@@ -4901,8 +4901,17 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Log.e(TAG, "Could not queue browser download", e)
-            Toast.makeText(this, "Could not queue this download. Check the link and try again.", Toast.LENGTH_LONG).show()
+            Log.e(TAG, "Could not queue browser download, falling back to FokkDownloadService", e)
+            try {
+                val fileName = safeDownloadFileName(
+                    URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                )
+                val cookies = runCatching { CookieManager.getInstance().getCookie(downloadUrl) }.getOrNull()
+                com.adshield.app.service.FokkDownloadService.start(this, downloadUrl, fileName, userAgent, cookies)
+                Toast.makeText(this, "Downloading with Fokk High-Speed Service: $fileName", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "Could not queue this download. Check the link and try again.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -5077,8 +5086,22 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         if (tabs.isEmpty()) {
+            isMediaPlaying = false
+            hasActiveVideo = false
+            backgroundPlaybackArmed = false
+            com.adshield.app.service.FokkMediaPlaybackService.stop(this)
+            updateMediaSessionPlaybackState(isPlaying = false)
+            mediaSession?.isActive = false
             addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
         } else {
+            if (index == previousActiveIndex) {
+                isMediaPlaying = false
+                hasActiveVideo = false
+                backgroundPlaybackArmed = false
+                com.adshield.app.service.FokkMediaPlaybackService.stop(this)
+                updateMediaSessionPlaybackState(isPlaying = false)
+                mediaSession?.isActive = false
+            }
             val newIndex = when {
                 index < previousActiveIndex -> previousActiveIndex - 1
                 index == previousActiveIndex -> minOf(index, tabs.lastIndex)
@@ -14141,11 +14164,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else if (typeof window.__fokk_endBackgroundPlayback === 'function') {
                     window.__fokk_endBackgroundPlayback();
                 }
-                document.querySelectorAll('audio, video').forEach(function(m) {
-                    if (m && !m.ended && m.paused && m._fokkWasPlaying) {
-                        try { m.play().catch(function() {}); } catch (e) {}
-                    }
-                });
                 if (typeof window.__fokk_resyncPlayback === 'function') {
                     window.__fokk_resyncPlayback();
                 }
@@ -14195,10 +14213,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentTab = activeTab
         val webView = activeWebView
         if (!isMediaPlaying && !force) {
+            // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
                     var m = document.querySelector('video, audio');
-                    return !!(m && (!m.paused || m.currentTime > 0));
+                    return !!(m && !m.paused && !m.ended && m.currentTime > 0);
                 })();""".trimIndent()
             ) { result ->
                 if (result == "true") {
@@ -14892,7 +14911,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     override fun onSkipToNext() {
-                        nextMediaTrack()
+                        forwardMedia10()
                     }
 
                     override fun onSkipToPrevious() {
@@ -14913,7 +14932,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
                 setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+                isActive = true
             }
+            com.adshield.app.service.FokkMediaPlaybackService.activeSessionToken = mediaSession?.sessionToken
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MediaSession", e)
         }
@@ -14958,32 +14979,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
             updateMediaSessionPlaybackState(isPlaying = true)
+            updateMediaMetadata(currentMediaTitle, host)
             if (bgAudio) {
                 com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
             } else {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
+            extractAndApplyMediaArtwork(host)
         } else {
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
-            val runnable = Runnable {
-                if (!isMediaPlaying) {
-                    if (mediaWakeLock?.isHeld == true) {
-                        try { mediaWakeLock?.release() } catch (e: Exception) {}
-                    }
-                    // Release screen-on lock when no media is playing
-                    if (customView == null && !isFullscreenCustomView) {
-                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
-                    updateMediaSessionPlaybackState(isPlaying = false)
-                    com.adshield.app.service.FokkMediaPlaybackService.stop(this)
-                    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    notificationManager?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
-                }
+
+            if (customView == null && !isFullscreenCustomView) {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            stopPlaybackRunnable = runnable
-            mainHandler.postDelayed(runnable, 2000L)
+            updateMediaSessionPlaybackState(isPlaying = false)
+            updateMediaMetadata(currentMediaTitle, host)
+            if (bgAudio) {
+                com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
+            } else {
+                updateMediaPlaybackNotification(isPlaying = false, title = currentMediaTitle)
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -15011,7 +15028,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     PlaybackState.ACTION_SKIP_TO_NEXT or
                     PlaybackState.ACTION_SKIP_TO_PREVIOUS or
                     PlaybackState.ACTION_FAST_FORWARD or
-                    PlaybackState.ACTION_REWIND
+                    PlaybackState.ACTION_REWIND or
+                    PlaybackState.ACTION_SEEK_TO
                 )
                 .setState(
                     if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
@@ -15019,9 +15037,81 @@ open class MediaHubActivity : AppCompatActivity() {
                     1.0f
                 )
             mediaSession?.setPlaybackState(stateBuilder.build())
-            mediaSession?.isActive = isPlaying
+            mediaSession?.isActive = true
+            com.adshield.app.service.FokkMediaPlaybackService.activeSessionToken = mediaSession?.sessionToken
         } catch (e: Exception) {
             Log.e(TAG, "Error updating MediaSession state", e)
+        }
+    }
+
+    private fun updateMediaMetadata(title: String, host: String, artBitmap: Bitmap? = null) {
+        try {
+            val displayTitle = if (title.isNotBlank()) title else "Media Playing"
+            val metaBuilder = android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, displayTitle)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, host)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST, host)
+            val art = artBitmap ?: com.adshield.app.service.FokkMediaPlaybackService.activeArtBitmap
+            if (art != null) {
+                metaBuilder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                metaBuilder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ART, art)
+            }
+            mediaSession?.setMetadata(metaBuilder.build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating MediaMetadata", e)
+        }
+    }
+
+    private fun extractAndApplyMediaArtwork(host: String) {
+        activeWebView?.evaluateJavascript(
+            """(function() {
+                var v = document.querySelector('video');
+                if (v && v.poster && v.poster.length > 5) return v.poster;
+                var og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content && og.content.length > 5) return og.content;
+                var tw = document.querySelector('meta[name="twitter:image"]');
+                if (tw && tw.content && tw.content.length > 5) return tw.content;
+                return '';
+            })();""".trimIndent()
+        ) { resultJson ->
+            val raw = resultJson?.trim()?.removeSurrounding("\"")?.replace("\\/", "/")?.trim().orEmpty()
+            if (raw.isNotBlank() && raw != "null" && (raw.startsWith("http://") || raw.startsWith("https://"))) {
+                java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                    try {
+                        val url = java.net.URL(raw)
+                        val conn = url.openConnection() as java.net.HttpURLConnection
+                        conn.connectTimeout = 3000
+                        conn.readTimeout = 3000
+                        conn.instanceFollowRedirects = true
+                        conn.inputStream.use { stream ->
+                            val decoded = BitmapFactory.decodeStream(stream)
+                            if (decoded != null) {
+                                val maxDim = maxOf(decoded.width, decoded.height)
+                                val bmp = if (maxDim > 512) {
+                                    val scale = 512f / maxDim
+                                    Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
+                                } else {
+                                    decoded
+                                }
+                                runOnUiThread {
+                                    com.adshield.app.service.FokkMediaPlaybackService.activeArtBitmap = bmp
+                                    updateMediaMetadata(currentMediaTitle, host, bmp)
+                                    if (isMediaPlaying) {
+                                        com.adshield.app.service.FokkMediaPlaybackService.start(
+                                            this@MediaHubActivity,
+                                            currentMediaTitle,
+                                            host,
+                                            isPlaying = true
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.d(TAG, "Could not fetch media poster: ${e.message}")
+                    }
+                }
+            }
         }
     }
 

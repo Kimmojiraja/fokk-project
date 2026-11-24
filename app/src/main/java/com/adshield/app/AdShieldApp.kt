@@ -77,10 +77,20 @@ class AdShieldApp : Application() {
                 setShowBadge(false)
             }
 
+            val downloadsChannel = NotificationChannel(
+                CHANNEL_ID_DOWNLOADS,
+                "File Downloads & Background Transfers",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows real-time progress, speed and status of active downloads"
+                setShowBadge(false)
+            }
+
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
             notificationManager?.createNotificationChannel(ghostChannel)
             notificationManager?.createNotificationChannel(mediaChannel)
+            notificationManager?.createNotificationChannel(downloadsChannel)
         }
     }
 
@@ -122,6 +132,7 @@ class AdShieldApp : Application() {
         const val CHANNEL_ID_VPN = "adshield_vpn_channel"
         const val CHANNEL_ID_GHOST_MODE = "fokk_ghost_mode_channel"
         const val CHANNEL_ID_MEDIA_PLAYBACK = "fokk_media_playback_channel"
+        const val CHANNEL_ID_DOWNLOADS = "fokk_downloads_channel"
         const val PREFS_NAME = "adshield_prefs"
         const val KEY_BLOCKED_ADS = "key_blocked_ads_count"
         const val KEY_CROSS_SITE_TRACKERS = "key_cross_site_trackers"
