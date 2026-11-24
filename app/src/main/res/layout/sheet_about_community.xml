@@ -111,7 +111,7 @@
                     android:id="@+id/textAboutVersion"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Version 3.2.4 (Multi-Platform)"
+                    android:text="Version 3.2.5 (Multi-Platform)"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />

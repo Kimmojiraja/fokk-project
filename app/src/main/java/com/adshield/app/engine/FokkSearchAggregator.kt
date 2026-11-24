@@ -561,7 +561,7 @@ object FokkSearchAggregator {
             return headlines.take(3).joinToString(" | ")
         }
         val cleaned = cleanHtmlText(rawDesc)
-        if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.contains("<") || cleaned.contains("&")) return ""
+        if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.contains("<") || cleaned.contains(">") || cleaned.contains("&")) return ""
         return cleaned
     }
 
@@ -945,27 +945,29 @@ object FokkSearchAggregator {
             .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
             .replace(Regex("<[^>]+?>", RegexOption.DOT_MATCHES_ALL), " ")
 
-        // 2. Unescape HTML entities so encoded tags like &lt;a href="..."&gt; become real HTML tags
-        s = try {
-            androidx.core.text.HtmlCompat.fromHtml(s, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
-        } catch (_: Exception) {
-            s.replace("&quot;", "\"")
-                .replace("&amp;", "&")
-                .replace("&#39;", "'")
-                .replace("&#x27;", "'")
-                .replace("&apos;", "'")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&nbsp;", " ")
-        }
+        // 2. Decode standard HTML entities
+        s = s.replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&nbsp;", " ")
 
-        // 3. Second pass: thoroughly strip all tags, remaining entities, and stray URL anchor tokens
+        // 3. Unescape any complex HTML entities using HtmlCompat if available
+        try {
+            s = androidx.core.text.HtmlCompat.fromHtml(s, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+        } catch (_: Exception) {}
+
+        // 4. Final pass: thoroughly strip all remaining tags, entities, and extra spaces
         return s
             .replace(Regex("<[^>]+?>", RegexOption.DOT_MATCHES_ALL), " ")
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
+            .replace(Regex("<.*?>", RegexOption.DOT_MATCHES_ALL), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
     }
