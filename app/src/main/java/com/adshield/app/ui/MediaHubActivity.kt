@@ -505,7 +505,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 contentResolver.openInputStream(uri)?.use { stream ->
                     val bytes = stream.readBytes()
-                    val text = String(bytes, StandardCharsets.UTF_8).trim()
+                    val text = String(bytes, Charsets.UTF_8).trim()
                     if (text.isNotBlank()) {
                         aiDocPickerCallback?.invoke(docName, text.take(12000))
                     }
@@ -12209,7 +12209,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            fun buildUserTurnContainer(queryText: String): LinearLayout {
+            fun buildUserTurnContainer(queryText: String, attachedBmp: Bitmap? = null, docName: String? = null): LinearLayout {
                 val turnContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
@@ -12359,7 +12359,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Multimodal vision & document text extraction
                 val base64Img = if (attachedBmp != null) {
                     try {
-                        val stream = ByteArrayOutputStream()
+                        val stream = java.io.ByteArrayOutputStream()
                         attachedBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
                         Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
                     } catch (_: Exception) {
