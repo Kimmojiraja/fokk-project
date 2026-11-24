@@ -1,6 +1,6 @@
 {
-    "changelog": "- Fokk AI Core Quality & Accuracy: Upgraded mobile DOM extraction for Instagram reels/feeds, mobile YouTube, and Reddit submissions/comments, eliminating platform fluff and hallucinated encyclopedia summaries.\n- Sub-Second Reasoning Latency: Optimized inference chain with zero reasoning token overhead (<1s response latency) across verified Nemotron failovers.\n- Ask AI Context Retention: Eliminated context-clearing amnesia and sanitized search queries for page-referential questions.\n- Light Theme Polish: Full theme-adaptive markdown rendering (resolving invisible bold headings), styled audio brief Copy button, and crisp voice input controls.",
-    "versionCode": 319,
-    "versionName": "3.1.9",
-    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.1.9/app-debug.apk"
+    "changelog": "- Restored High-Quality & Instant AI Synthesis: Re-established sub-second Nemotron-3.5 Lightning with reasoning token isolation, eliminating offline fallback stalls and restoring deep, articulate answer quality.\n- Complete HTML & Entity Sanitization: Eliminated raw RSS link leaks and anchor tags (<a href=...>) from search snippets and offline responses.\n- Resilient Post & Reel Lead Images: Restored OpenGraph image fallbacks for Instagram and social posts with dual-tier direct & cookie-authenticated CDN image loading.\n- Robust Roster & Factual Precision: Maintained strict role and squad roster integrity across all sports and live news inquiries.",
+    "versionCode": 322,
+    "versionName": "3.2.2",
+    "downloadUrl": "https://github.com/Kimmojiraja/fokk-project/releases/download/v3.2.2/app-debug.apk"
 }

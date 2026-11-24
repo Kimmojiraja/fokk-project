@@ -70,12 +70,12 @@ object FokkAiEngine {
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
     private const val DEFAULT_READ_TIMEOUT = 16000
 
-    // Verified active, fast OpenRouter free models ordered by latency and quality.
+    // Verified active, high-intelligence OpenRouter models ordered by reasoning depth, factual accuracy, and latency.
     private val FAILOVER_MODELS = listOf(
         "nvidia/nemotron-3.5-lightning:free",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "inclusionai/ling-3.2-flash:free",
+        "nvidia/nemotron-3.5-super-vl:free",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         "google/gemma-4-31b-it:free"
     )
 
@@ -134,6 +134,8 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
+        // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
+        s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         return stripEmojis(cleanDropCaps(s)).trim()
     }
 
@@ -298,7 +300,8 @@ object FokkAiEngine {
             append("- If the user asks 'who posted it' or 'who wrote this', clearly state the publisher/site, author/byline (if known), and who/what the piece is about.\n")
             append("- Never cite internal browser pages as an external source for real-world topics.\n")
             append("- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.\n")
-            append("- Cite external web sources naturally with [1], [2] only when actually drawing facts from them.\n")
+            append("- INLINE CITATIONS ONLY: Cite external web sources naturally in-line like [1] or [2] immediately following the statement they support (e.g. 'David Raya is the first-choice goalkeeper [1]'). NEVER dump a standalone list of brackets like '[1] [2] [3]' or '[1] [2] [3] [4] [5]' on a separate line at the end of your answer.\n")
+            append("- ROSTER INTEGRITY: Never confuse outfield defenders/midfielders with goalkeepers. Never claim a defender played in goal unless an official match record in the sources explicitly records it.\n")
             append("- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.\n")
             append("- Strictly ZERO emojis anywhere in your response.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
@@ -530,7 +533,12 @@ object FokkAiEngine {
                     if (choices.length() == 0) return ""
                     val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
 
-                    val text = message.optString("content", "").trim()
+                    val rawContent = message.optString("content", "").trim()
+                    val text = if (rawContent.isNotBlank() && rawContent != "null") {
+                        rawContent
+                    } else {
+                        message.optString("reasoning", "").trim()
+                    }
                     if (text.isBlank() || text == "null") {
                         ""
                     } else {
@@ -1207,8 +1215,13 @@ object FokkAiEngine {
                 if (preferLiveSources) {
                     sb.append("Based on live sources:\n\n")
                     scoredSources.map { it.first }.take(3).forEachIndexed { i, src ->
-                        sb.append("- **${src.title}** (${FokkSearchAggregator.cleanPublisherName(src.domain)}) [${i + 1}]")
-                        if (src.snippet.isNotBlank()) sb.append(": ${src.snippet}")
+                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
+                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
+                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
+                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                            sb.append(": $cleanSnippet")
+                        }
                         sb.append("\n")
                     }
                 } else if (scoredSentences.isNotEmpty()) {
@@ -1217,8 +1230,13 @@ object FokkAiEngine {
                 } else if (sources.isNotEmpty()) {
                     sb.append("Based on live sources:\n\n")
                     sources.take(3).forEachIndexed { i, src ->
-                        sb.append("- **${src.title}** (${FokkSearchAggregator.cleanPublisherName(src.domain)}) [${i + 1}]")
-                        if (src.snippet.isNotBlank()) sb.append(": ${src.snippet}")
+                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
+                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
+                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
+                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                            sb.append(": $cleanSnippet")
+                        }
                         sb.append("\n")
                     }
                 } else if (sentences.isNotEmpty()) {

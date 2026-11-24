@@ -820,6 +820,29 @@
                             app:strokeColor="#253247"
                             app:strokeWidth="1dp"
                             app:cornerRadius="12dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnShareSummary"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="8dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="Share"
+                            android:textAllCaps="false"
+                            android:textColor="#E2E8F0"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            app:icon="@drawable/ic_share"
+                            app:iconGravity="textStart"
+                            app:iconPadding="6dp"
+                            app:iconSize="16dp"
+                            app:iconTint="#E2E8F0"
+                            app:backgroundTint="#161E2E"
+                            app:strokeColor="#253247"
+                            app:strokeWidth="1dp"
+                            app:cornerRadius="12dp" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -847,13 +870,13 @@
                 android:paddingTop="14dp"
                 android:paddingBottom="32dp">
 
-                <!-- Hero Verdict Card -->
+                <!-- Hero Verdict (Unboxed Editorial View) -->
                 <LinearLayout
+                    android:id="@+id/layoutAuditHeroSection"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@drawable/bg_ai_card"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:paddingVertical="4dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -932,6 +955,13 @@
                             android:textColor="#38BDF8"
                             android:textSize="12sp" />
                     </LinearLayout>
+
+                    <View
+                        android:id="@+id/dividerAuditHero"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="16dp"
+                        android:background="#1E293B" />
                 </LinearLayout>
 
                 <!-- Visual Context & Evidence Gallery (Verified Real Photos of Key Entities) -->
@@ -967,15 +997,13 @@
                     </HorizontalScrollView>
                 </LinearLayout>
 
-                <!-- Editorial Integrity & Bias Audit (Pro Executive View) -->
+                <!-- Editorial Integrity & Bias Audit (Unboxed Pro Executive View) -->
                 <LinearLayout
                     android:id="@+id/layoutBiasSpectrumCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/bg_ai_card"
-                    android:orientation="vertical"
-                    android:padding="16dp">
+                    android:layout_marginTop="18dp"
+                    android:orientation="vertical">
 
                     <!-- Header Row: Section Title & Leaning Badge -->
                     <LinearLayout
@@ -990,7 +1018,7 @@
                             android:layout_weight="1"
                             android:text="Editorial &amp; Bias Audit"
                             android:textColor="#F8FAFC"
-                            android:textSize="13.5sp"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -1013,10 +1041,10 @@
                         android:layout_marginTop="6dp"
                         android:text="Balanced multi-source reporting with high factual corroboration."
                         android:textColor="#94A3B8"
-                        android:textSize="12sp"
-                        android:lineSpacingExtra="2dp" />
+                        android:textSize="12.5sp"
+                        android:lineSpacingExtra="2.5dp" />
 
-                    <!-- Sleek Pro 3-Column Metric Matrix (No Clunky Meter Bars) -->
+                    <!-- Sleek Pro 3-Column Metric Matrix -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1116,17 +1144,24 @@
                                 android:textStyle="bold" />
                         </LinearLayout>
                     </LinearLayout>
+
+                    <View
+                        android:id="@+id/dividerBiasSpectrum"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="16dp"
+                        android:background="#1E293B" />
                 </LinearLayout>
 
-                <!-- Counter-Perspective (Steelman Other Side) Card -->
+                <!-- Counter-Perspective (Steelman Other Side) Unboxed Callout -->
                 <LinearLayout
                     android:id="@+id/layoutCounterPerspectiveCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_ai_card"
+                    android:layout_marginTop="16dp"
                     android:orientation="vertical"
-                    android:padding="15dp"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
                     android:visibility="gone">
 
                     <TextView
@@ -1145,17 +1180,22 @@
                         android:textColor="#E2E8F0"
                         android:textSize="13sp"
                         android:lineSpacingExtra="3.5dp" />
+
+                    <View
+                        android:id="@+id/dividerCounterPerspective"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="16dp"
+                        android:background="#1E293B" />
                 </LinearLayout>
 
-                <!-- Ghost AI & Synthetic Content Detector (Pro Feature) -->
+                <!-- Ghost AI & Synthetic Content Detector (Unboxed Editorial View) -->
                 <LinearLayout
                     android:id="@+id/layoutGhostAiCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:background="@drawable/bg_ai_card"
-                    android:orientation="vertical"
-                    android:padding="15dp">
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1169,7 +1209,7 @@
                             android:layout_weight="1"
                             android:text="AI vs Human Provenance"
                             android:textColor="#F8FAFC"
-                            android:textSize="13.5sp"
+                            android:textSize="14sp"
                             android:textStyle="bold" />
 
                         <TextView
@@ -1205,27 +1245,32 @@
                         android:textColor="#94A3B8"
                         android:textSize="12sp"
                         android:lineSpacingExtra="2dp" />
+
+                    <View
+                        android:id="@+id/dividerGhostAi"
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginTop="16dp"
+                        android:background="#1E293B" />
                 </LinearLayout>
 
-                <!-- Audit Breakdown Section -->
+                <!-- Audit Breakdown Section (Unboxed Open Report) -->
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="20dp"
-                    android:layout_marginBottom="10dp"
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="12dp"
                     android:text="Audit Breakdown"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
-                <!-- Card 1: Source Authenticity -->
+                <!-- Layer 1: Source Authenticity -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_ai_card"
-                    android:orientation="vertical"
-                    android:padding="14dp">
+                    android:layout_marginBottom="14dp"
+                    android:orientation="vertical">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -1239,20 +1284,18 @@
                         android:id="@+id/textAiSourceReputation"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
+                        android:layout_marginTop="4dp"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp"
                         android:lineSpacingExtra="3.5dp" />
                 </LinearLayout>
 
-                <!-- Card 2: Tone & Bias -->
+                <!-- Layer 2: Tone & Bias -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_ai_card"
-                    android:orientation="vertical"
-                    android:padding="14dp">
+                    android:layout_marginBottom="14dp"
+                    android:orientation="vertical">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -1266,20 +1309,18 @@
                         android:id="@+id/textAiBiasAnalysis"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
+                        android:layout_marginTop="4dp"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp"
                         android:lineSpacingExtra="3.5dp" />
                 </LinearLayout>
 
-                <!-- Card 3: Evidence & Corroboration -->
+                <!-- Layer 3: Evidence & Corroboration -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="18dp"
-                    android:background="@drawable/bg_ai_card"
-                    android:orientation="vertical"
-                    android:padding="14dp">
+                    android:layout_marginBottom="8dp"
+                    android:orientation="vertical">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -1293,27 +1334,11 @@
                         android:id="@+id/textAiEvidenceDensity"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="5dp"
+                        android:layout_marginTop="4dp"
                         android:textColor="#CBD5E1"
                         android:textSize="13sp"
                         android:lineSpacingExtra="3.5dp" />
                 </LinearLayout>
-
-                <!-- Claims Breakdown -->
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:text="Claims Breakdown"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:id="@+id/layoutAiExtractedClaims"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical" />
 
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
@@ -1413,6 +1438,36 @@
                 android:paddingEnd="16dp"
                 android:paddingTop="8dp"
                 android:paddingBottom="10dp">
+
+                <!-- Context Scope Indicator Pill (Item 3: This Page vs Universal Web) -->
+                <LinearLayout
+                    android:id="@+id/layoutChatScopeIndicator"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="6dp"
+                    android:background="@drawable/bg_ai_pill"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp">
+
+                    <View
+                        android:id="@+id/dotChatScopeIndicator"
+                        android:layout_width="6dp"
+                        android:layout_height="6dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_circle_dot"
+                        android:backgroundTint="#34D399" />
+
+                    <TextView
+                        android:id="@+id/textChatScopeLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Grounded in this page"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"

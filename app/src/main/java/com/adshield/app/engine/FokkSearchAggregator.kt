@@ -263,6 +263,15 @@ object FokkSearchAggregator {
                     variants.add(modernQuery)
                 }
             }
+
+            // 5. Sports squad / roster search expansion (e.g. goalkeepers, squad, team roster)
+            val isRosterInquiry = keywords.any { it.contains("keeper") || it.contains("goalkeeper") || it == "gk" || it == "gks" || it == "squad" || it == "roster" || it == "player" || it == "players" }
+            if (isRosterInquiry && keywords.size >= 2) {
+                val squadQuery = "$distilled squad roster"
+                if (!variants.contains(squadQuery)) {
+                    variants.add(squadQuery)
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
@@ -652,13 +661,12 @@ object FokkSearchAggregator {
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val html = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
 
-                val resultBlockRegex = Regex("""<div[^>]*class="[^"]*web-result[^"]*"[^>]*>(.*?)</div>\s*</div>""", RegexOption.DOT_MATCHES_ALL)
                 val titleLinkRegex = Regex("""<h2[^>]*class="[^"]*result__title[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
                 val snippetRegex = Regex("""<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
 
-                val blocks = resultBlockRegex.findAll(html).toList()
-                for (block in blocks) {
-                    val blockHtml = block.groupValues[1]
+                val blocks = html.split(Regex("""<div[^>]*class="[^"]*web-result[^"]*"[^>]*>"""))
+                for (i in 1 until blocks.size) {
+                    val blockHtml = blocks[i]
                     val titleLinkMatch = titleLinkRegex.find(blockHtml) ?: continue
                     val rawHref = titleLinkMatch.groupValues[1]
                     val rawTitle = titleLinkMatch.groupValues[2]
@@ -925,16 +933,16 @@ object FokkSearchAggregator {
     /**
      * Strips HTML tags, entities, and excessive whitespace.
      */
+    /**
+     * Cleans raw HTML text, decodes HTML entities, and eliminates all markup tags.
+     */
     fun cleanHtmlText(raw: String): String {
         if (raw.isBlank()) return ""
-        val withoutTags = raw.replace(Regex("<[^>]+?>"), " ")
-        return try {
-            androidx.core.text.HtmlCompat.fromHtml(withoutTags, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY)
-                .toString()
-                .replace(Regex("\\s+"), " ")
-                .trim()
+        // 1. Unescape HTML entities first so encoded tags like &lt;a href="..."&gt; become real HTML tags
+        val unescaped = try {
+            androidx.core.text.HtmlCompat.fromHtml(raw, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
         } catch (_: Exception) {
-            withoutTags
+            raw
                 .replace("&quot;", "\"")
                 .replace("&amp;", "&")
                 .replace("&#39;", "'")
@@ -943,8 +951,12 @@ object FokkSearchAggregator {
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
                 .replace("&nbsp;", " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
         }
+        // 2. Strip all HTML tags thoroughly so no <a ...> or <font ...> can ever leak into the output
+        return unescaped
+            .replace(Regex("<[^>]+?>"), " ")
+            .replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 }
