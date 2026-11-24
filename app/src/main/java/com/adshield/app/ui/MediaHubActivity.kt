@@ -474,6 +474,61 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private var aiImagePickerCallback: ((Bitmap) -> Unit)? = null
+    private val aiImagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = BitmapFactory.decodeStream(stream)
+                    if (bmp != null) {
+                        aiImagePickerCallback?.invoke(bmp)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private var aiDocPickerCallback: ((String, String) -> Unit)? = null
+    private val aiDocPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val docName = runCatching {
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment ?: "Document"
+
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val bytes = stream.readBytes()
+                    val text = String(bytes, StandardCharsets.UTF_8).trim()
+                    if (text.isNotBlank()) {
+                        aiDocPickerCallback?.invoke(docName, text.take(12000))
+                    }
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun captureWebViewSnapshot(): Bitmap? {
+        val wv = activeWebView ?: return null
+        val w = wv.width
+        val h = wv.height
+        if (w <= 0 || h <= 0) return null
+        return try {
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            wv.draw(canvas)
+            bitmap
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private val defaultBrowserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -10476,47 +10531,78 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetDialog.dismiss()
             }
 
-            // Resilient Lead Image Loader with Browser CDN Headers & Fallback Support
+            var stagedAttachmentBitmap: Bitmap? = null
+            var stagedDocumentText: String? = null
+            var stagedAttachmentType: String? = null
+
+            fun clearStagedAttachment() {
+                stagedAttachmentBitmap = null
+                stagedDocumentText = null
+                stagedAttachmentType = null
+                sheetBinding.layoutAiAttachmentPreview.visibility = View.GONE
+            }
+
+            sheetBinding.btnRemoveAiAttachment.setOnClickListener {
+                clearStagedAttachment()
+            }
+
+            // Resilient Lead Image Loader with Browser CDN Headers, Referer, and Redirect Handling
             fun loadLeadImage(url: String) {
                 val cleanUrl = url.trim()
                 if (cleanUrl.isBlank() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) return
                 sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
                 Thread {
                     fun fetchBitmap(withHeaders: Boolean): Bitmap? {
-                        return try {
-                            val conn = (java.net.URL(cleanUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                connectTimeout = 4000
-                                readTimeout = 4000
-                                instanceFollowRedirects = true
-                                doInput = true
-                                if (withHeaders) {
-                                    setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                                    setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
-                                    val cookie = runCatching {
-                                        android.webkit.CookieManager.getInstance().getCookie(cleanUrl)
-                                            ?: android.webkit.CookieManager.getInstance().getCookie(activeUrl)
-                                    }.getOrNull()
-                                    if (!cookie.isNullOrBlank()) {
-                                        setRequestProperty("Cookie", cookie)
+                        var target = cleanUrl
+                        var hops = 0
+                        while (hops < 5) {
+                            var conn: java.net.HttpURLConnection? = null
+                            try {
+                                conn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
+                                    connectTimeout = 4000
+                                    readTimeout = 4000
+                                    instanceFollowRedirects = true
+                                    doInput = true
+                                    if (withHeaders) {
+                                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                        setRequestProperty("Accept", "image/webp,image/apng,image/*,*/*;q=0.8")
+                                        if (activeUrl.isNotBlank() && activeUrl.startsWith("http")) {
+                                            setRequestProperty("Referer", activeUrl)
+                                        }
+                                        val cookie = runCatching {
+                                            android.webkit.CookieManager.getInstance().getCookie(target)
+                                                ?: android.webkit.CookieManager.getInstance().getCookie(activeUrl)
+                                        }.getOrNull()
+                                        if (!cookie.isNullOrBlank()) {
+                                            setRequestProperty("Cookie", cookie)
+                                        }
                                     }
                                 }
-                            }
-                            try {
-                                conn.connect()
-                                if (conn.responseCode in 200..299) {
-                                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                                } else null
+                                val code = conn.responseCode
+                                if (code in 300..399) {
+                                    val loc = conn.getHeaderField("Location")
+                                    if (!loc.isNullOrBlank()) {
+                                        target = java.net.URL(java.net.URL(target), loc).toString()
+                                        hops++
+                                        continue
+                                    }
+                                }
+                                if (code in 200..299) {
+                                    return conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                }
+                                return null
+                            } catch (_: Exception) {
+                                return null
                             } finally {
-                                conn.disconnect()
+                                conn?.disconnect()
                             }
-                        } catch (_: Exception) {
-                            null
                         }
+                        return null
                     }
 
-                    var bitmap = fetchBitmap(withHeaders = false)
+                    var bitmap = fetchBitmap(withHeaders = true)
                     if (bitmap == null) {
-                        bitmap = fetchBitmap(withHeaders = true)
+                        bitmap = fetchBitmap(withHeaders = false)
                     }
 
                     runOnUiThread {
@@ -11269,6 +11355,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
+            sheetBinding.btnSpeedSummary.text = if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x"
+            sheetBinding.btnSpeedSummary.setOnClickListener {
+                val newRate = cycleTtsSpeechRate()
+                sheetBinding.btnSpeedSummary.text = if (newRate == 1.0f) "1x" else "${newRate}x"
+            }
+
             sheetBinding.btnTabAiSummary.setOnClickListener { switchAiMode(0) }
             sheetBinding.tabAiSummaryContainer.setOnClickListener { switchAiMode(0) }
             sheetBinding.btnTabAiChat.setOnClickListener { switchAiMode(1) }
@@ -11890,6 +11982,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeChatListenChips[turnAudioTag] = listenChip
                 actionRow.addView(listenChip)
 
+                var speedChip: TextView? = null
+                speedChip = makeActionChip(if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x") {
+                    val newRate = cycleTtsSpeechRate()
+                    speedChip?.text = if (newRate == 1.0f) "1x" else "${newRate}x"
+                }
+                actionRow.addView(speedChip)
+
                 actionRow.addView(makeActionChip("Share") {
                     val shareBody = "Q: $question\n\nA: $cleanAnswerText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -12120,13 +12219,50 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 }
                 val qRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = (10 * density).toInt() }
                 }
+
+                if (attachedBmp != null) {
+                    val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                        radius = 8 * density
+                        cardElevation = 0f
+                        setCardBackgroundColor(Color.TRANSPARENT)
+                        layoutParams = LinearLayout.LayoutParams((120 * density).toInt(), (80 * density).toInt()).apply {
+                            bottomMargin = (6 * density).toInt()
+                            gravity = Gravity.END
+                        }
+                    }
+                    val iv = ImageView(this@MediaHubActivity).apply {
+                        setImageBitmap(attachedBmp)
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                    card.addView(iv)
+                    qRow.addView(card)
+                } else if (!docName.isNullOrBlank()) {
+                    val docChip = TextView(this@MediaHubActivity).apply {
+                        text = "Document: $docName"
+                        setTextColor(Color.parseColor("#38BDF8"))
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        background = ContextCompat.getDrawable(this@MediaHubActivity, R.drawable.bg_ai_pill)
+                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            bottomMargin = (6 * density).toInt()
+                            gravity = Gravity.END
+                        }
+                    }
+                    qRow.addView(docChip)
+                }
+
                 val qPill = TextView(this@MediaHubActivity).apply {
                     text = queryText
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
@@ -12149,6 +12285,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.editAiUserQuestion.text?.clear()
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
 
+                val attachedBmp = stagedAttachmentBitmap
+                val attachedDoc = stagedDocumentText
+                val attachedLabel = stagedAttachmentType
+                clearStagedAttachment()
+
                 // Hide soft keyboard cleanly so answer is visible
                 try {
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -12160,7 +12301,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     return
                 }
 
-                val turnContainer = buildUserTurnContainer(cleanQuery)
+                val turnContainer = buildUserTurnContainer(cleanQuery, attachedBmp, attachedLabel)
 
                 // Clean thinking indicator
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
@@ -12215,8 +12356,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         qLower.contains("fact-check") ||
                         qLower.contains("fact check")
 
-                // Always retain active webpage context for real web pages so the AI can read what the user is looking at
-                val pageCtx = if (isInternalOrHomePage) "" else lastAiPageContext.take(8500)
+                // Multimodal vision & document text extraction
+                val base64Img = if (attachedBmp != null) {
+                    try {
+                        val stream = ByteArrayOutputStream()
+                        attachedBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                        Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else null
+
+                // Retain active webpage context or document context for grounded research
+                val pageCtx = when {
+                    !attachedDoc.isNullOrBlank() && !isInternalOrHomePage -> {
+                        "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(5000)}\n\nACTIVE PAGE CONTEXT:\n${lastAiPageContext.take(5000)}"
+                    }
+                    !attachedDoc.isNullOrBlank() -> {
+                        "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(8500)}"
+                    }
+                    isInternalOrHomePage -> ""
+                    else -> lastAiPageContext.take(8500)
+                }
                 val historySnapshot = chatHistory.toList()
 
                 // Formulate search query: never search literal meta-prompts like "summarize this page"!
@@ -12262,7 +12423,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         pageAuthor = if (isInternalOrHomePage) "" else pageAuthor,
                         pagePublished = if (isInternalOrHomePage) "" else pagePublished,
                         pageUrl = if (isInternalOrHomePage) "" else activeUrl,
-                        conversationHistory = historySnapshot
+                        conversationHistory = historySnapshot,
+                        attachedImageBase64 = base64Img
                     )
 
                     chatHistory.add(Pair(cleanQuery, answer))
@@ -12348,6 +12510,124 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (q.isNotEmpty()) askAiQuestion(q)
                     true
                 } else false
+            }
+
+            // Input Options Dialog (+ Button in Bottom Left beside Voice Input)
+            sheetBinding.btnAiInputOptions.setOnClickListener {
+                val optDialog = BottomSheetDialog(this@MediaHubActivity)
+                val optBinding = com.adshield.app.databinding.SheetAiInputOptionsBinding.inflate(layoutInflater)
+                optDialog.setContentView(optBinding.root)
+
+                // Option 1: Screen Snapshot
+                optBinding.btnOptScreenSnapshot.setOnClickListener {
+                    optDialog.dismiss()
+                    val snapshot = captureWebViewSnapshot()
+                    if (snapshot != null) {
+                        stagedAttachmentBitmap = snapshot
+                        stagedAttachmentType = "Screen Snapshot"
+                        stagedDocumentText = null
+                        sheetBinding.imgAiAttachmentThumb.setImageBitmap(snapshot)
+                        sheetBinding.textAiAttachmentLabel.text = "Screen Snapshot"
+                        sheetBinding.layoutAiAttachmentPreview.visibility = View.VISIBLE
+                        switchAiMode(1)
+                        sheetBinding.editAiUserQuestion.requestFocus()
+                    } else {
+                        Toast.makeText(this@MediaHubActivity, "Snapshot unavailable", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                // Option 2: Attach Image
+                optBinding.btnOptAttachImage.setOnClickListener {
+                    optDialog.dismiss()
+                    aiImagePickerCallback = { bmp ->
+                        runOnUiThread {
+                            stagedAttachmentBitmap = bmp
+                            stagedAttachmentType = "Attached Image"
+                            stagedDocumentText = null
+                            sheetBinding.imgAiAttachmentThumb.setImageBitmap(bmp)
+                            sheetBinding.textAiAttachmentLabel.text = "Attached Image"
+                            sheetBinding.layoutAiAttachmentPreview.visibility = View.VISIBLE
+                            switchAiMode(1)
+                            sheetBinding.editAiUserQuestion.requestFocus()
+                        }
+                    }
+                    aiImagePickerLauncher.launch("image/*")
+                }
+
+                // Option 3: Paste from Clipboard
+                optBinding.btnOptPasteClipboard.setOnClickListener {
+                    optDialog.dismiss()
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    val clipText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+                    if (!clipText.isNullOrBlank()) {
+                        val currentText = sheetBinding.editAiUserQuestion.text?.toString().orEmpty()
+                        val newText = if (currentText.isBlank()) clipText else "$currentText\n$clipText"
+                        sheetBinding.editAiUserQuestion.setText(newText)
+                        sheetBinding.editAiUserQuestion.setSelection(newText.length)
+                        switchAiMode(1)
+                        sheetBinding.editAiUserQuestion.requestFocus()
+                        Toast.makeText(this@MediaHubActivity, "Pasted from clipboard", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(this@MediaHubActivity, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                    }
+                }
+
+                // Option 4: Attach Document
+                optBinding.btnOptAttachDoc.setOnClickListener {
+                    optDialog.dismiss()
+                    aiDocPickerCallback = { docName, docContent ->
+                        runOnUiThread {
+                            stagedDocumentText = docContent
+                            stagedAttachmentType = docName
+                            stagedAttachmentBitmap = null
+                            sheetBinding.imgAiAttachmentThumb.setImageResource(R.drawable.ic_document)
+                            sheetBinding.textAiAttachmentLabel.text = docName
+                            sheetBinding.layoutAiAttachmentPreview.visibility = View.VISIBLE
+                            switchAiMode(1)
+                            sheetBinding.editAiUserQuestion.requestFocus()
+                        }
+                    }
+                    aiDocPickerLauncher.launch("*/*")
+                }
+
+                optDialog.show()
+            }
+
+            // Quick-Action Prompt Chips (Strictly Zero Emojis)
+            val quickPrompts = listOf(
+                Pair("Key Takeaways", "What are the most critical takeaways from this page?"),
+                Pair("Fact Check", "Are the core claims here verified, and are there missing perspectives?"),
+                Pair("Extract Stats", "Extract all key figures, dates, percentages, and metrics mentioned."),
+                Pair("Explain Simply", "Explain this simply in everyday language without technical jargon."),
+                Pair("Who Wrote This", "Who is the author or publisher, and what is their stance or background?"),
+                Pair("Counter Perspectives", "What are the strongest counterarguments or alternate viewpoints on this topic?")
+            )
+
+            sheetBinding.layoutAiQuickPromptChips.removeAllViews()
+            for ((label, promptQuery) in quickPrompts) {
+                val chip = TextView(this@MediaHubActivity).apply {
+                    text = label
+                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#E2E8F0"))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    background = ContextCompat.getDrawable(
+                        this@MediaHubActivity,
+                        if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                    )
+                    setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (8 * density).toInt() }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        switchAiMode(1)
+                        sheetBinding.editAiUserQuestion.setText(promptQuery)
+                        askAiQuestionFunc?.invoke(promptQuery)
+                    }
+                }
+                sheetBinding.layoutAiQuickPromptChips.addView(chip)
             }
 
             // Context Scope Indicator (Item 3: This Page vs Universal Web)
@@ -13022,6 +13302,20 @@ open class MediaHubActivity : AppCompatActivity() {
         return chunks.filter { it.isNotBlank() }
     }
 
+    var currentTtsSpeechRate: Float = 1.0f
+        private set
+
+    fun cycleTtsSpeechRate(): Float {
+        currentTtsSpeechRate = when (currentTtsSpeechRate) {
+            1.0f -> 1.25f
+            1.25f -> 1.5f
+            1.5f -> 2.0f
+            else -> 1.0f
+        }
+        textToSpeech?.setSpeechRate(currentTtsSpeechRate)
+        return currentTtsSpeechRate
+    }
+
     private fun initTextToSpeech() {
         if (textToSpeech == null) {
             isTtsReady = false
@@ -13029,6 +13323,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (status == TextToSpeech.SUCCESS) {
                     isTtsReady = true
                     textToSpeech?.language = Locale.getDefault()
+                    textToSpeech?.setSpeechRate(currentTtsSpeechRate)
                     val isMale = prefs.getBoolean("pref_tts_male_voice", true)
                     configureTtsVoice(isMale)
                     textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -13088,6 +13383,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val isMale = prefs.getBoolean("pref_tts_male_voice", true)
         configureTtsVoice(isMale)
+        tts.setSpeechRate(currentTtsSpeechRate)
         val chunk = ttsChunks[ttsChunkIndex]
         val uttId = "fokk_tts_${ttsSessionId}_${ttsChunkIndex}"
         ttsProgressCallback?.invoke(1, ttsChunkIndex, ttsChunks.size, ttsCurrentSourceTag)

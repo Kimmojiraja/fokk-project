@@ -560,7 +560,9 @@ object FokkSearchAggregator {
         if (headlines.isNotEmpty()) {
             return headlines.take(3).joinToString(" | ")
         }
-        return cleanHtmlText(rawDesc)
+        val cleaned = cleanHtmlText(rawDesc)
+        if (cleaned.startsWith("http://") || cleaned.startsWith("https://")) return ""
+        return cleaned
     }
 
     /**
@@ -938,12 +940,16 @@ object FokkSearchAggregator {
      */
     fun cleanHtmlText(raw: String): String {
         if (raw.isBlank()) return ""
-        // 1. Unescape HTML entities first so encoded tags like &lt;a href="..."&gt; become real HTML tags
-        val unescaped = try {
-            androidx.core.text.HtmlCompat.fromHtml(raw, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+        // 1. First strip all direct HTML tags, CDATA, comments
+        var s = raw.replace(Regex("<!\\[CDATA\\[.*?\\]\\]>", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("<[^>]+?>", RegexOption.DOT_MATCHES_ALL), " ")
+
+        // 2. Unescape HTML entities so encoded tags like &lt;a href="..."&gt; become real HTML tags
+        s = try {
+            androidx.core.text.HtmlCompat.fromHtml(s, androidx.core.text.HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
         } catch (_: Exception) {
-            raw
-                .replace("&quot;", "\"")
+            s.replace("&quot;", "\"")
                 .replace("&amp;", "&")
                 .replace("&#39;", "'")
                 .replace("&#x27;", "'")
@@ -952,10 +958,14 @@ object FokkSearchAggregator {
                 .replace("&gt;", ">")
                 .replace("&nbsp;", " ")
         }
-        // 2. Strip all HTML tags thoroughly so no <a ...> or <font ...> can ever leak into the output
-        return unescaped
-            .replace(Regex("<[^>]+?>"), " ")
+
+        // 3. Second pass: thoroughly strip all tags, remaining entities, and stray URL anchor tokens
+        return s
+            .replace(Regex("<[^>]+?>", RegexOption.DOT_MATCHES_ALL), " ")
             .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

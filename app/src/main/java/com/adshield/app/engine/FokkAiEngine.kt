@@ -79,6 +79,12 @@ object FokkAiEngine {
         "google/gemma-4-31b-it:free"
     )
 
+    private val VISION_MODELS = listOf(
+        "nvidia/nemotron-3.5-super-vl:free",
+        "google/gemini-2.0-flash-exp:free",
+        "google/gemini-2.0-flash-lite-preview-02-05:free"
+    )
+
     private val GEMINI_MODELS = listOf(
         "gemini-2.5-flash",
         "gemini-2.0-flash"
@@ -234,7 +240,8 @@ object FokkAiEngine {
         pageAuthor: String = "",
         pagePublished: String = "",
         pageUrl: String = "",
-        conversationHistory: List<Pair<String, String>> = emptyList()
+        conversationHistory: List<Pair<String, String>> = emptyList(),
+        attachedImageBase64: String? = null
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
         val cleanContext = cleanDropCaps(pageContext)
@@ -311,7 +318,8 @@ object FokkAiEngine {
             apiKey = apiKey,
             systemPrompt = systemPrompt,
             userQuery = userQuery,
-            conversationHistory = conversationHistory
+            conversationHistory = conversationHistory,
+            attachedImageBase64 = attachedImageBase64
         )
 
         val cleanAnswer = if (rawAnswer.isNotBlank()) {
@@ -364,20 +372,23 @@ object FokkAiEngine {
         apiKey: String,
         systemPrompt: String,
         userQuery: String,
-        conversationHistory: List<Pair<String, String>> = emptyList()
+        conversationHistory: List<Pair<String, String>> = emptyList(),
+        attachedImageBase64: String? = null
     ): String {
         if (apiKey.isBlank()) return ""
 
         // Direct Google Gemini API if user provided an AIza key
         if (apiKey.startsWith("AIza", ignoreCase = true)) {
             for (model in GEMINI_MODELS) {
-                val geminiResp = callGeminiDirectApi(apiKey, systemPrompt, userQuery, conversationHistory, model)
+                val geminiResp = callGeminiDirectApi(apiKey, systemPrompt, userQuery, conversationHistory, model, attachedImageBase64)
                 if (geminiResp.isNotBlank()) return geminiResp
             }
         }
 
+        val modelsToTry = if (!attachedImageBase64.isNullOrBlank()) VISION_MODELS else FAILOVER_MODELS
+
         // OpenRouter inference with verified fast models + future-proof free router fallback
-        for (model in FAILOVER_MODELS) {
+        for (model in modelsToTry) {
             val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma")
             val resp = callOpenRouterEndpoint(
                 apiKey = apiKey,
@@ -385,7 +396,8 @@ object FokkAiEngine {
                 userQuery = userQuery,
                 model = model,
                 conversationHistory = conversationHistory,
-                disableReasoning = disableReasoning
+                disableReasoning = disableReasoning,
+                attachedImageBase64 = attachedImageBase64
             )
             if (resp.isNotBlank()) return resp
         }
@@ -401,7 +413,8 @@ object FokkAiEngine {
         systemPrompt: String,
         userQuery: String,
         conversationHistory: List<Pair<String, String>> = emptyList(),
-        model: String = "gemini-2.5-flash"
+        model: String = "gemini-2.5-flash",
+        attachedImageBase64: String? = null
     ): String {
         return try {
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
@@ -419,9 +432,19 @@ object FokkAiEngine {
                 })
             }
 
+            val userParts = JSONArray().put(JSONObject().put("text", userQuery))
+            if (!attachedImageBase64.isNullOrBlank()) {
+                userParts.put(JSONObject().apply {
+                    put("inline_data", JSONObject().apply {
+                        put("mime_type", "image/jpeg")
+                        put("data", attachedImageBase64)
+                    })
+                })
+            }
+
             contents.put(JSONObject().apply {
                 put("role", "user")
-                put("parts", JSONArray().put(JSONObject().put("text", userQuery)))
+                put("parts", userParts)
             })
 
             val body = JSONObject().apply {
@@ -475,7 +498,8 @@ object FokkAiEngine {
         userQuery: String,
         model: String,
         conversationHistory: List<Pair<String, String>> = emptyList(),
-        disableReasoning: Boolean = true
+        disableReasoning: Boolean = true,
+        attachedImageBase64: String? = null
     ): String {
         return try {
             val endpoint = "https://openrouter.ai/api/v1/chat/completions"
@@ -496,7 +520,23 @@ object FokkAiEngine {
                 }
                 put(JSONObject().apply {
                     put("role", "user")
-                    put("content", userQuery)
+                    if (!attachedImageBase64.isNullOrBlank()) {
+                        val contentArr = JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("type", "text")
+                                put("text", userQuery)
+                            })
+                            put(JSONObject().apply {
+                                put("type", "image_url")
+                                put("image_url", JSONObject().apply {
+                                    put("url", "data:image/jpeg;base64,$attachedImageBase64")
+                                })
+                            })
+                        }
+                        put("content", contentArr)
+                    } else {
+                        put("content", userQuery)
+                    }
                 })
             }
 
@@ -1219,7 +1259,13 @@ object FokkAiEngine {
                         val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                         val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
                         sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
-                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                        if (cleanSnippet.isNotBlank() &&
+                            !cleanSnippet.equals(cleanTitle, ignoreCase = true) &&
+                            !cleanSnippet.equals(pub, ignoreCase = true) &&
+                            !cleanSnippet.startsWith("http") &&
+                            !cleanSnippet.contains("<") &&
+                            !cleanSnippet.contains("&")
+                        ) {
                             sb.append(": $cleanSnippet")
                         }
                         sb.append("\n")
@@ -1234,7 +1280,13 @@ object FokkAiEngine {
                         val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                         val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
                         sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
-                        if (cleanSnippet.isNotBlank() && !cleanSnippet.equals(cleanTitle, ignoreCase = true) && !cleanSnippet.equals(pub, ignoreCase = true)) {
+                        if (cleanSnippet.isNotBlank() &&
+                            !cleanSnippet.equals(cleanTitle, ignoreCase = true) &&
+                            !cleanSnippet.equals(pub, ignoreCase = true) &&
+                            !cleanSnippet.startsWith("http") &&
+                            !cleanSnippet.contains("<") &&
+                            !cleanSnippet.contains("&")
+                        ) {
                             sb.append(": $cleanSnippet")
                         }
                         sb.append("\n")

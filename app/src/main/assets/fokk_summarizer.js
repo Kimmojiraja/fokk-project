@@ -402,6 +402,33 @@
                 return norm;
             }
         }
+
+        // 4. Universal Fallback: Search all document images for most prominent content image
+        const allImgs = Array.from(document.querySelectorAll('img'));
+        let bestArea = 0;
+        let bestSrc = null;
+        for (const img of allImgs) {
+            if (img.closest('header, nav, footer, [role="banner"], [role="navigation"]')) continue;
+            const raw = img.currentSrc || img.src || img.getAttribute('data-src') || img.getAttribute('src');
+            const norm = normalizeImageUrl(raw);
+            if (!norm) continue;
+            const lower = norm.toLowerCase();
+            if (lower.includes('avatar') || lower.includes('icon') || lower.includes('badge') ||
+                lower.includes('favicon') || lower.includes('pixel') || lower.includes('logo') || lower.includes('banner-ad')) {
+                continue;
+            }
+            const rect = img.getBoundingClientRect();
+            const w = img.naturalWidth || rect.width || 0;
+            const h = img.naturalHeight || rect.height || 0;
+            if (w > 160 && h > 100) {
+                const area = w * h;
+                if (area > bestArea) {
+                    bestArea = area;
+                    bestSrc = norm;
+                }
+            }
+        }
+        if (bestSrc) return bestSrc;
         return null;
     }
 
