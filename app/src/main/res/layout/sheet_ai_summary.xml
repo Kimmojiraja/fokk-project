@@ -29,64 +29,97 @@
         <!-- Top Bar: Logo + Title + Source + Actions -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="38dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/imgAiHeaderLogo"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:src="@drawable/ic_fokk_ai_logo"
-                android:scaleType="fitCenter"
-                android:contentDescription="Fokk AI Logo" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Fokk AI"
-                android:textColor="#F8FAFC"
-                android:textSize="15.5sp"
-                android:textStyle="bold" />
-
-            <!-- Subtle Source Indicator -->
             <LinearLayout
-                android:id="@+id/layoutSourceBadge"
+                android:id="@+id/btnToggleAiTabsHeader"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="6dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="·"
-                    android:textColor="#475569"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                android:orientation="horizontal"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true">
 
                 <ImageView
-                    android:id="@+id/imgSourceFavicon"
-                    android:layout_width="15dp"
-                    android:layout_height="15dp"
-                    android:layout_marginStart="7dp"
-                    android:src="@drawable/ic_world"
-                    android:contentDescription="Source Logo" />
+                    android:id="@+id/imgAiHeaderLogo"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:src="@drawable/ic_fokk_ai_logo"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Fokk AI Logo" />
 
                 <TextView
-                    android:id="@+id/textSourceName"
+                    android:id="@+id/textAiHeaderTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="Web"
-                    android:textColor="#94A3B8"
-                    android:textSize="13sp"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:layout_marginStart="8dp"
+                    android:text="Fokk AI"
+                    android:textColor="#F8FAFC"
+                    android:textSize="15.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textAiHeaderModeSubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="· Ask AI"
+                    android:textColor="#38BDF8"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <ImageView
+                    android:id="@+id/imgHeaderModeChevron"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:layout_marginStart="4dp"
+                    android:src="@drawable/ic_expand"
+                    app:tint="#94A3B8"
+                    android:visibility="gone"
+                    android:contentDescription="Toggle Tabs" />
+
+                <!-- Subtle Source Indicator -->
+                <LinearLayout
+                    android:id="@+id/layoutSourceBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginEnd="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="·"
+                        android:textColor="#475569"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <ImageView
+                        android:id="@+id/imgSourceFavicon"
+                        android:layout_width="14dp"
+                        android:layout_height="14dp"
+                        android:layout_marginStart="6dp"
+                        android:src="@drawable/ic_world"
+                        android:contentDescription="Source Logo" />
+
+                    <TextView
+                        android:id="@+id/textSourceName"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:text="Web"
+                        android:textColor="#94A3B8"
+                        android:textSize="12.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
             </LinearLayout>
 
             <!-- Save Summary Button -->
@@ -302,49 +335,6 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
-
-        <!-- Sticky Floating Tab Pill (visible only when top header is auto-collapsed on scroll) -->
-        <LinearLayout
-            android:id="@+id/layoutCollapsedHeaderPill"
-            android:layout_width="wrap_content"
-            android:layout_height="32dp"
-            android:layout_gravity="top|center_horizontal"
-            android:layout_marginTop="8dp"
-            android:background="@drawable/bg_ai_pill"
-            android:clickable="true"
-            android:elevation="6dp"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:layout_width="14dp"
-                android:layout_height="14dp"
-                android:layout_marginEnd="6dp"
-                android:src="@drawable/ic_fokk_ai_logo"
-                android:scaleType="fitCenter"
-                android:contentDescription="Fokk AI" />
-
-            <TextView
-                android:id="@+id/textCollapsedHeaderTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ask AI"
-                android:textColor="#F8FAFC"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <ImageView
-                android:layout_width="14dp"
-                android:layout_height="14dp"
-                android:layout_marginStart="4dp"
-                android:src="@drawable/ic_expand"
-                app:tint="#94A3B8"
-                android:contentDescription="Expand Header" />
-        </LinearLayout>
 
         <!-- SECTION 1: SUMMARY MODE -->
         <androidx.core.widget.NestedScrollView

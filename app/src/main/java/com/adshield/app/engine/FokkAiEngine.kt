@@ -316,6 +316,8 @@ object FokkAiEngine {
             append("- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.\n")
             append("- INLINE CITATIONS ONLY: Cite external web sources naturally in-line like [1] or [2] immediately following the statement they support (e.g. 'David Raya is the first-choice goalkeeper [1]'). NEVER dump a standalone list of brackets like '[1] [2] [3]' or '[1] [2] [3] [4] [5]' on a separate line at the end of your answer.\n")
             append("- ROSTER INTEGRITY: Never confuse outfield defenders/midfielders with goalkeepers. Never claim a defender played in goal unless an official match record in the sources explicitly records it.\n")
+            append("- TOPIC & COHERENCE INTEGRITY (CRITICAL): Maintain strict topic coherence with the conversation. If the ongoing conversation is about a specific sports team, club, person, or organization (e.g., Arsenal FC, Kai Havertz), ONLY answer about that specific subject. NEVER list, summarize, or output bullet points about completely unrelated sports, leagues, or companies (e.g. MLS, NBA basketball, NFL) even if an external search snippet mentions them. If an external source is off-topic, silently ignore it completely.\n")
+            append("- CONVERSATIONAL CONTINUITY & FACT RETRIEVAL: Understand follow-up inquiries in the full context of prior turns. If the user asks 'what about other players' or 'I mean arsenal players', understand they are asking about other players of that specific club (e.g. Bukayo Saka, Martin Ødegaard, Declan Rice, William Saliba). Answer with verified factual knowledge about those players' contracts/salaries rather than claiming there is no information.\n")
             append("- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.\n")
             append("- Strictly ZERO emojis anywhere in your response.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
@@ -1247,9 +1249,9 @@ object FokkAiEngine {
                         val text = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                         val hits = queryWords.count { text.contains(it) }
                         Pair(src, hits)
-                    }.sortedByDescending { it.second }
+                    }.filter { it.second > 0 }.sortedByDescending { it.second }
                 } else {
-                    sources.map { Pair(it, 0) }
+                    emptyList()
                 }
 
                 val bestPageHits = scoredSentences.firstOrNull()?.second ?: 0

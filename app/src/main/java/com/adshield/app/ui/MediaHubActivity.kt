@@ -10434,11 +10434,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
                 sheetBinding.dividerGhostAi.setBackgroundColor(divColor)
-                sheetBinding.layoutCollapsedHeaderPill.background = ContextCompat.getDrawable(this, R.drawable.bg_ai_pill_light)
-                sheetBinding.textCollapsedHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
             } else {
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
+                sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
+                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
@@ -10844,43 +10846,40 @@ open class MediaHubActivity : AppCompatActivity() {
             var askAiQuestionFunc: ((String) -> Unit)? = null
             var currentAiMode = initialTab
 
-            var isAiHeaderCollapsed = false
-            var isAiHeaderAnimating = false
-            var measuredAiHeaderHeight = 0
+            var isAiTabsCollapsed = false
+            var isAiTabsAnimating = false
+            val tabsHeight = (44 * density).toInt()
 
             fun collapseAiHeader() {
-                if (isAiHeaderCollapsed || isAiHeaderAnimating) return
-                val headerView = sheetBinding.layoutAiTopFixedArea
-                val pillView = sheetBinding.layoutCollapsedHeaderPill
-                if (measuredAiHeaderHeight <= 0) {
-                    measuredAiHeaderHeight = headerView.height.coerceAtLeast((90 * density).toInt())
+                if (isAiTabsCollapsed || isAiTabsAnimating) return
+                isAiTabsAnimating = true
+
+                val modeLabel = when (currentAiMode) {
+                    0 -> "· Summary"
+                    1 -> "· Ask AI"
+                    else -> "· Truth & Bias"
                 }
-                isAiHeaderAnimating = true
+                sheetBinding.textAiHeaderModeSubtitle.text = modeLabel
+                sheetBinding.textAiHeaderModeSubtitle.visibility = View.VISIBLE
+                sheetBinding.imgHeaderModeChevron.visibility = View.VISIBLE
+                sheetBinding.viewAiDragHandle.visibility = View.GONE
+                sheetBinding.layoutSourceBadge.visibility = View.GONE
 
-                sheetBinding.textCollapsedHeaderTitle.text = when (currentAiMode) {
-                    0 -> "Summary"
-                    1 -> "Ask AI"
-                    else -> "Truth & Bias"
-                }
-
-                pillView.visibility = View.VISIBLE
-                pillView.alpha = 0f
-                pillView.animate().alpha(1f).setDuration(160L).start()
-
-                val anim = ValueAnimator.ofInt(headerView.height.coerceAtLeast(measuredAiHeaderHeight), 0).apply {
-                    duration = 180L
+                val tabsContainer = sheetBinding.layoutAiTabsContainer
+                val anim = ValueAnimator.ofInt(tabsContainer.height.coerceAtLeast(tabsHeight), 0).apply {
+                    duration = 160L
                     interpolator = DecelerateInterpolator()
                     addUpdateListener { va ->
                         val h = va.animatedValue as Int
-                        headerView.layoutParams.height = h
-                        headerView.alpha = (h.toFloat() / measuredAiHeaderHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        headerView.requestLayout()
+                        tabsContainer.layoutParams.height = h
+                        tabsContainer.alpha = (h.toFloat() / tabsHeight).coerceIn(0f, 1f)
+                        tabsContainer.requestLayout()
                     }
                     addListener(object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: Animator) {
-                            headerView.visibility = View.GONE
-                            isAiHeaderCollapsed = true
-                            isAiHeaderAnimating = false
+                            tabsContainer.visibility = View.GONE
+                            isAiTabsCollapsed = true
+                            isAiTabsAnimating = false
                         }
                     })
                 }
@@ -10888,42 +10887,43 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             fun expandAiHeader() {
-                if (!isAiHeaderCollapsed || isAiHeaderAnimating) return
-                val headerView = sheetBinding.layoutAiTopFixedArea
-                val pillView = sheetBinding.layoutCollapsedHeaderPill
-                isAiHeaderAnimating = true
+                if (!isAiTabsCollapsed || isAiTabsAnimating) return
+                isAiTabsAnimating = true
 
-                pillView.animate().alpha(0f).setDuration(120L).withEndAction {
-                    pillView.visibility = View.GONE
-                }.start()
+                sheetBinding.textAiHeaderModeSubtitle.visibility = View.GONE
+                sheetBinding.imgHeaderModeChevron.visibility = View.GONE
+                sheetBinding.viewAiDragHandle.visibility = View.VISIBLE
+                if (sourceHost.isNotBlank() || source.isNotBlank()) {
+                    sheetBinding.layoutSourceBadge.visibility = View.VISIBLE
+                }
 
-                headerView.visibility = View.VISIBLE
-                val targetHeight = if (measuredAiHeaderHeight > 0) measuredAiHeaderHeight else (100 * density).toInt()
+                val tabsContainer = sheetBinding.layoutAiTabsContainer
+                tabsContainer.visibility = View.VISIBLE
 
-                val anim = ValueAnimator.ofInt(headerView.height.coerceAtLeast(0), targetHeight).apply {
-                    duration = 180L
+                val anim = ValueAnimator.ofInt(tabsContainer.height.coerceAtLeast(0), tabsHeight).apply {
+                    duration = 160L
                     interpolator = DecelerateInterpolator()
                     addUpdateListener { va ->
                         val h = va.animatedValue as Int
-                        headerView.layoutParams.height = h
-                        headerView.alpha = (h.toFloat() / targetHeight).coerceIn(0f, 1f)
-                        headerView.requestLayout()
+                        tabsContainer.layoutParams.height = h
+                        tabsContainer.alpha = (h.toFloat() / tabsHeight).coerceIn(0f, 1f)
+                        tabsContainer.requestLayout()
                     }
                     addListener(object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: Animator) {
-                            headerView.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                            headerView.alpha = 1f
-                            headerView.requestLayout()
-                            isAiHeaderCollapsed = false
-                            isAiHeaderAnimating = false
+                            tabsContainer.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            tabsContainer.alpha = 1f
+                            tabsContainer.requestLayout()
+                            isAiTabsCollapsed = false
+                            isAiTabsAnimating = false
                         }
                     })
                 }
                 anim.start()
             }
 
-            sheetBinding.layoutCollapsedHeaderPill.setOnClickListener {
-                expandAiHeader()
+            sheetBinding.btnToggleAiTabsHeader.setOnClickListener {
+                if (isAiTabsCollapsed) expandAiHeader() else collapseAiHeader()
             }
 
             fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView) {
@@ -10944,13 +10944,13 @@ open class MediaHubActivity : AppCompatActivity() {
             // Clean 3-tab switching (Summary / Ask AI / Truth & Bias)
             fun switchAiMode(mode: Int) {
                 currentAiMode = mode
-                if (isAiHeaderCollapsed) {
-                    expandAiHeader()
+                sheetBinding.textAiHeaderModeSubtitle.text = when (mode) {
+                    0 -> "· Summary"
+                    1 -> "· Ask AI"
+                    else -> "· Truth & Bias"
                 }
-                sheetBinding.textCollapsedHeaderTitle.text = when (mode) {
-                    0 -> "Summary"
-                    1 -> "Ask AI"
-                    else -> "Truth & Bias"
+                if (isAiTabsCollapsed) {
+                    expandAiHeader()
                 }
                 val panels = listOf(
                     sheetBinding.layoutAiSummarySection,
@@ -11863,9 +11863,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 aiHeaderRow.addView(aiTitleTv)
                 container.addView(aiHeaderRow)
 
-                // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails (Item 5)
-                val verifiedFactSources = searchSources.filter {
-                    it.sourceType == "FACT_DB" || it.sourceType == "ENCYCLOPEDIA"
+                // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
+                // Ensure entities strictly match the active topic/conversation domain (prevents Rodman rule / NBA badges in football chats)
+                val conversationKeywords = (question + " " + title + " " + chatHistory.map { it.first }.joinToString(" "))
+                    .lowercase(Locale.ROOT)
+                    .split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex())
+                    .filter { it.length >= 3 && !setOf("what", "when", "where", "which", "who", "why", "how", "will", "about", "other", "mean", "this", "that", "does", "have").contains(it) }
+                    .toSet()
+
+                val verifiedFactSources = searchSources.filter { src ->
+                    (src.sourceType == "FACT_DB" || src.sourceType == "ENCYCLOPEDIA") && run {
+                        val entityWords = src.title.lowercase(Locale.ROOT).split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex()).filter { it.length >= 3 }
+                        entityWords.any { ew -> conversationKeywords.contains(ew) } ||
+                        conversationKeywords.any { ck -> src.title.contains(ck, ignoreCase = true) }
+                    }
                 }.take(3)
                 if (verifiedFactSources.isNotEmpty()) {
                     val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
@@ -12540,14 +12551,109 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val historySnapshot = chatHistory.toList()
 
+                fun resolveConversationalSearchQuery(
+                    rawUserQuery: String,
+                    history: List<Pair<String, String>>,
+                    activePageTopic: String
+                ): String {
+                    val clean = rawUserQuery.trim()
+                    if (history.isEmpty() && activePageTopic.isBlank()) return clean
+                    val qLower = clean.lowercase(Locale.ROOT)
+
+                    // Detect if the user query is anaphoric, a follow-up, or missing the primary subject
+                    val isAnaphoric = qLower.startsWith("what about") ||
+                            qLower.startsWith("how about") ||
+                            qLower.startsWith("i mean") ||
+                            qLower.startsWith("tell me about") ||
+                            qLower.startsWith("who else") ||
+                            qLower.startsWith("and ") ||
+                            qLower.startsWith("why ") ||
+                            qLower.contains("other ") ||
+                            qLower.contains("others") ||
+                            qLower.contains("they ") ||
+                            qLower.contains("their ") ||
+                            qLower.contains("them ") ||
+                            qLower.contains("his ") ||
+                            qLower.contains("her ") ||
+                            qLower.contains("he ") ||
+                            qLower.contains("she ") ||
+                            qLower.contains("these ") ||
+                            qLower.contains("those ") ||
+                            clean.split("\\s+".toRegex()).size <= 6
+
+                    if (!isAnaphoric && history.isNotEmpty()) {
+                        // Check if current query has any named entity or if it's completely generic
+                        val hasNamedEntity = clean.split("\\s+".toRegex()).any { w ->
+                            w.length >= 3 && w.first().isUpperCase() &&
+                            !setOf("What", "When", "Where", "Which", "Who", "Why", "How", "Will", "Can", "Could", "Should", "Would", "Does", "Did", "Is", "Are", "Was", "Were", "The", "This", "That").contains(w)
+                        }
+                        if (hasNamedEntity) return clean
+                    }
+
+                    // Extract core topic entities from previous user questions and page title
+                    val combinedContext = StringBuilder()
+                    history.forEach { (q, _) -> combinedContext.append(q).append(" ") }
+                    if (activePageTopic.isNotBlank()) combinedContext.append(activePageTopic).append(" ")
+
+                    val words = combinedContext.toString().split("[\\s,?.!:;\"'()\\[\\]]+".toRegex()).filter { it.isNotBlank() }
+                    val stopWords = setOf(
+                        "what", "when", "where", "which", "who", "why", "how", "will", "can", "could", "should",
+                        "would", "does", "did", "is", "are", "was", "were", "the", "this", "that", "these",
+                        "those", "with", "from", "about", "other", "mean", "players", "player", "post", "page",
+                        "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
+                    )
+
+                    // Extract prominent capitalized words (e.g. "Arsenal", "Havertz", "Gyökeres", "Chelsea", "Tesla")
+                    val entityCandidates = words.filter { w ->
+                        w.length >= 3 && w.first().isUpperCase() && !stopWords.contains(w.lowercase(Locale.ROOT))
+                    }.distinct().take(3)
+
+                    val strippedQuery = clean
+                        .replace(Regex("(?i)^(what about|how about|i mean|tell me about)\\s*"), "")
+                        .trim()
+
+                    val anchor = entityCandidates.joinToString(" ")
+                    return when {
+                        anchor.isNotBlank() && !strippedQuery.contains(anchor, ignoreCase = true) -> {
+                            "$anchor $strippedQuery".take(120)
+                        }
+                        anchor.isNotBlank() -> {
+                            // Query already has anchor entity (e.g. "I mean arsenal players").
+                            // Pull the inquiry subject from previous turn (e.g. "renewal salaries")
+                            val prevTurnSubject = history.lastOrNull()?.first
+                                ?.replace(Regex("(?i)^(what about|how about|i mean|tell me about)\\s*"), "")
+                                ?.split("\\s+".toRegex())
+                                ?.filter { it.length >= 4 && !stopWords.contains(it.lowercase(Locale.ROOT)) }
+                                ?.takeLast(3)
+                                ?.joinToString(" ") ?: ""
+
+                            if (prevTurnSubject.isNotBlank() && !strippedQuery.contains(prevTurnSubject, ignoreCase = true)) {
+                                "$strippedQuery $prevTurnSubject".take(120)
+                            } else {
+                                strippedQuery.take(120)
+                            }
+                        }
+                        activePageTopic.isNotBlank() && !strippedQuery.contains(activePageTopic.take(30), ignoreCase = true) -> {
+                            "${activePageTopic.take(30)} $strippedQuery".take(120)
+                        }
+                        else -> clean.take(120)
+                    }
+                }
+
+                val resolvedQuery = resolveConversationalSearchQuery(
+                    rawUserQuery = cleanQuery,
+                    history = historySnapshot,
+                    activePageTopic = if (isInternalOrHomePage) "" else title
+                )
+
                 // Formulate search query: never search literal meta-prompts like "summarize this page"!
                 val (searchQuery, anchorTitle, anchorHost) = when {
-                    isInternalOrHomePage -> Triple(cleanQuery.take(120), "", "")
+                    isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
                     isReferentialQuery -> {
-                        val topic = if (title.isNotBlank()) title.take(90) else cleanQuery.take(120)
+                        val topic = if (title.isNotBlank()) title.take(90) else resolvedQuery.take(120)
                         Triple(topic, title, sourceHost)
                     }
-                    else -> Triple(cleanQuery.take(120), if (isReferentialQuery) title else "", if (isReferentialQuery) sourceHost else "")
+                    else -> Triple(resolvedQuery.take(120), if (isReferentialQuery) title else "", if (isReferentialQuery) sourceHost else "")
                 }
 
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -13109,7 +13215,12 @@ open class MediaHubActivity : AppCompatActivity() {
         val accentColor = if (isLight) "#0284C7" else "#38BDF8"
         val codeColor = if (isLight) "#047857" else "#38BDF8"
 
-        var html = markdown
+        // Strip any raw unescaped HTML tags that could have leaked from feeds/scraped sources
+        val sanitized = markdown
+            .replace(Regex("""(?i)<(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)\b[^>]*>"""), " ")
+            .replace(Regex("""(?i)</(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)>"""), " ")
+
+        var html = sanitized
             .replace("\r\n", "\n")
             .replace("&", "&amp;")
             .replace("<", "&lt;")
