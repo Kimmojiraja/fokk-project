@@ -3631,7 +3631,28 @@ open class MediaHubActivity : AppCompatActivity() {
 
         videoGestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
-                toggleFullscreenVideoZoom()
+                val screenW = binding.fullscreenContainer.width.takeIf { it > 0 }
+                    ?: customView?.width?.takeIf { it > 0 }
+                    ?: resources.displayMetrics.widthPixels
+                val x = e.x
+                val ratio = x / screenW.toFloat()
+
+                when {
+                    ratio < 0.40f -> {
+                        // Double tap on Left (0-40%) -> Skip 10s Backward
+                        rewindMedia10()
+                        showVideoZoomHud("-10s")
+                    }
+                    ratio > 0.60f -> {
+                        // Double tap on Right (60-100%) -> Skip 10s Forward
+                        forwardMedia10()
+                        showVideoZoomHud("+10s")
+                    }
+                    else -> {
+                        // Double tap in Center (40-60%) -> Toggle Zoom to fill / Fit to screen
+                        toggleFullscreenVideoZoom()
+                    }
+                }
                 return true
             }
         })
@@ -4395,6 +4416,33 @@ open class MediaHubActivity : AppCompatActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
 
+                // Dedicated Video Ad & VAST/VPAID Interceptor:
+                // Intercept VAST XML and preroll ad networks so players receive an empty VAST 3.0 document
+                // and skip ads upfront instantly without waiting for prerolls to play!
+                val isVastOrPrerollAd = urlStr.contains("/vast?") ||
+                    urlStr.contains("/vast/") ||
+                    urlStr.endsWith("/vast") ||
+                    urlStr.contains("/ad_break") ||
+                    urlStr.contains("/vpaid") ||
+                    urlStr.contains("preroll") ||
+                    hostLower.contains("trafficjunky") ||
+                    hostLower.contains("exoclick") ||
+                    hostLower.contains("tsyndicate") ||
+                    hostLower.contains("ero-advertising") ||
+                    hostLower.contains("eroadvertising") ||
+                    hostLower.contains("adxadserv") ||
+                    hostLower.contains("juicyads") ||
+                    hostLower.contains("popcash") ||
+                    hostLower.contains("popads") ||
+                    hostLower.contains("stripchat") ||
+                    hostLower.contains("chaturbate") ||
+                    (hostLower.contains("xhamster") && (urlStr.contains("/ad/") || urlStr.contains("/ad_") || urlStr.contains("/ads/")))
+
+                if (isVastOrPrerollAd) {
+                    recordFilteredRequest(view, host)
+                    return createBlockedResourceResponse(urlStr)
+                }
+
                 // Streaming media infrastructure & manifests bypass: never block streaming CDN or video players
                 if (isStreamingHost(host) || isMediaRequest) {
                     return super.shouldInterceptRequest(view, request)
@@ -4853,8 +4901,17 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Log.e(TAG, "Could not queue browser download", e)
-            Toast.makeText(this, "Could not queue this download. Check the link and try again.", Toast.LENGTH_LONG).show()
+            Log.e(TAG, "Could not queue browser download, falling back to FokkDownloadService", e)
+            try {
+                val fileName = safeDownloadFileName(
+                    URLUtil.guessFileName(downloadUrl, contentDisposition, mimeType)
+                )
+                val cookies = runCatching { CookieManager.getInstance().getCookie(downloadUrl) }.getOrNull()
+                com.adshield.app.service.FokkDownloadService.start(this, downloadUrl, fileName, userAgent, cookies)
+                Toast.makeText(this, "Downloading with Fokk High-Speed Service: $fileName", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(this, "Could not queue this download. Check the link and try again.", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -5029,8 +5086,22 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         if (tabs.isEmpty()) {
+            isMediaPlaying = false
+            hasActiveVideo = false
+            backgroundPlaybackArmed = false
+            com.adshield.app.service.FokkMediaPlaybackService.stop(this)
+            updateMediaSessionPlaybackState(isPlaying = false)
+            mediaSession?.isActive = false
             addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
         } else {
+            if (index == previousActiveIndex) {
+                isMediaPlaying = false
+                hasActiveVideo = false
+                backgroundPlaybackArmed = false
+                com.adshield.app.service.FokkMediaPlaybackService.stop(this)
+                updateMediaSessionPlaybackState(isPlaying = false)
+                mediaSession?.isActive = false
+            }
             val newIndex = when {
                 index < previousActiveIndex -> previousActiveIndex - 1
                 index == previousActiveIndex -> minOf(index, tabs.lastIndex)
@@ -5466,9 +5537,22 @@ open class MediaHubActivity : AppCompatActivity() {
                             background-color: #12141a !important;
                             color: #e4e7eb !important;
                         }
-                        article, section, main, header, footer, nav, aside {
+                        /* All layout containers, list items, and video cards inherit transparent background */
+                        article, section, main, header, footer, nav, aside,
+                        div:not([role="img"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]),
+                        ul, ol, li, table, tr, td, th,
+                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"] {
                             background-color: transparent !important;
                             border-color: #27272a !important;
+                        }
+                        /* Darken any element with explicit white or light background styles */
+                        [style*="background:#fff" i], [style*="background: #fff" i],
+                        [style*="background:#ffffff" i], [style*="background: #ffffff" i],
+                        [style*="background-color:#fff" i], [style*="background-color: #fff" i],
+                        [style*="background-color:#ffffff" i], [style*="background-color: #ffffff" i],
+                        [style*="background:white" i], [style*="background: white" i],
+                        [style*="background-color:white" i], [style*="background-color: white" i] {
+                            background-color: #12141a !important;
                         }
                         h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, label, time, address, cite, font {
                             color: #e4e7eb !important;
@@ -5479,8 +5563,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         span:not([class*="icon"]):not([aria-hidden="true"]) {
                             color: inherit !important;
                         }
-                        a, a * {
+                        a {
                             color: #38bdf8 !important;
+                        }
+                        /* Video titles and card headings must always be crisp, bright white */
+                        [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
+                            color: #f1f5f9 !important;
+                        }
+                        [class*="meta"], [class*="view"], [class*="sub"], [class*="info"], [class*="desc"], [class*="date"] {
+                            color: #94a3b8 !important;
                         }
                         a:visited, a:visited * {
                             color: #a78bfa !important;
@@ -14073,11 +14164,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else if (typeof window.__fokk_endBackgroundPlayback === 'function') {
                     window.__fokk_endBackgroundPlayback();
                 }
-                document.querySelectorAll('audio, video').forEach(function(m) {
-                    if (m && !m.ended && m.paused && m._fokkWasPlaying) {
-                        try { m.play().catch(function() {}); } catch (e) {}
-                    }
-                });
                 if (typeof window.__fokk_resyncPlayback === 'function') {
                     window.__fokk_resyncPlayback();
                 }
@@ -14127,10 +14213,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentTab = activeTab
         val webView = activeWebView
         if (!isMediaPlaying && !force) {
+            // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
                     var m = document.querySelector('video, audio');
-                    return !!(m && (!m.paused || m.currentTime > 0));
+                    return !!(m && !m.paused && !m.ended && m.currentTime > 0);
                 })();""".trimIndent()
             ) { result ->
                 if (result == "true") {
@@ -14824,7 +14911,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     override fun onSkipToNext() {
-                        nextMediaTrack()
+                        forwardMedia10()
                     }
 
                     override fun onSkipToPrevious() {
@@ -14845,7 +14932,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
                 setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+                isActive = true
             }
+            com.adshield.app.service.FokkMediaPlaybackService.activeSessionToken = mediaSession?.sessionToken
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MediaSession", e)
         }
@@ -14890,32 +14979,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
             updateMediaSessionPlaybackState(isPlaying = true)
+            updateMediaMetadata(currentMediaTitle, host)
             if (bgAudio) {
                 com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
             } else {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
+            extractAndApplyMediaArtwork(host)
         } else {
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
-            val runnable = Runnable {
-                if (!isMediaPlaying) {
-                    if (mediaWakeLock?.isHeld == true) {
-                        try { mediaWakeLock?.release() } catch (e: Exception) {}
-                    }
-                    // Release screen-on lock when no media is playing
-                    if (customView == null && !isFullscreenCustomView) {
-                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    }
-                    updateMediaSessionPlaybackState(isPlaying = false)
-                    com.adshield.app.service.FokkMediaPlaybackService.stop(this)
-                    val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    notificationManager?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
-                }
+
+            if (customView == null && !isFullscreenCustomView) {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            stopPlaybackRunnable = runnable
-            mainHandler.postDelayed(runnable, 2000L)
+            updateMediaSessionPlaybackState(isPlaying = false)
+            updateMediaMetadata(currentMediaTitle, host)
+            if (bgAudio) {
+                com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
+            } else {
+                updateMediaPlaybackNotification(isPlaying = false, title = currentMediaTitle)
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -14943,7 +15028,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     PlaybackState.ACTION_SKIP_TO_NEXT or
                     PlaybackState.ACTION_SKIP_TO_PREVIOUS or
                     PlaybackState.ACTION_FAST_FORWARD or
-                    PlaybackState.ACTION_REWIND
+                    PlaybackState.ACTION_REWIND or
+                    PlaybackState.ACTION_SEEK_TO
                 )
                 .setState(
                     if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
@@ -14951,9 +15037,81 @@ open class MediaHubActivity : AppCompatActivity() {
                     1.0f
                 )
             mediaSession?.setPlaybackState(stateBuilder.build())
-            mediaSession?.isActive = isPlaying
+            mediaSession?.isActive = true
+            com.adshield.app.service.FokkMediaPlaybackService.activeSessionToken = mediaSession?.sessionToken
         } catch (e: Exception) {
             Log.e(TAG, "Error updating MediaSession state", e)
+        }
+    }
+
+    private fun updateMediaMetadata(title: String, host: String, artBitmap: Bitmap? = null) {
+        try {
+            val displayTitle = if (title.isNotBlank()) title else "Media Playing"
+            val metaBuilder = android.media.MediaMetadata.Builder()
+                .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, displayTitle)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, host)
+                .putString(android.media.MediaMetadata.METADATA_KEY_ALBUM_ARTIST, host)
+            val art = artBitmap ?: com.adshield.app.service.FokkMediaPlaybackService.activeArtBitmap
+            if (art != null) {
+                metaBuilder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                metaBuilder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ART, art)
+            }
+            mediaSession?.setMetadata(metaBuilder.build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating MediaMetadata", e)
+        }
+    }
+
+    private fun extractAndApplyMediaArtwork(host: String) {
+        activeWebView?.evaluateJavascript(
+            """(function() {
+                var v = document.querySelector('video');
+                if (v && v.poster && v.poster.length > 5) return v.poster;
+                var og = document.querySelector('meta[property="og:image"]');
+                if (og && og.content && og.content.length > 5) return og.content;
+                var tw = document.querySelector('meta[name="twitter:image"]');
+                if (tw && tw.content && tw.content.length > 5) return tw.content;
+                return '';
+            })();""".trimIndent()
+        ) { resultJson ->
+            val raw = resultJson?.trim()?.removeSurrounding("\"")?.replace("\\/", "/")?.trim().orEmpty()
+            if (raw.isNotBlank() && raw != "null" && (raw.startsWith("http://") || raw.startsWith("https://"))) {
+                java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                    try {
+                        val url = java.net.URL(raw)
+                        val conn = url.openConnection() as java.net.HttpURLConnection
+                        conn.connectTimeout = 3000
+                        conn.readTimeout = 3000
+                        conn.instanceFollowRedirects = true
+                        conn.inputStream.use { stream ->
+                            val decoded = BitmapFactory.decodeStream(stream)
+                            if (decoded != null) {
+                                val maxDim = maxOf(decoded.width, decoded.height)
+                                val bmp = if (maxDim > 512) {
+                                    val scale = 512f / maxDim
+                                    Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt(), (decoded.height * scale).toInt(), true)
+                                } else {
+                                    decoded
+                                }
+                                runOnUiThread {
+                                    com.adshield.app.service.FokkMediaPlaybackService.activeArtBitmap = bmp
+                                    updateMediaMetadata(currentMediaTitle, host, bmp)
+                                    if (isMediaPlaying) {
+                                        com.adshield.app.service.FokkMediaPlaybackService.start(
+                                            this@MediaHubActivity,
+                                            currentMediaTitle,
+                                            host,
+                                            isPlaying = true
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.d(TAG, "Could not fetch media poster: ${e.message}")
+                    }
+                }
+            }
         }
     }
 
@@ -15031,13 +15189,47 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun rewindMedia10() {
         activeWebView?.evaluateJavascript(
-            "if (typeof window.__fokk_mediaSeek === 'function') { window.__fokk_mediaSeek(-10); } else { var v = document.querySelector('video'); if (v) v.currentTime = Math.max(0, v.currentTime - 10); }", null
+            """(function(){
+                if (typeof window.__fokk_mediaSeek === 'function') {
+                    window.__fokk_mediaSeek(-10);
+                    return;
+                }
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    var v = vids[i];
+                    if (!v.paused || v.currentTime > 0) {
+                        v.currentTime = Math.max(0, v.currentTime - 10);
+                        return;
+                    }
+                }
+                var v0 = document.querySelector('video');
+                if (v0) v0.currentTime = Math.max(0, v0.currentTime - 10);
+            })();""".trimIndent(), null
         )
     }
 
     private fun forwardMedia10() {
         activeWebView?.evaluateJavascript(
-            "if (typeof window.__fokk_mediaSeek === 'function') { window.__fokk_mediaSeek(10); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
+            """(function(){
+                if (typeof window.__fokk_mediaSeek === 'function') {
+                    window.__fokk_mediaSeek(10);
+                    return;
+                }
+                var vids = document.querySelectorAll('video');
+                for (var i = 0; i < vids.length; i++) {
+                    var v = vids[i];
+                    if (!v.paused || v.currentTime > 0) {
+                        var dur = isFinite(v.duration) ? v.duration : (v.currentTime + 10);
+                        v.currentTime = Math.min(dur, v.currentTime + 10);
+                        return;
+                    }
+                }
+                var v0 = document.querySelector('video');
+                if (v0) {
+                    var dur = isFinite(v0.duration) ? v0.duration : (v0.currentTime + 10);
+                    v0.currentTime = Math.min(dur, v0.currentTime + 10);
+                }
+            })();""".trimIndent(), null
         )
     }
 

@@ -52047,9 +52047,15 @@ $popup,domain=07c225f3.online|content-loader.com|css-load.com|html-load.cc|html-
 ||xhaccess.com^*/vast?
 ||xhamster.com*/vast?
 ||xhamster.desi*/vast?
+||xhamster*.com*/vast?
+||xhamster*.desi*/vast?
 ||xhamster2.com*/vast?
 ||xhamster3.com*/vast?
 ||xhamster42.desi*/vast?
+||xhamster44.desi*/vast?
+||xhamster46.desi*/vast?
+||xhamster*.com/ad/*
+||xhamster*.desi/ad/*
 ||xhand.com/player/html.php?aid=
 ||xhcdn.com/site/*/ntvb.gif
 ||xis.vipergirls.to^

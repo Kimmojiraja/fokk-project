@@ -1005,23 +1005,25 @@
     window.__fokk_beginBackgroundPlayback = function() {
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
-            if (!media.ended && (!media.paused || media.currentTime > 0)) {
+            // ONLY track media that was actively playing (!media.paused && !media.ended)
+            // NEVER resume media that the user explicitly paused!
+            if (!media.paused && !media.ended && media.currentTime > 0) {
                 fokkBackgroundMedia.add(media);
             }
         });
         window.__fokk_is_background = true;
-        fokkBackgroundMedia.forEach(function(media) {
-            if (media.paused && !media.ended) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
         return fokkBackgroundMedia.size > 0;
     };
     try {
         const originalPause = HTMLMediaElement.prototype.pause;
         HTMLMediaElement.prototype.pause = function() {
-            if (window.__fokk_is_background && !this.ended && (fokkBackgroundMedia.has(this) || fokkBackgroundMedia.size === 0)) {
-                // Background playback is active: suppress automatic pauses from web players
+            if (!window.__fokk_is_background) {
+                this._fokkWasPlaying = false;
+                fokkBackgroundMedia.delete(this);
+                return originalPause.apply(this, arguments);
+            }
+            if (fokkBackgroundMedia.has(this) && !this.ended) {
+                // Background playback is active: suppress automatic suspension pauses from browser
                 return;
             }
             return originalPause.apply(this, arguments);
@@ -1030,37 +1032,18 @@
     window.__fokk_prepareBackgroundPlayback = function() {
         let hasLiveMedia = false;
         window.__fokk_is_background = true;
-        document.querySelectorAll('audio, video').forEach(function(media) {
-            if (!media.ended && (!media.paused || media.currentTime > 0)) {
-                media._fokkWasPlaying = true;
-                fokkBackgroundMedia.add(media);
-            }
-        });
         Array.from(fokkBackgroundMedia).forEach(function(media) {
-            if (media.ended) {
+            if (media.ended || media.paused) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
             if (!media.isConnected) return;
-            if (media.paused) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
         });
         return hasLiveMedia;
     };
     window.__fokk_returnToForeground = function() {
         window.__fokk_is_background = false;
-        fokkBackgroundMedia.forEach(function(media) {
-            if (media && !media.ended && media.paused) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
-        document.querySelectorAll('audio, video').forEach(function(media) {
-            if (media && !media.ended && media.paused && media._fokkWasPlaying) {
-                try { media.play().catch(function() {}); } catch (e) {}
-            }
-        });
     };
     window.__fokk_endBackgroundPlayback = function() {
         window.__fokk_returnToForeground();
@@ -1885,11 +1868,13 @@
         // 4. Fast-forward and complete dedicated ad video elements
         const adVideos = document.querySelectorAll(
             'video.ad-video, video.ad-interrupting, video[class*="preroll" i], ' +
-            'video[src*="ad_"], video[src*="vast"], ' +
+            'video[src*="ad_"], video[src*="vast"], video[src*="preroll"], ' +
             '.ad-container video, .ad-overlay video, ' +
             '[class*="ad-showing" i] video, [class*="ad-playing" i] video, ' +
             '.vjs-ad-playing video, [id*="ad-container" i] video, ' +
-            '.mgp_ad_video, .tj-ad-video, [class*="fluid_ad" i] video'
+            '.mgp_ad_video, .tj-ad-video, [class*="fluid_ad" i] video, ' +
+            '.fp_ad_video, [class*="vast" i] video, [id*="vast" i] video, ' +
+            '[class*="player-ad" i] video, [class*="video-ad" i] video'
         );
         for (let v = 0; v < adVideos.length; v++) {
             const vid = adVideos[v];
@@ -1897,6 +1882,7 @@
             try {
                 if (!vid.paused && !vid.ended) {
                     vid.muted = true;
+                    vid.playbackRate = 16.0;
                     if (isFinite(vid.duration) && vid.duration > 0) {
                         vid.currentTime = vid.duration;
                     } else {
@@ -1906,6 +1892,46 @@
                 }
             } catch (e) {}
         }
+
+        // 4b. Catch active preroll ads inside player containers displaying countdown or ad notice
+        try {
+            const playerContainers = document.querySelectorAll(
+                '.video-player, [class*="player" i], [id*="player" i], .mgp_player, .xh-player, .xplayer'
+            );
+            for (let p = 0; p < playerContainers.length; p++) {
+                const pc = playerContainers[p];
+                if (pc.closest && pc.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
+                const hasAdIndicator = pc.querySelector(
+                    '[class*="ad-notice" i], [class*="ad-countdown" i], [class*="ad-timer" i], ' +
+                    '[class*="ad-indicator" i], [class*="ad-info" i], [id*="ad-countdown" i], ' +
+                    '[class*="skip-countdown" i], [class*="ad_message" i], [class*="vast-" i], ' +
+                    '.video-ads, [class*="preroll" i], [class*="ad-showing" i], [class*="ad-playing" i], ' +
+                    '.mgp_ad, .tj-ad'
+                ) || (function() {
+                    const text = (pc.innerText || '').slice(0, 400);
+                    return /skip\s*in\s*\d+|ad\s*\d+\s*of\s*\d+|advertisement|video\s*will\s*play\s*after/i.test(text);
+                })();
+
+                if (hasAdIndicator) {
+                    const videos = pc.querySelectorAll('video');
+                    for (let vi = 0; vi < videos.length; vi++) {
+                        const v = videos[vi];
+                        try {
+                            if (!v.paused && !v.ended) {
+                                v.muted = true;
+                                v.playbackRate = 16.0;
+                                if (isFinite(v.duration) && v.duration > 0) {
+                                    v.currentTime = v.duration;
+                                } else {
+                                    v.currentTime = 999999;
+                                }
+                                v.dispatchEvent(new Event('ended'));
+                            }
+                        } catch (e) {}
+                    }
+                }
+            }
+        } catch (e) {}
 
         // 5. Clean up lingering preroll/ad overlays inside player containers
         document.querySelectorAll(
@@ -1920,7 +1946,8 @@
     if (!window.location.hostname.includes('youtube.com')) {
         const host = window.location.hostname;
         if (!host.includes('twitter.com') && !host.includes('x.com') && !host.includes('instagram.com') && !host.includes('reddit.com') && !host.includes('yahoo.com') && !host.includes('yimg.com')) {
-            setInterval(runUniversalVideoAdSkipper, 800);
+            setInterval(runUniversalVideoAdSkipper, 200);
+            document.addEventListener('timeupdate', runUniversalVideoAdSkipper, { capture: true, passive: true });
             document.addEventListener('loadeddata', runUniversalVideoAdSkipper, { capture: true, passive: true });
             document.addEventListener('playing', runUniversalVideoAdSkipper, { capture: true, passive: true });
         }

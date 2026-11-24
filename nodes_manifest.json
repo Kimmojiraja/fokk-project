@@ -90,23 +90,6 @@
       "verified": true
     },
     {
-      "host": "69.55.49.177",
-      "port": 38182,
-      "country": "US",
-      "city": "North Bergen",
-      "type": "socks5",
-      "tier": "balanced",
-      "ingress_relay": false,
-      "supports_dual_hop": false,
-      "tls": false,
-      "sni": "",
-      "username": "",
-      "password": "",
-      "latency_ms": 2448,
-      "quality_score": 18,
-      "verified": true
-    },
-    {
       "host": "101.36.104.239",
       "port": 10808,
       "country": "JP",

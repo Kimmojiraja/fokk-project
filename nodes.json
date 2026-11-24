@@ -42,15 +42,6 @@
         "city": "Miami",
         "latencyMs": 1939,
         "supportsDualHop": true
-      },
-      {
-        "host": "69.55.49.177",
-        "port": 38182,
-        "isHttpConnect": false,
-        "country": "US",
-        "city": "North Bergen",
-        "latencyMs": 2448,
-        "supportsDualHop": false
       }
     ],
     "CA": [

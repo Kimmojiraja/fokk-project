@@ -47,7 +47,6 @@ MAX_LATENCY_MS = 6000          # realistic global threshold across continents
 CANDIDATE_POOL = [
     # Americas
     {"host": "45.61.188.134",   "port": 44499, "country": "US", "city": "Miami",        "type": "socks5", "ingress_relay": True},
-    {"host": "69.55.49.177",    "port": 38182, "country": "US", "city": "North Bergen", "type": "socks5", "ingress_relay": True},
     {"host": "184.75.221.82",   "port": 3118,  "country": "CA", "city": "Montreal",     "type": "http",   "ingress_relay": False},
     # Europe
     {"host": "49.13.22.249",    "port": 10805, "country": "DE", "city": "Frankfurt",    "type": "socks5", "ingress_relay": False},
