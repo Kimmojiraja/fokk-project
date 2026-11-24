@@ -303,6 +303,49 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
+        <!-- Sticky Floating Tab Pill (visible only when top header is auto-collapsed on scroll) -->
+        <LinearLayout
+            android:id="@+id/layoutCollapsedHeaderPill"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_ai_pill"
+            android:clickable="true"
+            android:elevation="6dp"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginEnd="6dp"
+                android:src="@drawable/ic_fokk_ai_logo"
+                android:scaleType="fitCenter"
+                android:contentDescription="Fokk AI" />
+
+            <TextView
+                android:id="@+id/textCollapsedHeaderTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Ask AI"
+                android:textColor="#F8FAFC"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_marginStart="4dp"
+                android:src="@drawable/ic_expand"
+                app:tint="#94A3B8"
+                android:contentDescription="Expand Header" />
+        </LinearLayout>
+
         <!-- SECTION 1: SUMMARY MODE -->
         <androidx.core.widget.NestedScrollView
             android:id="@+id/layoutAiSummarySection"
@@ -1597,9 +1640,9 @@
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:layout_marginEnd="8dp"
-                            android:background="@drawable/bg_voice_circle"
+                            android:background="@drawable/bg_circle_btn_dark"
                             android:src="@drawable/ic_add"
-                            app:tint="#06080D"
+                            app:tint="#F8FAFC"
                             android:scaleType="centerInside"
                             android:padding="8dp"
                             android:contentDescription="Input Options" />
@@ -1608,9 +1651,9 @@
                             android:id="@+id/btnAiVoiceInput"
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:background="@drawable/bg_voice_circle"
+                            android:background="@drawable/bg_circle_btn_dark"
                             android:src="@drawable/ic_mic"
-                            app:tint="#06080D"
+                            app:tint="#F8FAFC"
                             android:scaleType="centerInside"
                             android:padding="8dp"
                             android:contentDescription="Voice Input" />
@@ -1624,7 +1667,7 @@
                             android:id="@+id/btnSendAiQuestion"
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:background="@drawable/bg_voice_circle"
+                            android:background="@drawable/bg_circle_btn_accent"
                             android:src="@drawable/ic_send"
                             app:tint="#06080D"
                             android:scaleType="centerInside"
@@ -1636,11 +1679,12 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="7dp"
+                    android:layout_marginTop="5dp"
+                    android:layout_marginBottom="2dp"
                     android:gravity="center"
                     android:text="Fokk AI can make mistakes. Always verify important claims with primary sources."
-                    android:textColor="#526075"
-                    android:textSize="10.5sp" />
+                    android:textColor="#475569"
+                    android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>

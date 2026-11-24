@@ -142,6 +142,13 @@ object FokkAiEngine {
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
+        // Strip any unescaped or leaked raw HTML tags, anchors, fonts, and entities
+        s = s.replace(Regex("(?i)<a\\s+href=[\"'][^\"']*[\"'][^>]*>(.*?)</a>"), "$1")
+        s = s.replace(Regex("(?i)<font[^>]*>(.*?)</font>"), "$1")
+        s = s.replace(Regex("(?i)<[^>]+?>"), " ")
+        s = s.replace("&nbsp;", " ")
+        s = s.replace("&amp;", "&")
+        s = s.replace("&quot;", "\"")
         return stripEmojis(cleanDropCaps(s)).trim()
     }
 

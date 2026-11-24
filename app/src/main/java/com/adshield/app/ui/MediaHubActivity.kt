@@ -9220,6 +9220,9 @@ open class MediaHubActivity : AppCompatActivity() {
             applyLightThemeToSheet(b.root, dialog)
         }
 
+        val appVer = AppUpdateManager.getCurrentVersionName(this).ifBlank { "3.2.4" }
+        b.textAboutVersion.text = "Version $appVer (Multi-Platform)"
+
         b.btnCloseAboutCommunity.setOnClickListener { dialog.dismiss() }
 
         b.cardCheckUpdates.setOnClickListener {
@@ -10386,6 +10389,7 @@ open class MediaHubActivity : AppCompatActivity() {
             activeAiSummarySheetDialog = sheetDialog
             val activeStreamHandlers = mutableListOf<Pair<Handler, Runnable>>()
             val activeChatListenChips = mutableMapOf<String, TextView>()
+            val activeChatListenButtons = mutableMapOf<String, ImageView>()
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
             sheetDialog.setContentView(sheetBinding.root)
@@ -10430,6 +10434,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
                 sheetBinding.dividerGhostAi.setBackgroundColor(divColor)
+                sheetBinding.layoutCollapsedHeaderPill.background = ContextCompat.getDrawable(this, R.drawable.bg_ai_pill_light)
+                sheetBinding.textCollapsedHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
             } else {
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
@@ -10517,6 +10523,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeStreamHandlers.forEach { (h, r) -> h.removeCallbacks(r) }
                 activeStreamHandlers.clear()
                 activeChatListenChips.clear()
+                activeChatListenButtons.clear()
                 if (ttsPlaybackState != 0) {
                     stopTextToSpeech()
                 }
@@ -10787,11 +10794,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.textTtsStatus.setTextColor(Color.parseColor("#64748B"))
                     sheetBinding.progressAudioBrief.progress = 0
                 }
-                // Sync Ask AI per-answer Listen/Stop chips cleanly
+                // Sync Ask AI per-answer Listen/Stop chips & buttons cleanly
                 activeChatListenChips.forEach { (tag, chipTv) ->
                     val active = state == 1 && sourceTag == tag
                     chipTv.text = if (active) "Stop" else "Listen"
                     chipTv.setTextColor(Color.parseColor(if (active) "#F87171" else "#94A3B8"))
+                }
+                activeChatListenButtons.forEach { (tag, btnIv) ->
+                    val active = state == 1 && sourceTag == tag
+                    btnIv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (active) "#38BDF8" else (if (isLight) "#64748B" else "#94A3B8")))
+                    btnIv.setImageResource(if (active) R.drawable.ic_pause_fill else R.drawable.ic_volume)
                 }
             }
             updateVoiceBtn()
@@ -10832,9 +10844,114 @@ open class MediaHubActivity : AppCompatActivity() {
             var askAiQuestionFunc: ((String) -> Unit)? = null
             var currentAiMode = initialTab
 
+            var isAiHeaderCollapsed = false
+            var isAiHeaderAnimating = false
+            var measuredAiHeaderHeight = 0
+
+            fun collapseAiHeader() {
+                if (isAiHeaderCollapsed || isAiHeaderAnimating) return
+                val headerView = sheetBinding.layoutAiTopFixedArea
+                val pillView = sheetBinding.layoutCollapsedHeaderPill
+                if (measuredAiHeaderHeight <= 0) {
+                    measuredAiHeaderHeight = headerView.height.coerceAtLeast((90 * density).toInt())
+                }
+                isAiHeaderAnimating = true
+
+                sheetBinding.textCollapsedHeaderTitle.text = when (currentAiMode) {
+                    0 -> "Summary"
+                    1 -> "Ask AI"
+                    else -> "Truth & Bias"
+                }
+
+                pillView.visibility = View.VISIBLE
+                pillView.alpha = 0f
+                pillView.animate().alpha(1f).setDuration(160L).start()
+
+                val anim = ValueAnimator.ofInt(headerView.height.coerceAtLeast(measuredAiHeaderHeight), 0).apply {
+                    duration = 180L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        val h = va.animatedValue as Int
+                        headerView.layoutParams.height = h
+                        headerView.alpha = (h.toFloat() / measuredAiHeaderHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        headerView.requestLayout()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            headerView.visibility = View.GONE
+                            isAiHeaderCollapsed = true
+                            isAiHeaderAnimating = false
+                        }
+                    })
+                }
+                anim.start()
+            }
+
+            fun expandAiHeader() {
+                if (!isAiHeaderCollapsed || isAiHeaderAnimating) return
+                val headerView = sheetBinding.layoutAiTopFixedArea
+                val pillView = sheetBinding.layoutCollapsedHeaderPill
+                isAiHeaderAnimating = true
+
+                pillView.animate().alpha(0f).setDuration(120L).withEndAction {
+                    pillView.visibility = View.GONE
+                }.start()
+
+                headerView.visibility = View.VISIBLE
+                val targetHeight = if (measuredAiHeaderHeight > 0) measuredAiHeaderHeight else (100 * density).toInt()
+
+                val anim = ValueAnimator.ofInt(headerView.height.coerceAtLeast(0), targetHeight).apply {
+                    duration = 180L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        val h = va.animatedValue as Int
+                        headerView.layoutParams.height = h
+                        headerView.alpha = (h.toFloat() / targetHeight).coerceIn(0f, 1f)
+                        headerView.requestLayout()
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: Animator) {
+                            headerView.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            headerView.alpha = 1f
+                            headerView.requestLayout()
+                            isAiHeaderCollapsed = false
+                            isAiHeaderAnimating = false
+                        }
+                    })
+                }
+                anim.start()
+            }
+
+            sheetBinding.layoutCollapsedHeaderPill.setOnClickListener {
+                expandAiHeader()
+            }
+
+            fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView) {
+                nsv.setOnScrollChangeListener(androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    val dy = scrollY - oldScrollY
+                    if (dy > 14 && scrollY > 70) {
+                        collapseAiHeader()
+                    } else if (dy < -14 || scrollY <= 20) {
+                        expandAiHeader()
+                    }
+                })
+            }
+
+            attachAutoCollapseListener(sheetBinding.layoutAiSummarySection)
+            attachAutoCollapseListener(sheetBinding.scrollAiChatResponses)
+            attachAutoCollapseListener(sheetBinding.layoutAiRealityAuditSection)
+
             // Clean 3-tab switching (Summary / Ask AI / Truth & Bias)
             fun switchAiMode(mode: Int) {
                 currentAiMode = mode
+                if (isAiHeaderCollapsed) {
+                    expandAiHeader()
+                }
+                sheetBinding.textCollapsedHeaderTitle.text = when (mode) {
+                    0 -> "Summary"
+                    1 -> "Ask AI"
+                    else -> "Truth & Bias"
+                }
                 val panels = listOf(
                     sheetBinding.layoutAiSummarySection,
                     sheetBinding.layoutAiChatSection,
@@ -11934,62 +12051,93 @@ open class MediaHubActivity : AppCompatActivity() {
                     return ssb
                 }
 
-                // 3. Action Row: Copy, Listen / Stop, Share (Item 2), Web Search
+                // 3. Sleek Minimal Action Row (Brave Leo & Opera AI style): Copy, Audio (+ speed badge), Share, Thumbs Up, Thumbs Down, Web Search
                 val actionRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     visibility = View.GONE
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (2 * density).toInt() }
-                }
-
-                fun makeActionChip(label: String, onClick: () -> Unit): TextView {
-                    return TextView(this@MediaHubActivity).apply {
-                        text = label
-                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                        textSize = 11.5f
-                        setTypeface(null, Typeface.BOLD)
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                        )
-                        setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (8 * density).toInt() }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener { onClick() }
+                    ).apply {
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (2 * density).toInt()
                     }
                 }
 
-                actionRow.addView(makeActionChip("Copy") {
+                fun makeIconButton(iconRes: Int, tooltip: String, onClick: (ImageView) -> Unit): ImageView {
+                    val iv = ImageView(this@MediaHubActivity).apply {
+                        setImageResource(iconRes)
+                        val defaultTint = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+                        imageTintList = ColorStateList.valueOf(defaultTint)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        background = ContextCompat.getDrawable(
+                            this@MediaHubActivity,
+                            if (isLight) R.drawable.bg_depth_selected_light else R.drawable.bg_circle_btn_dark
+                        )
+                        contentDescription = tooltip
+                        setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { onClick(this) }
+                    }
+                    return iv
+                }
+
+                actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Answer", cleanAnswerText))
-                    Toast.makeText(this@MediaHubActivity, "Copied", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                    iv.setImageResource(R.drawable.ic_check)
+                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
+                    iv.postDelayed({
+                        iv.setImageResource(R.drawable.ic_copy)
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                    }, 1500L)
                 })
 
                 val turnAudioTag = "chat_${System.nanoTime()}"
-                val listenChip = makeActionChip("Listen") {
+                var listenIv: ImageView? = null
+                listenIv = makeIconButton(R.drawable.ic_volume, "Listen aloud") { iv ->
                     if (ttsPlaybackState == 1 && ttsCurrentSourceTag == turnAudioTag) {
                         stopTextToSpeech()
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        iv.setImageResource(R.drawable.ic_volume)
                     } else {
                         startTextToSpeech(cleanAnswerText, turnAudioTag)
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                        iv.setImageResource(R.drawable.ic_pause_fill)
                     }
                 }
-                activeChatListenChips[turnAudioTag] = listenChip
-                actionRow.addView(listenChip)
+                activeChatListenButtons[turnAudioTag] = listenIv
+                actionRow.addView(listenIv)
 
-                var speedChip: TextView? = null
-                speedChip = makeActionChip(if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x") {
-                    val newRate = cycleTtsSpeechRate()
-                    speedChip?.text = if (newRate == 1.0f) "1x" else "${newRate}x"
+                val speedBadge = TextView(this@MediaHubActivity).apply {
+                    text = if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x"
+                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                    textSize = 10.5f
+                    setTypeface(null, Typeface.BOLD)
+                    background = ContextCompat.getDrawable(
+                        this@MediaHubActivity,
+                        if (isLight) R.drawable.bg_depth_selected_light else R.drawable.bg_circle_btn_dark
+                    )
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (28 * density).toInt()).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        val newRate = cycleTtsSpeechRate()
+                        text = if (newRate == 1.0f) "1x" else "${newRate}x"
+                    }
                 }
-                actionRow.addView(speedChip)
+                actionRow.addView(speedBadge)
 
-                actionRow.addView(makeActionChip("Share") {
+                actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
                     val shareBody = "Q: $question\n\nA: $cleanAnswerText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -11999,7 +12147,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     startActivity(Intent.createChooser(sendIntent, "Share Fokk AI Answer"))
                 })
 
-                actionRow.addView(makeActionChip("Web Search") {
+                actionRow.addView(makeIconButton(R.drawable.ic_thumb_up, "Helpful") { iv ->
+                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                    Toast.makeText(this@MediaHubActivity, "Feedback recorded: Helpful", Toast.LENGTH_SHORT).show()
+                })
+
+                actionRow.addView(makeIconButton(R.drawable.ic_thumb_down, "Not helpful") { iv ->
+                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#F87171"))
+                    Toast.makeText(this@MediaHubActivity, "Feedback noted", Toast.LENGTH_SHORT).show()
+                })
+
+                actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
                     pendingAiReturnState = AiSourceReturnState(
                         originalTabIndex = activeTabIndex,
                         openedNewTab = true,
@@ -12284,6 +12442,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (cleanQuery.isBlank()) return
                 sheetBinding.editAiUserQuestion.text?.clear()
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
+                sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
+                sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
 
                 val attachedBmp = stagedAttachmentBitmap
                 val attachedDoc = stagedDocumentText
@@ -12461,6 +12621,8 @@ open class MediaHubActivity : AppCompatActivity() {
             // Restore persisted Ask AI conversation turns for this page/session (seamless return after clicking sources!)
             if (chatSession.turns.isNotEmpty()) {
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
+                sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
+                sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
                 chatSession.turns.forEach { savedTurn ->
                     chatHistory.add(Pair(savedTurn.question, savedTurn.answer))
                     val turnBox = buildUserTurnContainer(savedTurn.question)
@@ -12602,6 +12764,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 Pair("Who Wrote This", "Who is the author or publisher, and what is their stance or background?"),
                 Pair("Counter Perspectives", "What are the strongest counterarguments or alternate viewpoints on this topic?")
             )
+
+            val hasActiveChatTurns = chatSession.turns.isNotEmpty()
+            sheetBinding.scrollAiQuickPromptChips.visibility = if (hasActiveChatTurns) View.GONE else View.VISIBLE
+            sheetBinding.layoutChatScopeIndicator.visibility = if (hasActiveChatTurns) View.GONE else View.VISIBLE
 
             sheetBinding.layoutAiQuickPromptChips.removeAllViews()
             for ((label, promptQuery) in quickPrompts) {
