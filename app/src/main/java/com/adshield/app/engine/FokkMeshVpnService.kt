@@ -201,7 +201,8 @@ class FokkMeshVpnService : VpnService() {
         try {
             // Device-Wide Ad & Tracker DNS Firewall: block known ad/tracker domains in <1ms with NXDOMAIN
             val qname = parseDnsQueryName(dnsQuery)
-            if (qname.isNotEmpty() && com.adshield.app.model.BlocklistEngine.isDomainBlocked(qname)) {
+            val blocklist = (application as? com.adshield.app.AdShieldApp)?.blocklistEngine
+            if (qname.isNotEmpty() && blocklist?.isDomainBlocked(qname) == true) {
                 val nxResp = buildNxDomainResponse(dnsQuery)
                 if (nxResp != null && isRunning.get()) {
                     val totalLen = 20 + 8 + nxResp.size
