@@ -4050,6 +4050,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 }
                 setBridgeEnabled(view, pageUrl)
+                if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
+                    val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
+                    view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
+                }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
@@ -4170,6 +4174,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 super.onPageFinished(view, pageUrl)
                 if (view != null && pageUrl != null) pageUrlsByWebView[view] = pageUrl
                 setBridgeEnabled(view, pageUrl)
+                if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
+                    val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
+                    view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
+                }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
@@ -9215,6 +9223,11 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         b.btnSaveStreamToVault.setOnClickListener {
+            if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                Toast.makeText(this, "Offline Stream Vault is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                showVpnProDialog()
+                return@setOnClickListener
+            }
             val mediaUrl = stream?.url.orEmpty().ifBlank { activeTab?.url.orEmpty() }
             if (mediaUrl.isNotBlank() && !mediaUrl.contains("android_asset")) {
                 FokkMediaVault.addItem(
@@ -9896,7 +9909,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val itemBinding = com.adshield.app.databinding.ItemVpnLocationBinding.inflate(inflater, b.countryLocationsContainer, false)
             itemBinding.imgFlag.setImageDrawable(com.adshield.app.engine.VpnEngine.getCountryFlagDrawable(this, country.code))
             itemBinding.textTitle.text = country.name
-            itemBinding.textSubtitle.text = country.subtitle
+            itemBinding.textSubtitle.visibility = View.GONE
             // These rows are created after the sheet-wide light-theme pass. Give
             // their dynamically created labels the same accessible light palette.
             if (isAppInLightMode()) {
@@ -11058,16 +11071,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (trackChatUserScroll) {
                         val child = nsv.getChildAt(0)
                         val distanceFromBottom = if (child != null) child.bottom - (scrollY + nsv.height) else 0
-                        if (dy < -6) {
+                        if (dy < -4) {
                             userScrolledUpDuringStream = true
                         } else if (distanceFromBottom < (36 * density).toInt()) {
                             userScrolledUpDuringStream = false
                         }
-                    }
-                    if (dy > 14 && scrollY > 70) {
-                        collapseAiHeader()
-                    } else if (dy < -14 || scrollY <= 20) {
-                        expandAiHeader()
                     }
                 })
             }
@@ -12549,7 +12557,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else {
                     var currentWordIndex = 0
                     val streamedBuilder = StringBuilder()
-                    val streamStep = maxOf(2, words.size / 26)
+                    val streamStep = maxOf(6, words.size / 10)
                     val streamHandler = Handler(Looper.getMainLooper())
                     lateinit var streamRunnable: Runnable
                     streamRunnable = Runnable {
@@ -12565,7 +12573,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         if (!isDone) {
                             scrollChatToBottomIfNearEnd(smooth = false)
-                            streamHandler.postDelayed(streamRunnable, 24L)
+                            streamHandler.postDelayed(streamRunnable, 42L)
                         } else {
                             aTv.text = buildInteractiveSpanned(cleanAnswerText)
                             actionRow.visibility = View.VISIBLE
@@ -12890,16 +12898,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         BrowserSearchResult(it.title, it.url, it.domain, it.snippet, it.sourceType, it.timestamp)
                     }
 
+                    val attachPage = !isInternalOrHomePage && isReferentialQuery
                     val (answer, followUps) = FokkAiEngine.queryInteractiveResearch(
                         context = this@MediaHubActivity,
                         userQuery = cleanQuery,
-                        pageTitle = if (isInternalOrHomePage) "" else title,
-                        pageHost = if (isInternalOrHomePage) "" else sourceHost,
-                        pageContext = pageCtx,
+                        pageTitle = if (attachPage) title else "",
+                        pageHost = if (attachPage) sourceHost else "",
+                        pageContext = if (attachPage) pageCtx else "",
                         externalSources = sources,
-                        pageAuthor = if (isInternalOrHomePage) "" else pageAuthor,
-                        pagePublished = if (isInternalOrHomePage) "" else pagePublished,
-                        pageUrl = if (isInternalOrHomePage) "" else activeUrl,
+                        pageAuthor = if (attachPage) pageAuthor else "",
+                        pagePublished = if (attachPage) pagePublished else "",
+                        pageUrl = if (attachPage) activeUrl else "",
                         conversationHistory = historySnapshot,
                         attachedImageBase64 = base64Img
                     )

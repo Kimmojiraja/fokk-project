@@ -357,20 +357,28 @@ object FokkSearchAggregator {
 
         val finalResults = coroutineScope {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
-            val isNewsIntent = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prime minister|president|ceo)\b""")
+            val isMatchupQuery = Regex("""\bvs\.?\b""").containsMatchIn(qLower) &&
+                !Regex("""\b(react|vue|angular|python|java|kotlin|android|ios|iphone|samsung|mac|windows|laptop|gpu|cpu|framework|database|sql)\b""").containsMatchIn(qLower)
+            val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prime minister|president|ceo)\b""")
                 .containsMatchIn(qLower)
             val isGuideOrListIntent = !isNewsIntent && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
 
+            val effectivePrimaryQuery = if (isMatchupQuery && !qLower.contains("score") && !qLower.contains("result")) {
+                "$primaryQuery score result"
+            } else {
+                primaryQuery
+            }
+
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
-            val googleNewsDeferreds = searchVariants.take(2).map { q ->
+            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
                 async { fetchGoogleNews(q, max = 5) }
             }
-            val bingNewsDeferreds = searchVariants.take(2).map { q ->
+            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
                 async { fetchBingNews(q, max = 5) }
             }
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(primaryQuery, max = 6) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6) }
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 

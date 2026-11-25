@@ -48,8 +48,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Zero-lag Smart-Cloak Free · Live Verified Mesh Pro"
-                    android:textColor="#38BDF8"
+                    android:text="Choose your connection mode"
+                    android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -131,9 +131,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Full native speed · Encrypted WebView DoH + TLS SNI bypass"
+                    android:text="Fast, private browsing"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageView
@@ -216,9 +217,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Masks your IP via fastest verified dual-hop Fokk Mesh relay"
+                    android:text="Auto fastest route"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageView
@@ -290,9 +292,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Split-trust RFC 9458 oblivious edge worker · Zero logs"
+                    android:text="Fast edge route"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageView
@@ -365,9 +368,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Relay through your own desktop PC · Dedicated unbannable IP"
+                    android:text="Pair desktop PC"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageView
