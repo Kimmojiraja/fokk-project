@@ -143,6 +143,8 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Brave adblock-rust Native JNI Content Blocker
     implementation("io.github.mlm-games:adblock:0.1.3")
+    // Zero-permission lightweight QR / Barcode scanner
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

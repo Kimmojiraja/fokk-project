@@ -6475,14 +6475,21 @@ open class MediaHubActivity : AppCompatActivity() {
         trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
+        dialog.setOnShowListener {
+            dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
         val isLight = isAppInLightMode()
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
-            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0284C7"))
-            sheetBinding.btnAddUserscript.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0F172A"))
+            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnBrowseGreasyFork.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
             sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#059669"))
             sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#059669"))
-            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnSaveExtensions.setTextColor(Color.parseColor("#0F172A"))
         }
 
         val density = resources.displayMetrics.density
@@ -6491,6 +6498,38 @@ open class MediaHubActivity : AppCompatActivity() {
         val titleCol = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
         val subCol = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
         val delTint = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        var currentExtTab = 0
+
+        fun updateSubtitle() {
+            val sCount = com.adshield.app.engine.UserscriptEngine.getUserscripts(this).count { it.enabled }
+            val fCount = com.adshield.app.engine.UserscriptEngine.getFilterLists(this).count { it.enabled }
+            sheetBinding.textExtensionsSubtitle.text = "$sCount active scripts  •  $fCount custom lists"
+        }
+
+        fun selectExtTab(tab: Int) {
+            currentExtTab = tab
+            val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_engine_capsule
+            val selTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+            val unselTxt = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+
+            val tabsList = listOf(
+                sheetBinding.btnExtTabScripts,
+                sheetBinding.btnExtTabFilters,
+                sheetBinding.btnExtTabShields
+            )
+            tabsList.forEachIndexed { idx, tv ->
+                if (idx == tab) {
+                    tv.setBackgroundResource(selBg)
+                    tv.setTextColor(selTxt)
+                } else {
+                    tv.background = null
+                    tv.setTextColor(unselTxt)
+                }
+            }
+            sheetBinding.panelExtScripts.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            sheetBinding.panelExtFilters.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            sheetBinding.panelExtShields.visibility = if (tab == 2) View.VISIBLE else View.GONE
+        }
 
         fun renderUserscripts() {
             sheetBinding.layoutUserscriptsList.removeAllViews()
@@ -6503,12 +6542,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(cardBg)
-                        cornerRadius = 12f * density
+                        cornerRadius = 14f * density
                         setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val statusDot = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), (8 * density).toInt()).apply {
+                        marginEnd = (10 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (script.enabled) "#34D399" else "#64748B"))
                     }
                 }
                 val col = LinearLayout(this).apply {
@@ -6520,7 +6568,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvName = TextView(this).apply {
                     text = "${script.name}  v${script.version}"
                     setTextColor(titleCol)
-                    textSize = 13f
+                    textSize = 13.5f
                     setTypeface(null, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -6528,9 +6576,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvMeta = TextView(this).apply {
                     text = script.description.ifBlank { script.matches.joinToString(", ") }
                     setTextColor(subCol)
-                    textSize = 11f
+                    textSize = 11.5f
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, (2 * density).toInt(), 0, 0)
                 }
                 col.addView(tvName)
                 col.addView(tvMeta)
@@ -6539,6 +6588,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     isChecked = script.enabled
                     setOnCheckedChangeListener { _, checked ->
                         com.adshield.app.engine.UserscriptEngine.setUserscriptEnabled(this@MediaHubActivity, script.id, checked)
+                        (statusDot.background as? android.graphics.drawable.GradientDrawable)?.setColor(
+                            Color.parseColor(if (checked) "#34D399" else "#64748B")
+                        )
+                        updateSubtitle()
                     }
                 }
                 val delBtn = ImageButton(this).apply {
@@ -6555,14 +6608,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             com.adshield.app.engine.UserscriptEngine.deleteUserscript(this@MediaHubActivity, script.id)
                             renderUserscripts()
+                            updateSubtitle()
                         }
                     }
                 }
+                card.addView(statusDot)
                 card.addView(col)
                 card.addView(sw)
                 card.addView(delBtn)
                 sheetBinding.layoutUserscriptsList.addView(card)
             }
+            updateSubtitle()
         }
 
         fun renderFilterLists() {
@@ -6576,11 +6632,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(cardBg)
-                        cornerRadius = 12f * density
+                        cornerRadius = 14f * density
                         setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
                     }
                 }
@@ -6593,17 +6649,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvName = TextView(this).apply {
                     text = fl.name
                     setTextColor(titleCol)
-                    textSize = 13f
+                    textSize = 13.5f
                     setTypeface(null, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 val tvMeta = TextView(this).apply {
-                    text = "${fl.domainCount} domains  •  ${fl.url}"
+                    text = "${fl.domainCount} blocked domains"
                     setTextColor(subCol)
-                    textSize = 11f
+                    textSize = 11.5f
                     maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, (2 * density).toInt(), 0, 0)
                 }
                 col.addView(tvName)
                 col.addView(tvMeta)
@@ -6612,6 +6668,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     isChecked = fl.enabled
                     setOnCheckedChangeListener { _, checked ->
                         com.adshield.app.engine.UserscriptEngine.setFilterListEnabled(this@MediaHubActivity, fl.id, checked)
+                        updateSubtitle()
                     }
                 }
                 val delBtn = ImageButton(this).apply {
@@ -6628,6 +6685,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             com.adshield.app.engine.UserscriptEngine.deleteFilterList(this@MediaHubActivity, fl.id)
                             renderFilterLists()
+                            updateSubtitle()
                         }
                     }
                 }
@@ -6636,10 +6694,39 @@ open class MediaHubActivity : AppCompatActivity() {
                 card.addView(delBtn)
                 sheetBinding.layoutFilterLists.addView(card)
             }
+            updateSubtitle()
         }
 
+        fun importPresetList(url: String, label: String) {
+            Toast.makeText(this, "Importing $label...", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, url, label)
+                res.onSuccess { fl ->
+                    renderFilterLists()
+                    Toast.makeText(this@MediaHubActivity, "Imported $label (${fl.domainCount} domains)", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MediaHubActivity, "Failed to import $label: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        selectExtTab(0)
         renderUserscripts()
         renderFilterLists()
+
+        sheetBinding.btnExtTabScripts.setOnClickListener { if (currentExtTab != 0) selectExtTab(0) }
+        sheetBinding.btnExtTabFilters.setOnClickListener { if (currentExtTab != 1) selectExtTab(1) }
+        sheetBinding.btnExtTabShields.setOnClickListener { if (currentExtTab != 2) selectExtTab(2) }
+
+        sheetBinding.btnPresetEasyList.setOnClickListener {
+            importPresetList("https://easylist.to/easylist/easylist.txt", "EasyList")
+        }
+        sheetBinding.btnPresetAdGuard.setOnClickListener {
+            importPresetList("https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", "AdGuard DNS Filter")
+        }
+        sheetBinding.btnPresetPeterLowe.setOnClickListener {
+            importPresetList("https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", "Peter Lowe's List")
+        }
 
         sheetBinding.btnBrowseGreasyFork.setOnClickListener {
             dialog.dismiss()
@@ -6695,16 +6782,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         Toast.makeText(this, "Enter a valid http/https filter list URL", Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
-                    Toast.makeText(this, "Importing filter list...", Toast.LENGTH_SHORT).show()
-                    lifecycleScope.launch {
-                        val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, raw)
-                        res.onSuccess { fl ->
-                            renderFilterLists()
-                            Toast.makeText(this@MediaHubActivity, "Imported ${fl.domainCount} domains", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(this@MediaHubActivity, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
+                    importPresetList(raw, "")
                 }
                 .show()
         }
@@ -8328,7 +8406,7 @@ open class MediaHubActivity : AppCompatActivity() {
             b.btnToolSavedSummaries, b.rowBurnSession, b.btnToolDualScreen,
             b.btnToolThemes, b.btnToolAiSummary, b.btnToolAiBlocker,
             b.btnToolDiagnostics, b.btnToolDnsShield, b.btnToolMediaGrabber,
-            b.btnToolReadAloud
+            b.btnToolReadAloud, b.btnToolQrScanner, b.btnToolLiveSports
         ).forEach { row ->
             row.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
             for (i in 0 until row.childCount) {
@@ -8789,6 +8867,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     Toast.makeText(this, "Open a website to read aloud", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        sheetBinding.btnToolQrScanner.setOnClickListener {
+            dialog.dismiss()
+            startQrCodeScanner()
+        }
+
+        sheetBinding.btnToolLiveSports.setOnClickListener {
+            dialog.dismiss()
+            showLiveSportsSheet()
         }
 
         val activeVpnMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
@@ -16582,6 +16670,851 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWebView?.evaluateJavascript(
             "if (typeof window.__fokk_advancePlaylistOrQueue === 'function') { window.__fokk_advancePlaylistOrQueue(); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
         )
+    }
+
+    private fun startQrCodeScanner() {
+        try {
+            val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+                .enableAutoZoom()
+                .build()
+            val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, options)
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue?.trim().orEmpty()
+                    if (raw.isBlank()) return@addOnSuccessListener
+                    if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                        addNewTab(raw, isPrivate = activeTab?.isPrivate == true)
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("QR Code Scanned")
+                            .setMessage(raw)
+                            .setNegativeButton("Copy") { _, _ ->
+                                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cb?.setPrimaryClip(ClipData.newPlainText("QR", raw))
+                                Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                            }
+                            .setPositiveButton("Search") { _, _ ->
+                                addNewTab(currentSearchEngine.searchUrl + Uri.encode(raw), isPrivate = activeTab?.isPrivate == true)
+                            }
+                            .show()
+                    }
+                }
+                .addOnFailureListener {
+                    Toast.makeText(this, "QR scanner unavailable on this device", Toast.LENGTH_SHORT).show()
+                }
+        } catch (_: Exception) {
+            Toast.makeText(this, "QR scanner unavailable on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showLiveSportsSheet() {
+        if (!shouldOpenBottomSheet("live_sports")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("live_sports", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#0B101B"))
+            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+        val handle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((40 * density).toInt(), (4 * density).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (14 * density).toInt()
+            }
+            setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        val headerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val headerTv = TextView(this).apply {
+            text = "Live Sports Scoreboard"
+            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val subTv = TextView(this).apply {
+            text = "Real-time scores • Tap any match for details"
+            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+            textSize = 12f
+        }
+        headerCol.addView(headerTv)
+        headerCol.addView(subTv)
+
+        val customizeBtn = TextView(this).apply {
+            text = "Customize"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#152238"))
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+            }
+        }
+        headerRow.addView(headerCol)
+        headerRow.addView(customizeBtn)
+
+        val tabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * density).toInt()).apply {
+                topMargin = (10 * density).toInt()
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        tabsScroll.addView(tabsRow)
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (420 * density).toInt())
+            addView(listContainer)
+        }
+        root.addView(handle)
+        root.addView(headerRow)
+        root.addView(tabsScroll)
+        root.addView(scroll)
+        dialog.setContentView(root)
+
+        val allLeagues = listOf(
+            Triple("epl", "Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"),
+            Triple("ucl", "Champions", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard"),
+            Triple("laliga", "La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard"),
+            Triple("nba", "NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
+            Triple("nfl", "NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
+            Triple("f1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"),
+            Triple("mlb", "MLB", "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"),
+            Triple("atp", "Tennis", "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard")
+        )
+        val leagueLogoUrls = mapOf(
+            "epl" to "https://a.espncdn.com/i/leaguelogos/soccer/500/23.png",
+            "ucl" to "https://a.espncdn.com/i/leaguelogos/soccer/500/2.png",
+            "laliga" to "https://a.espncdn.com/i/leaguelogos/soccer/500/15.png",
+            "nba" to "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png",
+            "nfl" to "https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png",
+            "f1" to "https://a.espncdn.com/i/teamlogos/leagues/500/f1.png",
+            "mlb" to "https://a.espncdn.com/i/teamlogos/leagues/500/mlb.png",
+            "atp" to "https://a.espncdn.com/i/teamlogos/leagues/500/atp.png"
+        )
+        val sportsImageCache = HashMap<String, Bitmap>()
+        fun loadSportsImageAsync(iv: ImageView, urlStr: String) {
+            if (urlStr.isBlank()) return
+            sportsImageCache[urlStr]?.let { iv.setImageBitmap(it); return }
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bmp = runCatching {
+                    val c = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 4000; readTimeout = 4000
+                    }
+                    try {
+                        if (c.responseCode == 200) BitmapFactory.decodeStream(c.inputStream) else null
+                    } finally {
+                        runCatching { c.disconnect() }
+                    }
+                }.getOrNull()
+                if (bmp != null) {
+                    sportsImageCache[urlStr] = bmp
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        if (dialog.isShowing) iv.setImageBitmap(bmp)
+                    }
+                }
+            }
+        }
+        val prefKeySports = "fokk_custom_sports_leagues"
+        val defaultKeys = setOf("epl", "ucl", "nba", "f1")
+        var activeLeagues = allLeagues.filter {
+            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+            it.first in saved
+        }.ifEmpty { allLeagues.take(4) }
+
+        var selectedIdx = 0
+        val tabViews = mutableListOf<Pair<LinearLayout, TextView>>()
+
+        fun loadLeague(idx: Int) {
+            if (idx !in activeLeagues.indices) return
+            selectedIdx = idx
+            tabViews.forEachIndexed { i, (pill, tv) ->
+                val active = i == idx
+                pill.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(when {
+                        active && isLight -> "#0284C7"
+                        active -> "#1E293B"
+                        isLight -> "#E2E8F0"
+                        else -> "#131B2B"
+                    }))
+                    cornerRadius = 16f * density
+                }
+                tv.setTextColor(Color.parseColor(when {
+                    active -> "#FFFFFF"
+                    isLight -> "#475569"
+                    else -> "#94A3B8"
+                }))
+            }
+            listContainer.removeAllViews()
+            val loadingTv = TextView(this).apply {
+                text = "Loading live scores..."
+                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                gravity = Gravity.CENTER
+                setPadding(0, (32 * density).toInt(), 0, (32 * density).toInt())
+            }
+            listContainer.addView(loadingTv)
+
+            val endpoint = activeLeagues[idx].third
+            lifecycleScope.launch {
+                val events = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    var conn: java.net.HttpURLConnection? = null
+                    try {
+                        conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 6000
+                            readTimeout = 6000
+                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                        }
+                        if (conn.responseCode != 200) return@withContext emptyList<JSONObject>()
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val arr = JSONObject(body).optJSONArray("events") ?: return@withContext emptyList()
+                        val out = mutableListOf<JSONObject>()
+                        for (i in 0 until minOf(arr.length(), 18)) {
+                            out.add(arr.getJSONObject(i))
+                        }
+                        out
+                    } catch (_: Exception) {
+                        emptyList()
+                    } finally {
+                        runCatching { conn?.disconnect() }
+                    }
+                }
+                if (!dialog.isShowing) return@launch
+                listContainer.removeAllViews()
+                if (events.isEmpty()) {
+                    listContainer.addView(TextView(this@MediaHubActivity).apply {
+                        text = "No active matches right now."
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        gravity = Gravity.CENTER
+                        setPadding(0, (32 * density).toInt(), 0, (32 * density).toInt())
+                    })
+                    return@launch
+                }
+
+                val cardBg = Color.parseColor(if (isLight) "#FFFFFF" else "#131B2B")
+                val cardStroke = Color.parseColor(if (isLight) "#E2E8F0" else "#1F2A3E")
+                val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9")
+                val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+                val logoCache = HashMap<String, Bitmap>()
+
+                fun loadTeamLogoAsync(iv: ImageView, urlStr: String) {
+                    if (urlStr.isBlank()) return
+                    logoCache[urlStr]?.let { iv.setImageBitmap(it); return }
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val bmp = runCatching {
+                            val c = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 4000; readTimeout = 4000
+                            }
+                            try {
+                                if (c.responseCode == 200) BitmapFactory.decodeStream(c.inputStream) else null
+                            } finally {
+                                runCatching { c.disconnect() }
+                            }
+                        }.getOrNull()
+                        if (bmp != null) {
+                            logoCache[urlStr] = bmp
+                            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                if (dialog.isShowing) iv.setImageBitmap(bmp)
+                            }
+                        }
+                    }
+                }
+
+                lateinit var renderMatchesList: () -> Unit
+
+                fun showMatchDetailPage(ev: JSONObject) {
+                    tabsScroll.visibility = View.GONE
+                    customizeBtn.visibility = View.GONE
+                    listContainer.removeAllViews()
+
+                    val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
+                    val statusObj = comp?.optJSONObject("status")?.optJSONObject("type")
+                    val statusText = statusObj?.optString("shortDetail", "") ?: ""
+                    val state = statusObj?.optString("state", "") ?: ""
+                    val isLive = state.equals("in", true)
+                    val venue = comp?.optJSONObject("venue")?.optString("fullName", "") ?: ""
+                    val matchUrl = ev.optJSONArray("links")?.optJSONObject(0)?.optString("href", "") ?: ""
+                    val matchName = ev.optString("name", ev.optString("shortName", "Match"))
+
+                    val backBtn = TextView(this@MediaHubActivity).apply {
+                        text = "← All Matches"
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        setPadding(0, (4 * density).toInt(), 0, (12 * density).toInt())
+                        setOnClickListener { renderMatchesList() }
+                    }
+                    listContainer.addView(backBtn)
+
+                    // Hero Scoreboard Card
+                    val heroCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = (12 * density).toInt()
+                        }
+                        setPadding((16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(cardBg)
+                            cornerRadius = 16f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                        }
+                    }
+
+                    val statusBadge = TextView(this@MediaHubActivity).apply {
+                        text = if (isLive) "● LIVE  •  $statusText" else statusText.ifBlank { "Scheduled" }
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLive) "#34D399" else "#38BDF8"))
+                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(Color.parseColor(if (isLive) "#1A34D399" else "#1A38BDF8"))
+                            cornerRadius = 12f * density
+                        }
+                    }
+                    heroCard.addView(statusBadge)
+
+                    val competitors = comp?.optJSONArray("competitors")
+                    if (competitors != null && competitors.length() >= 2) {
+                        val c0 = competitors.getJSONObject(0)
+                        val c1 = competitors.getJSONObject(1)
+                        val t0Obj = c0.optJSONObject("team")
+                        val t1Obj = c1.optJSONObject("team")
+                        val name0 = t0Obj?.optString("shortDisplayName", "Home") ?: "Home"
+                        val name1 = t1Obj?.optString("shortDisplayName", "Away") ?: "Away"
+                        val logo0 = t0Obj?.optString("logo", "") ?: ""
+                        val logo1 = t1Obj?.optString("logo", "") ?: ""
+                        val rec0 = c0.optJSONArray("records")?.optJSONObject(0)?.optString("summary", "") ?: ""
+                        val rec1 = c1.optJSONArray("records")?.optJSONObject(0)?.optString("summary", "") ?: ""
+                        val s0 = c0.optString("score", "-")
+                        val s1 = c1.optString("score", "-")
+
+                        val scoreRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                topMargin = (14 * density).toInt()
+                            }
+                        }
+
+                        fun teamCol(tName: String, tLogo: String, tRec: String): LinearLayout {
+                            return LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                gravity = Gravity.CENTER_HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                val iv = ImageView(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams((44 * density).toInt(), (44 * density).toInt())
+                                    setImageResource(R.drawable.ic_globe)
+                                }
+                                loadTeamLogoAsync(iv, tLogo)
+                                val tvN = TextView(this@MediaHubActivity).apply {
+                                    text = tName
+                                    setTextColor(titleCol)
+                                    textSize = 13f
+                                    setTypeface(null, Typeface.BOLD)
+                                    gravity = Gravity.CENTER
+                                    maxLines = 2
+                                    setPadding(0, (6 * density).toInt(), 0, 0)
+                                }
+                                addView(iv)
+                                addView(tvN)
+                                if (tRec.isNotBlank()) {
+                                    addView(TextView(this@MediaHubActivity).apply {
+                                        text = tRec
+                                        setTextColor(subCol)
+                                        textSize = 11f
+                                    })
+                                }
+                            }
+                        }
+
+                        val centerScore = TextView(this@MediaHubActivity).apply {
+                            text = "$s0  :  $s1"
+                            setTextColor(titleCol)
+                            textSize = 26f
+                            setTypeface(null, Typeface.BOLD)
+                            gravity = Gravity.CENTER
+                            setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
+                        }
+
+                        scoreRow.addView(teamCol(name0, logo0, rec0))
+                        scoreRow.addView(centerScore)
+                        scoreRow.addView(teamCol(name1, logo1, rec1))
+                        heroCard.addView(scoreRow)
+                    } else {
+                        heroCard.addView(TextView(this@MediaHubActivity).apply {
+                            text = matchName
+                            setTextColor(titleCol)
+                            textSize = 16f
+                            setTypeface(null, Typeface.BOLD)
+                            gravity = Gravity.CENTER
+                            setPadding(0, (12 * density).toInt(), 0, 0)
+                        })
+                    }
+
+                    if (venue.isNotBlank()) {
+                        heroCard.addView(TextView(this@MediaHubActivity).apply {
+                            text = venue
+                            setTextColor(subCol)
+                            textSize = 11.5f
+                            gravity = Gravity.CENTER
+                            setPadding(0, (10 * density).toInt(), 0, 0)
+                        })
+                    }
+                    listContainer.addView(heroCard)
+
+                    // Match Highlights / Scorers / Headlines
+                    val detailsArr = comp?.optJSONArray("details")
+                    val headlinesArr = comp?.optJSONArray("headlines")
+                    val eventsLines = mutableListOf<String>()
+                    if (detailsArr != null) {
+                        for (j in 0 until minOf(detailsArr.length(), 8)) {
+                            val d = detailsArr.getJSONObject(j)
+                            val clock = d.optJSONObject("clock")?.optString("displayValue", "") ?: ""
+                            val typeText = d.optJSONObject("type")?.optString("text", "") ?: ""
+                            val athletes = d.optJSONArray("athletesInvolved")
+                            val player = athletes?.optJSONObject(0)?.optString("shortName", "") ?: ""
+                            val line = listOf(clock, player, typeText).filter { it.isNotBlank() }.joinToString("  •  ")
+                            if (line.isNotBlank()) eventsLines.add(line)
+                        }
+                    }
+                    if (headlinesArr != null && headlinesArr.length() > 0) {
+                        val h = headlinesArr.getJSONObject(0).optString("shortLinkText", headlinesArr.getJSONObject(0).optString("description", ""))
+                        if (h.isNotBlank()) eventsLines.add(h)
+                    }
+
+                    if (eventsLines.isNotEmpty()) {
+                        val detailsCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = (12 * density).toInt()
+                            }
+                            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(cardBg)
+                                cornerRadius = 14f * density
+                                setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                            }
+                        }
+                        detailsCard.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Match Events & Summary"
+                            setTextColor(titleCol)
+                            textSize = 13f
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(0, 0, 0, (6 * density).toInt())
+                        })
+                        for (line in eventsLines) {
+                            detailsCard.addView(TextView(this@MediaHubActivity).apply {
+                                text = "• $line"
+                                setTextColor(subCol)
+                                textSize = 12f
+                                setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
+                            })
+                        }
+                        listContainer.addView(detailsCard)
+                    }
+
+                    val openBtn = com.google.android.material.button.MaterialButton(this@MediaHubActivity).apply {
+                        text = "Open Full Match Coverage"
+                        isAllCaps = false
+                        setTextColor(Color.parseColor("#090D14"))
+                        backgroundTintList = ColorStateList.valueOf(Color.parseColor("#00E5FF"))
+                        cornerRadius = (12 * density).toInt()
+                        setOnClickListener {
+                            dialog.dismiss()
+                            val target = matchUrl.takeIf { it.startsWith("http") }
+                                ?: (currentSearchEngine.searchUrl + Uri.encode("$matchName live score"))
+                            addNewTab(target, isPrivate = activeTab?.isPrivate == true)
+                        }
+                    }
+
+                    val summaryContainer = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+                    listContainer.addView(summaryContainer)
+                    listContainer.addView(openBtn)
+
+                    val eventId = ev.optString("id", "")
+                    if (eventId.isNotBlank()) {
+                        val summaryUrl = endpoint.substringBefore("/scoreboard") + "/summary?event=$eventId"
+                        lifecycleScope.launch {
+                            val summaryJson = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                                var sc: java.net.HttpURLConnection? = null
+                                try {
+                                    sc = (java.net.URL(summaryUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        connectTimeout = 6000; readTimeout = 6000
+                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                    }
+                                    if (sc.responseCode == 200) JSONObject(sc.inputStream.bufferedReader().use { it.readText() }) else null
+                                } catch (_: Exception) { null } finally { runCatching { sc?.disconnect() } }
+                            }
+                            if (summaryJson == null || !dialog.isShowing) return@launch
+
+                            // 1. Key Players with Real Headshot Photos (from leaders)
+                            val leadersRoot = summaryJson.optJSONArray("leaders")
+                            val playerCardsData = mutableListOf<Triple<String, String, String>>() // name, stat, headshotUrl
+                            if (leadersRoot != null) {
+                                for (tIdx in 0 until leadersRoot.length()) {
+                                    val cats = leadersRoot.optJSONObject(tIdx)?.optJSONArray("leaders") ?: continue
+                                    for (cIdx in 0 until minOf(cats.length(), 2)) {
+                                        val cat = cats.optJSONObject(cIdx) ?: continue
+                                        val catLabel = cat.optString("shortDisplayName", cat.optString("displayName", ""))
+                                        val top = cat.optJSONArray("leaders")?.optJSONObject(0) ?: continue
+                                        val athlete = top.optJSONObject("athlete") ?: continue
+                                        val pName = athlete.optString("displayName", athlete.optString("shortName", ""))
+                                        val pStat = listOf(catLabel, top.optString("displayValue", "")).filter { it.isNotBlank() }.joinToString(": ")
+                                        val headshot = athlete.optJSONObject("headshot")?.optString("href", "")
+                                            ?: athlete.optString("headshot", "")
+                                        if (pName.isNotBlank()) playerCardsData.add(Triple(pName, pStat, headshot))
+                                    }
+                                }
+                            }
+                            if (playerCardsData.isNotEmpty()) {
+                                val playersCard = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                        bottomMargin = (12 * density).toInt()
+                                    }
+                                    setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        setColor(cardBg)
+                                        cornerRadius = 14f * density
+                                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                                    }
+                                }
+                                playersCard.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "Key Players"
+                                    setTextColor(titleCol)
+                                    textSize = 13f
+                                    setTypeface(null, Typeface.BOLD)
+                                    setPadding(0, 0, 0, (8 * density).toInt())
+                                })
+                                for ((pName, pStat, headshot) in playerCardsData.take(6)) {
+                                    val pRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                                    }
+                                    val pImg = ImageView(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt()).apply {
+                                            marginEnd = (10 * density).toInt()
+                                        }
+                                        setImageResource(R.drawable.ic_globe)
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                    }
+                                    loadSportsImageAsync(pImg, headshot)
+                                    val pCol = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                                    pCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = pName
+                                        setTextColor(titleCol)
+                                        textSize = 13f
+                                        setTypeface(null, Typeface.BOLD)
+                                    })
+                                    if (pStat.isNotBlank()) {
+                                        pCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = pStat
+                                            setTextColor(subCol)
+                                            textSize = 11.5f
+                                        })
+                                    }
+                                    pRow.addView(pImg)
+                                    pRow.addView(pCol)
+                                    playersCard.addView(pRow)
+                                }
+                                summaryContainer.addView(playersCard)
+                            }
+
+                            // 2. Team Match Stats (from boxscore.teams)
+                            val teamsStats = summaryJson.optJSONObject("boxscore")?.optJSONArray("teams")
+                            if (teamsStats != null && teamsStats.length() >= 2) {
+                                val st0 = teamsStats.getJSONObject(0).optJSONArray("statistics")
+                                val st1 = teamsStats.getJSONObject(1).optJSONArray("statistics")
+                                if (st0 != null && st1 != null && st0.length() > 0 && st1.length() > 0) {
+                                    val statsCard = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            bottomMargin = (12 * density).toInt()
+                                        }
+                                        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            setColor(cardBg)
+                                            cornerRadius = 14f * density
+                                            setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                                        }
+                                    }
+                                    statsCard.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "Team Stats"
+                                        setTextColor(titleCol)
+                                        textSize = 13f
+                                        setTypeface(null, Typeface.BOLD)
+                                        setPadding(0, 0, 0, (6 * density).toInt())
+                                    })
+                                    for (sIdx in 0 until minOf(st0.length(), st1.length(), 8)) {
+                                        val item0 = st0.getJSONObject(sIdx)
+                                        val item1 = st1.getJSONObject(sIdx)
+                                        val label = item0.optString("label", item0.optString("name", ""))
+                                        val v0 = item0.optString("displayValue", "-")
+                                        val v1 = item1.optString("displayValue", "-")
+                                        val row = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                                        }
+                                        row.addView(TextView(this@MediaHubActivity).apply {
+                                            text = v0; setTextColor(titleCol); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                        })
+                                        row.addView(TextView(this@MediaHubActivity).apply {
+                                            text = label; setTextColor(subCol); textSize = 11.5f; gravity = Gravity.CENTER
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f)
+                                        })
+                                        row.addView(TextView(this@MediaHubActivity).apply {
+                                            text = v1; setTextColor(titleCol); textSize = 12.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                        })
+                                        statsCard.addView(row)
+                                    }
+                                    summaryContainer.addView(statsCard)
+                                }
+                            }
+
+                            // 3. Starting Lineups (from rosters)
+                            val rosters = summaryJson.optJSONArray("rosters")
+                            if (rosters != null && rosters.length() > 0) {
+                                val lineupCard = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                        bottomMargin = (12 * density).toInt()
+                                    }
+                                    setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        setColor(cardBg)
+                                        cornerRadius = 14f * density
+                                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                                    }
+                                }
+                                lineupCard.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "Lineups"
+                                    setTextColor(titleCol)
+                                    textSize = 13f
+                                    setTypeface(null, Typeface.BOLD)
+                                    setPadding(0, 0, 0, (6 * density).toInt())
+                                })
+                                for (rIdx in 0 until minOf(rosters.length(), 2)) {
+                                    val rTeam = rosters.getJSONObject(rIdx)
+                                    val tName = rTeam.optJSONObject("team")?.optString("shortDisplayName", "Team") ?: "Team"
+                                    val rosterArr = rTeam.optJSONArray("roster") ?: continue
+                                    val starters = mutableListOf<String>()
+                                    for (pIdx in 0 until minOf(rosterArr.length(), 15)) {
+                                        val pl = rosterArr.getJSONObject(pIdx)
+                                        if (pl.optBoolean("starter", true)) {
+                                            val pn = pl.optJSONObject("athlete")?.optString("shortName", "") ?: ""
+                                            val jn = pl.optString("jersey", "")
+                                            if (pn.isNotBlank()) starters.add(if (jn.isNotBlank()) "#$jn $pn" else pn)
+                                        }
+                                    }
+                                    if (starters.isNotEmpty()) {
+                                        lineupCard.addView(TextView(this@MediaHubActivity).apply {
+                                            text = tName
+                                            setTextColor(Color.parseColor("#38BDF8"))
+                                            textSize = 12f
+                                            setTypeface(null, Typeface.BOLD)
+                                            setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
+                                        })
+                                        lineupCard.addView(TextView(this@MediaHubActivity).apply {
+                                            text = starters.joinToString("  •  ")
+                                            setTextColor(subCol)
+                                            textSize = 11.5f
+                                        })
+                                    }
+                                }
+                                if (lineupCard.childCount > 1) summaryContainer.addView(lineupCard)
+                            }
+                        }
+                    }
+                }
+
+                renderMatchesList = {
+                    tabsScroll.visibility = View.VISIBLE
+                    customizeBtn.visibility = View.VISIBLE
+                    listContainer.removeAllViews()
+                    for (ev in events) {
+                        val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
+                        val statusObj = comp?.optJSONObject("status")?.optJSONObject("type")
+                        val status = statusObj?.optString("shortDetail", "") ?: ""
+                        val isLive = statusObj?.optString("state", "").equals("in", true)
+                        val venue = comp?.optJSONObject("venue")?.optString("fullName", "") ?: ""
+                        val competitors = comp?.optJSONArray("competitors")
+
+                        val card = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (10 * density).toInt() }
+                            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(cardBg)
+                                cornerRadius = 14f * density
+                                setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                            }
+                            setOnClickListener { showMatchDetailPage(ev) }
+                        }
+
+                        val topMetaRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = (8 * density).toInt()
+                            }
+                        }
+                        topMetaRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = if (isLive) "● LIVE  $status" else status.ifBlank { "Scheduled" }
+                            setTextColor(Color.parseColor(if (isLive) "#34D399" else "#38BDF8"))
+                            textSize = 11f
+                            setTypeface(null, Typeface.BOLD)
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        if (venue.isNotBlank()) {
+                            topMetaRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = venue
+                                setTextColor(subCol)
+                                textSize = 10.5f
+                                maxLines = 1
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                            })
+                        }
+                        card.addView(topMetaRow)
+
+                        if (competitors != null && competitors.length() >= 2) {
+                            for (k in 0..1) {
+                                val c = competitors.getJSONObject(k)
+                                val tObj = c.optJSONObject("team")
+                                val tName = tObj?.optString("shortDisplayName", "Team") ?: "Team"
+                                val tLogo = tObj?.optString("logo", "") ?: ""
+                                val score = c.optString("score", "-")
+                                val row = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
+                                }
+                                val iv = ImageView(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
+                                        marginEnd = (10 * density).toInt()
+                                    }
+                                    setImageResource(R.drawable.ic_globe)
+                                }
+                                loadTeamLogoAsync(iv, tLogo)
+                                val tvName = TextView(this@MediaHubActivity).apply {
+                                    text = tName
+                                    setTextColor(titleCol)
+                                    textSize = 13.5f
+                                    setTypeface(null, Typeface.BOLD)
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                }
+                                val tvScore = TextView(this@MediaHubActivity).apply {
+                                    text = score
+                                    setTextColor(titleCol)
+                                    textSize = 15f
+                                    setTypeface(null, Typeface.BOLD)
+                                }
+                                row.addView(iv)
+                                row.addView(tvName)
+                                row.addView(tvScore)
+                                card.addView(row)
+                            }
+                        } else {
+                            card.addView(TextView(this@MediaHubActivity).apply {
+                                text = ev.optString("name", "Match")
+                                setTextColor(titleCol)
+                                textSize = 14f
+                                setTypeface(null, Typeface.BOLD)
+                            })
+                        }
+                        listContainer.addView(card)
+                    }
+                }
+                renderMatchesList()
+            }
+        }
+
+        fun rebuildTabsAndLoad() {
+            tabsRow.removeAllViews()
+            tabViews.clear()
+            activeLeagues.forEachIndexed { idx, (key, label, _) ->
+                val pill = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                    setPadding((10 * density).toInt(), 0, (12 * density).toInt(), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    ).apply {
+                        if (idx < activeLeagues.lastIndex) marginEnd = (8 * density).toInt()
+                    }
+                    setOnClickListener { if (selectedIdx != idx) loadLeague(idx) }
+                }
+                val logoIv = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                        marginEnd = (6 * density).toInt()
+                    }
+                    setImageResource(R.drawable.ic_globe)
+                }
+                loadSportsImageAsync(logoIv, leagueLogoUrls[key].orEmpty())
+                val tv = TextView(this).apply {
+                    text = label
+                    gravity = Gravity.CENTER
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                }
+                pill.addView(logoIv)
+                pill.addView(tv)
+                tabViews.add(pill to tv)
+                tabsRow.addView(pill)
+            }
+            loadLeague(0)
+        }
+
+        customizeBtn.setOnClickListener {
+            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+            val names = allLeagues.map { it.second }.toTypedArray()
+            val checked = allLeagues.map { it.first in saved }.toBooleanArray()
+            AlertDialog.Builder(this)
+                .setTitle("Choose Sports Leagues")
+                .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    val chosen = allLeagues.filterIndexed { idx, _ -> checked[idx] }.map { it.first }.toSet()
+                    if (chosen.isEmpty()) {
+                        Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    prefs.edit().putStringSet(prefKeySports, chosen).apply()
+                    activeLeagues = allLeagues.filter { it.first in chosen }
+                    rebuildTabsAndLoad()
+                }
+                .show()
+        }
+
+        rebuildTabsAndLoad()
+        dialog.show()
     }
 
     private fun confirmDestructiveAction(
