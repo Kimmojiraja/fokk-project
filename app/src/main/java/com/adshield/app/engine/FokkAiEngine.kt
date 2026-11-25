@@ -568,10 +568,19 @@ object FokkAiEngine {
         }
 
         val followUpSplit = cleanAnswer.split(Regex("(?i)SUGGESTED_FOLLOWUPS:"))
-        val answerText = followUpSplit[0].trimEnd()
+        val answerText = followUpSplit[0]
+            .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
+            .trim()
         val followUps = if (followUpSplit.size > 1) {
             followUpSplit[1].trim().split(Regex("[|\n]"))
-                .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+                .map {
+                    it.trim()
+                        .replace(Regex("""^[-*•\d.)\s]+"""), "")
+                        .replace("**", "")
+                        .replace("__", "")
+                        .replace("`", "")
+                        .trim('*', ' ', '"')
+                }
                 .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
         } else {

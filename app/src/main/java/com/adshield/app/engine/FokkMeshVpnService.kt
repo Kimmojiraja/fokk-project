@@ -203,6 +203,7 @@ class FokkMeshVpnService : VpnService() {
             val qname = parseDnsQueryName(dnsQuery)
             val blocklist = (application as? com.adshield.app.AdShieldApp)?.blocklistEngine
             if (qname.isNotEmpty() && blocklist?.isDomainBlocked(qname) == true) {
+                blockedDnsCount.incrementAndGet()
                 val nxResp = buildNxDomainResponse(dnsQuery)
                 if (nxResp != null && isRunning.get()) {
                     val totalLen = 20 + 8 + nxResp.size
@@ -432,6 +433,8 @@ class FokkMeshVpnService : VpnService() {
         @Volatile
         var isServiceRunning = false
             private set
+
+        val blockedDnsCount = java.util.concurrent.atomic.AtomicLong(0L)
 
         fun start(context: Context, region: String = "AUTO") {
             runCatching {

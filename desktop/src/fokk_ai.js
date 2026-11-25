@@ -1325,7 +1325,7 @@ class FokkAiService {
         let followUps = [];
         if (splitFollowups.length > 1) {
             followUps = splitFollowups[1].trim().split(/[|\n]/)
-                .map(s => stripEmojis(s.trim().replace(/^[-*•]+\s*/, '').trim()))
+                .map(s => stripEmojis(s.trim().replace(/^[-*•\d.)\s]+/, '').replace(/\*\*|__|`/g, '').replace(/^\*+|\*+$/g, '').trim()))
                 .filter(s => s.length > 8 && !/^SUGGESTED/i.test(s))
                 .slice(0, 3);
         }
@@ -1585,7 +1585,7 @@ class FokkAiService {
         let followUps = [];
         if (parts.length > 1) {
             followUps = parts[1].trim().split(/[|\n]/)
-                .map(s => stripEmojis(s.trim().replace(/^[-*•]+\s*/, '').trim()))
+                .map(s => stripEmojis(s.trim().replace(/^[-*•\d.)\s]+/, '').replace(/\*\*|__|`/g, '').replace(/^\*+|\*+$/g, '').trim()))
                 .filter(s => s.length > 6 && !/^SUGGESTED/i.test(s))
                 .slice(0, 3);
         }

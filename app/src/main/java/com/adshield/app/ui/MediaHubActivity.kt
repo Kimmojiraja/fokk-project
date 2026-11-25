@@ -238,6 +238,7 @@ open class MediaHubActivity : AppCompatActivity() {
         var isOfflineReader: Boolean = false,
         var isSuspended: Boolean = false,
         var suspendedForMemory: Boolean = false,
+        var bypassMeshForTab: Boolean = false,
         var lastActiveTime: Long = System.currentTimeMillis(),
         var isHibernated: Boolean = false,
         var savedScrollY: Int = 0,
@@ -5052,7 +5053,7 @@ open class MediaHubActivity : AppCompatActivity() {
         applyWebViewVisibility()
         hideFindInPage()
         syncRefreshLayoutWithActiveScroll()
-        com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, current.isPrivate)
+        com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, current.isPrivate, forceDirectTab = current.bypassMeshForTab)
         checkAndHibernateBackgroundTabs()
         if (current.shouldLoadOnSelect) {
             current.shouldLoadOnSelect = false
@@ -9597,7 +9598,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     "Device → $inHost → $outHost → Web"
                 }
                 b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                b.textMeshLatencyPill.text = if (latMs > 0) "${latMs}ms · Encrypted" else "Encrypted"
+                val blockedDns = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
+                b.textMeshLatencyPill.text = when {
+                    blockedDns > 0 && latMs > 0 -> "${latMs}ms · $blockedDns blocked"
+                    blockedDns > 0 -> "$blockedDns trackers blocked"
+                    latMs > 0 -> "${latMs}ms · Encrypted"
+                    else -> "Encrypted"
+                }
                 b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isSmartCloak) "#10B981" else "#1E293B"))
                 b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (!isSmartCloak) "#38BDF8" else "#1E293B"))
             } else {
@@ -9637,6 +9644,25 @@ open class MediaHubActivity : AppCompatActivity() {
             setupEntireDeviceSwitch()
 
             b.switchBypassSearch.isChecked = com.adshield.app.engine.VpnEngine.isBypassSearchEnabled(this)
+
+            b.switchBypassThisTab.setOnCheckedChangeListener(null)
+            b.switchBypassThisTab.isChecked = activeTab?.bypassMeshForTab == true
+            b.switchBypassThisTab.setOnCheckedChangeListener { _, isChecked ->
+                if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                    b.switchBypassThisTab.setOnCheckedChangeListener(null)
+                    b.switchBypassThisTab.isChecked = false
+                    sheetDialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(this, "Per-Tab Mesh Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                activeTab?.let { tab ->
+                    tab.bypassMeshForTab = isChecked
+                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, tab.isPrivate, forceDirectTab = isChecked)
+                    activeWebView?.reload()
+                    Toast.makeText(this, if (isChecked) "This tab now bypasses Fokk Mesh" else "This tab now routes through Fokk Mesh", Toast.LENGTH_SHORT).show()
+                }
+            }
 
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
             b.textVpnProtocol.text = when (activeMode) {
@@ -9703,7 +9729,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
             if (activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                 if (isChecked) {
-                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true)
+                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = activeTab?.bypassMeshForTab == true)
                 } else {
                     com.adshield.app.engine.VpnEngine.applyVpnMode(this, activeMode)
                 }
@@ -12482,6 +12508,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
+                                            pendingAiReturnState = AiSourceReturnState(
+                                                originalTabIndex = activeTabIndex,
+                                                openedNewTab = true,
+                                                summaryJson = persistedSummaryJson,
+                                                activeAiTab = 1,
+                                                sessionKey = sessionKey
+                                            )
+                                            if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
                                             sheetDialog.dismiss()
                                             addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                         }

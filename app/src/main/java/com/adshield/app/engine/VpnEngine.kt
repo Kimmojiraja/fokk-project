@@ -107,15 +107,15 @@ object VpnEngine {
      *   - Private tabs route through FokkTunnelEngine (127.0.0.1:<localPort>).
      *   - Standard tabs temporarily bypass the proxy override without stopping the tunnel.
      */
-    fun syncProxyForTabPrivacy(context: Context, isPrivateTab: Boolean) {
+    fun syncProxyForTabPrivacy(context: Context, isPrivateTab: Boolean, forceDirectTab: Boolean = false) {
         if (!isSupported()) return
         val mode = getActiveMode(context)
         if (mode == VpnMode.OFF) return
-        if (!isPrivateOnlyEnabled(context)) return
 
         executor.execute {
             try {
-                if (isPrivateTab) {
+                val shouldRoute = !forceDirectTab && (!isPrivateOnlyEnabled(context) || isPrivateTab)
+                if (shouldRoute) {
                     val port = FokkTunnelEngine.localPort
                     if (port > 0) {
                         val builder = ProxyConfig.Builder()
