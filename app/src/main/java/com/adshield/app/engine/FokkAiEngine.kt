@@ -482,6 +482,7 @@ object FokkAiEngine {
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
             append("   - NEVER fabricate, invent, or guess unverified figures, final match scorelines (e.g., 1-0, 2-1, win/loss/draw), player rosters, medical/injury dates, election outcomes, or future events.\n")
             append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess who won, lost, or drew or invent a scoreline unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.\n")
+            append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory (e.g. never guess which movies an actor/composer worked on) unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
             append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold.\n")

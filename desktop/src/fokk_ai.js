@@ -1543,6 +1543,7 @@ class FokkAiService {
             `   - All facts, relative times ('5 mins ago', '1 hour ago', 'today', 'yesterday'), and entity statuses must be anchored against the live timestamp above (${fullDateTimeStr}).`,
             '   - Whenever addressing real-world factual inquiries, ALWAYS prioritize the LIVE WEB SOURCES provided below over static pretraining weights.',
             '   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess or invent a final scoreline (e.g. 1-0, 2-1, win/loss/draw) unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.',
+            '   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical "known for ..." filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.',
             '   - If live web sources report a recent transition, appointment, election victory, viral quote, or breaking development, faithfully report the up-to-the-minute reality from the sources. Never revert to outdated pretraining memory.',
             '',
             '2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:',
