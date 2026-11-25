@@ -152,7 +152,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Direct (System DNS)"
+                        android:visibility="gone"
+                        android:text="Direct"
                         android:textColor="#64748B"
                         android:textSize="11.5sp"
                         android:textStyle="bold" />
@@ -288,7 +289,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Tap to switch Smart-Cloak / Exit Region"
+                    android:visibility="gone"
+                    android:text="Switch route"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -368,14 +370,6 @@
                         android:text="Device-Wide Mesh (All Apps)"
                         android:textColor="#F8FAFC"
                         android:textSize="14sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Routes Android 10+ apps &amp; encrypted DNS via Mesh"
-                        android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -413,14 +407,6 @@
                         android:text="Bypass Mesh for Search"
                         android:textColor="#F8FAFC"
                         android:textSize="14sp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="Keeps local search relevance &amp; prevents search CAPTCHAs"
-                        android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -452,18 +438,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh Pro · Multi-Hop"
+                    android:text="Fokk Mesh Pro"
                     android:textColor="#FFFFFF"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Mixnet timing obfuscation + priority dual-hop circuits"
-                    android:textColor="#E0E7FF"
-                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
