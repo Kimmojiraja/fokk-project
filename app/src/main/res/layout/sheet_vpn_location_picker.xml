@@ -39,7 +39,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Smart-Cloak &amp; Mesh Pro"
+                    android:text="Fokk Mesh"
                     android:textColor="#F8FAFC"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -50,7 +50,8 @@
                     android:layout_marginTop="2dp"
                     android:text="Choose your connection mode"
                     android:textColor="#94A3B8"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageButton
@@ -70,9 +71,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:text="FOKK SMART-CLOAK (FREE · FULL SPEED)"
+            android:text="SMART-CLOAK"
             android:textColor="#64748B"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:letterSpacing="0.08" />
 
@@ -121,7 +122,7 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="FREE · FASTEST"
+                        android:text="FREE"
                         android:textColor="#34D399"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
@@ -157,9 +158,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="FOKK MESH PRO (IP-MASKING RELAYS)"
+            android:text="ROUTING MODES"
             android:textColor="#64748B"
-            android:textSize="11.5sp"
+            android:textSize="11sp"
             android:textStyle="bold"
             android:letterSpacing="0.08" />
 
@@ -282,7 +283,7 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="300+ CITIES · &lt;40MS"
+                        android:text="EDGE"
                         android:textColor="#F472B6"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
@@ -357,7 +358,7 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="PAIR PC · RESIDENTIAL"
+                        android:text="PC"
                         android:textColor="#10B981"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
@@ -394,7 +395,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="LIVE VERIFIED COUNTRIES (PRO)"
+            android:text="PRO LOCATIONS"
             android:textColor="#64748B"
             android:textSize="11.5sp"
             android:textStyle="bold"
@@ -412,7 +413,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:layout_marginBottom="8dp"
-            android:text="ADVANCED &amp; ENTERPRISE"
+            android:text="CUSTOM"
             android:textColor="#64748B"
             android:textSize="11.5sp"
             android:textStyle="bold"
@@ -481,9 +482,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Connect to custom SOCKS5 / enterprise proxy (host:port)"
+                    android:text="Custom SOCKS5 / HTTP proxy"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp" />
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <ImageView
