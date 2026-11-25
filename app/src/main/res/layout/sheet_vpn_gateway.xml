@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="#0B0F19"
+    android:background="#05080F"
     android:fillViewport="true">
 
     <LinearLayout
@@ -18,152 +18,259 @@
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
             android:layout_marginTop="10dp"
-            android:layout_marginBottom="6dp"
+            android:layout_marginBottom="4dp"
             android:background="@drawable/bg_tab_counter"
             android:backgroundTint="#334155" />
 
-        <!-- Top Bar: Back Button, Title "VPN", Info Button -->
-        <RelativeLayout
+        <!-- Top Bar: Back, Fokk Mesh Brand + Live Status Pill, Info -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:paddingHorizontal="16dp">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
 
             <ImageButton
                 android:id="@+id/btnCloseVpnSheet"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_arrow_back"
-                app:tint="#F8FAFC"
+                app:tint="#E2E8F0"
                 android:contentDescription="Back" />
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_centerInParent="true"
-                android:text="Fokk Mesh"
-                android:textColor="#F8FAFC"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="6dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FOKK MESH"
+                    android:textColor="#F8FAFC"
+                    android:textSize="16sp"
+                    android:letterSpacing="0.08"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textVpnStatusPill"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_stat_chip"
+                    android:backgroundTint="#0F172A"
+                    android:paddingHorizontal="9dp"
+                    android:paddingVertical="3dp"
+                    android:text="DIRECT"
+                    android:textColor="#F43F5E"
+                    android:textSize="10.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/btnVpnInfo"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_info"
                 app:tint="#94A3B8"
-                android:contentDescription="Fokk Mesh Information" />
-        </RelativeLayout>
+                android:contentDescription="Fokk Mesh Architecture" />
+        </LinearLayout>
 
-        <!-- Hero Area: World Map Silhouette + Power Button + Status -->
-        <FrameLayout
+        <!-- Unique Fokk Cyber-Mesh Control Deck Card -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="190dp"
-            android:layout_marginTop="8dp">
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_stat_chip"
+            android:backgroundTint="#0B1220"
+            android:orientation="vertical"
+            android:padding="16dp">
 
-            <!-- World Map Background Silhouette -->
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitCenter"
-                android:src="@drawable/bg_world_map_silhouette"
-                android:contentDescription="World Map" />
-
-            <!-- Centered Circular Power Button with Radar Ring -->
+            <!-- Main Power Core + Live Status -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:orientation="vertical">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
                 <FrameLayout
-                    android:layout_width="92dp"
-                    android:layout_height="92dp">
+                    android:layout_width="74dp"
+                    android:layout_height="74dp">
 
-                    <!-- Radar Ring Glow -->
                     <View
                         android:id="@+id/vpnRadarRing"
-                        android:layout_width="92dp"
-                        android:layout_height="92dp"
+                        android:layout_width="74dp"
+                        android:layout_height="74dp"
                         android:background="@drawable/bg_tab_counter"
                         android:backgroundTint="#1E293B" />
 
-                    <!-- Inner Circle Button -->
                     <ImageButton
                         android:id="@+id/btnVpnPower"
-                        android:layout_width="72dp"
-                        android:layout_height="72dp"
+                        android:layout_width="58dp"
+                        android:layout_height="58dp"
                         android:layout_gravity="center"
                         android:background="@drawable/bg_tab_counter"
-                        android:backgroundTint="#0F172A"
+                        android:backgroundTint="#05080F"
                         android:src="@drawable/ic_fokk_relay"
                         app:tint="#94A3B8"
                         android:contentDescription="Toggle Fokk Mesh" />
                 </FrameLayout>
 
-                <!-- Status Label ("Protected" / "Disconnected") -->
-                <TextView
-                    android:id="@+id/textVpnPowerLabel"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="Disconnected"
-                    android:textColor="#F8FAFC"
-                    android:textSize="18sp"
+                    android:layout_marginStart="14dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/textVpnPowerLabel"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Mesh Standby"
+                        android:textColor="#F8FAFC"
+                        android:textSize="18sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/textVpnPowerSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Tap core to engage Smart-Cloak or Dual-Hop"
+                        android:textColor="#94A3B8"
+                        android:textSize="12.5sp" />
+
+                    <TextView
+                        android:id="@+id/textVpnExitIp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="Direct (System DNS)"
+                        android:textColor="#64748B"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Live Hop Visualizer Strip -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="@drawable/bg_stat_chip"
+                android:backgroundTint="#05080F"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp">
+
+                <TextView
+                    android:id="@+id/textMeshHopTelemetry"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="DEVICE  →  DIRECT  →  WEB"
+                    android:textColor="#38BDF8"
+                    android:textSize="11sp"
+                    android:letterSpacing="0.03"
                     android:textStyle="bold" />
 
-                <!-- Status Subtitle ("Your browsing is secured" / "Your real IP is exposed") -->
                 <TextView
-                    android:id="@+id/textVpnPowerSub"
+                    android:id="@+id/textMeshLatencyPill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Your real IP is visible"
+                    android:text="0ms · Ready"
                     android:textColor="#94A3B8"
-                    android:textSize="13sp" />
+                    android:textSize="11sp" />
             </LinearLayout>
-        </FrameLayout>
 
-        <!-- Location Selector Card (Opera Style) -->
+            <!-- Quick Routing Mode Matrix -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMeshQuickSmartCloak"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="0dp"
+                    android:text="Smart-Cloak"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="#131D31"
+                    app:strokeColor="#1E293B"
+                    app:strokeWidth="1dp"
+                    app:cornerRadius="10dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMeshQuickDualHop"
+                    android:layout_width="0dp"
+                    android:layout_height="38dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="0dp"
+                    android:text="Dual-Hop Mesh"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="#131D31"
+                    app:strokeColor="#1E293B"
+                    app:strokeWidth="1dp"
+                    app:cornerRadius="10dp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Exit Node / Region Selector -->
         <LinearLayout
             android:id="@+id/cardLocationSelector"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="16dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_stat_chip"
+            android:backgroundTint="#0B1220"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="16dp"
-            android:paddingVertical="14dp">
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
 
             <FrameLayout
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
                 android:background="@drawable/bg_tab_counter"
-                android:backgroundTint="#1E293B">
+                android:backgroundTint="#131D31">
 
                 <ImageView
                     android:id="@+id/imgSelectedLocationFlag"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_flag_optimal"
-                    android:contentDescription="Location Flag" />
+                    android:contentDescription="Exit Region Flag" />
             </FrameLayout>
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="14dp"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
@@ -171,9 +278,9 @@
                     android:id="@+id/textSelectedLocation"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Optimal location"
+                    android:text="Optimal Mesh Route"
                     android:textColor="#F8FAFC"
-                    android:textSize="15sp"
+                    android:textSize="14.5sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -181,296 +288,224 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Virtual location"
+                    android:text="Tap to switch Smart-Cloak / Exit Region"
                     android:textColor="#94A3B8"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
                 android:src="@drawable/ic_collapse"
-                app:tint="#94A3B8"
-                android:contentDescription="Select Location" />
+                app:tint="#38BDF8"
+                android:contentDescription="Select Region" />
         </LinearLayout>
 
-        <!-- Divider Line -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="20dp"
-            android:background="#1E293B" />
-
-        <!-- Setting: Use VPN for private tabs only -->
+        <!-- Mesh Controls Section -->
         <LinearLayout
-            android:id="@+id/rowPrivateTabsOnly"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
+            android:layout_marginHorizontal="16dp"
             android:layout_marginTop="12dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="12dp">
+            android:background="@drawable/bg_stat_chip"
+            android:backgroundTint="#0B1220"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="6dp">
 
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Use Fokk Mesh for private tabs only"
-                android:textColor="#F8FAFC"
-                android:textSize="15sp" />
-
-            <com.google.android.material.checkbox.MaterialCheckBox
-                android:id="@+id/checkPrivateTabsOnly"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:buttonTint="#00E5FF" />
-        </LinearLayout>
-
-        <!-- Setting: Fokk Mesh for entire device (Android 10+ system-wide proxy & DNS) -->
-        <LinearLayout
-            android:id="@+id/rowEntireDevice"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="2dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:visibility="visible"
-            android:paddingVertical="10dp">
-
+            <!-- Setting: Use Mesh for private tabs only -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:id="@+id/rowPrivateTabsOnly"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="8dp">
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh for entire device"
+                    android:layout_weight="1"
+                    android:text="Private Tabs Only"
                     android:textColor="#F8FAFC"
-                    android:textSize="15sp" />
+                    android:textSize="14sp" />
 
-                <TextView
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/checkPrivateTabsOnly"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Beta · Routes Android 10+ HTTP/HTTPS apps &amp; DNS via Fokk Mesh"
-                    android:textColor="#94A3B8"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="2dp" />
+                    app:buttonTint="#00E5FF" />
             </LinearLayout>
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchEntireDevice"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
-        </LinearLayout>
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
 
-        <!-- Setting: Bypass VPN for search -->
-        <LinearLayout
-            android:id="@+id/rowBypassSearch"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="4dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="10dp">
-
+            <!-- Setting: Fokk Mesh for entire device -->
             <LinearLayout
-                android:layout_width="0dp"
+                android:id="@+id/rowEntireDevice"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="Bypass Mesh for search"
-                    android:textColor="#F8FAFC"
-                    android:textSize="15sp" />
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-                <TextView
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Device-Wide Mesh (All Apps)"
+                        android:textColor="#F8FAFC"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Routes Android 10+ apps &amp; encrypted DNS via Mesh"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchEntireDevice"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Allow search engines to detect your region for more relevant search results"
-                    android:textColor="#94A3B8"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="2dp" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/switchBypassSearch"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
+
+            <!-- Setting: Bypass Mesh for search -->
+            <LinearLayout
+                android:id="@+id/rowBypassSearch"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Bypass Mesh for Search"
+                        android:textColor="#F8FAFC"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Keeps local search relevance &amp; prevents search CAPTCHAs"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBypassSearch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Protect Your Privacy: Pro Banner (Gradient Card with Shield) -->
+        <!-- Mesh Pro Strip -->
         <LinearLayout
             android:id="@+id/cardProPrivacy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="18dp"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_vpn_pro_card"
+            android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:padding="18dp"
-            android:gravity="center_vertical">
+            android:padding="14dp">
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="10dp"
                 android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Protect your privacy"
+                    android:text="Fokk Mesh Pro · Multi-Hop"
                     android:textColor="#FFFFFF"
-                    android:textSize="16sp"
+                    android:textSize="14.5sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Unlock Fokk Mesh Pro to keep your entire browsing session safe &amp; secure"
-                    android:textColor="#E0E7FF"
-                    android:textSize="12sp"
-                    android:lineSpacingExtra="2dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnProGetStarted"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:layout_marginTop="12dp"
-                    android:paddingHorizontal="18dp"
-                    android:paddingVertical="0dp"
-                    android:text="Get started"
-                    android:textColor="#4F46E5"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="#FFFFFF"
-                    app:cornerRadius="18dp" />
-            </LinearLayout>
-
-            <!-- Shield with Padlock Graphic -->
-            <FrameLayout
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:background="@drawable/bg_tab_counter"
-                android:backgroundTint="#312E81">
-
-                <ImageView
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
-                    android:layout_gravity="center"
-                    android:src="@drawable/ic_lock"
-                    app:tint="#67E8F9"
-                    android:contentDescription="Shield Protection" />
-            </FrameLayout>
-        </LinearLayout>
-
-        <!-- Auto-connect on device startup -->
-        <LinearLayout
-            android:id="@+id/rowAutoConnect"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="14dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="12dp">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Auto-connect on device startup"
-                android:textColor="#F8FAFC"
-                android:textSize="14sp" />
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:src="@drawable/ic_lock"
-                app:tint="#818CF8"
-                android:contentDescription="Locked feature" />
-        </LinearLayout>
-
-        <!-- VPN protocol: Auto -->
-        <LinearLayout
-            android:id="@+id/rowVpnProtocol"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="20dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="10dp">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Mesh protocol"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14sp" />
-
-                <TextView
-                    android:id="@+id/textVpnProtocol"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Auto (High-Speed Edge)"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="Mixnet timing obfuscation + priority dual-hop circuits"
+                    android:textColor="#E0E7FF"
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:src="@drawable/ic_lock"
-                app:tint="#475569"
-                android:contentDescription="Locked feature" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnProGetStarted"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="0dp"
+                android:text="Upgrade"
+                android:textAllCaps="false"
+                android:textColor="#4F46E5"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="#FFFFFF"
+                app:cornerRadius="16dp" />
         </LinearLayout>
 
-        <!-- Verify Exit IP Button -->
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnVerifyVpnExitIp"
+        <!-- Verify Exit IP + Protocol Strip -->
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="42dp"
-            android:layout_marginHorizontal="20dp"
-            android:layout_marginTop="16dp"
-            android:paddingVertical="0dp"
-            android:text="Verify Browser Exit IP"
-            android:textColor="#00E5FF"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            app:backgroundTint="#131B2B"
-            app:strokeColor="#24344D"
-            app:strokeWidth="1dp"
-            app:cornerRadius="12dp" />
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVerifyVpnExitIp"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:paddingVertical="0dp"
+                android:text="Verify Live Exit IP"
+                android:textAllCaps="false"
+                android:textColor="#00E5FF"
+                android:textSize="12.5sp"
+                android:textStyle="bold"
+                app:backgroundTint="#0B1220"
+                app:strokeColor="#1E293B"
+                app:strokeWidth="1dp"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
 
         <!-- Hidden / Compatibility Views for ViewBinding -->
         <LinearLayout
@@ -478,8 +513,9 @@
             android:layout_height="0dp"
             android:visibility="gone">
 
-            <TextView android:id="@+id/textVpnStatusPill" android:layout_width="0dp" android:layout_height="0dp" />
-            <TextView android:id="@+id/textVpnExitIp" android:layout_width="0dp" android:layout_height="0dp" />
+            <LinearLayout android:id="@+id/rowAutoConnect" android:layout_width="0dp" android:layout_height="0dp" />
+            <LinearLayout android:id="@+id/rowVpnProtocol" android:layout_width="0dp" android:layout_height="0dp" />
+            <TextView android:id="@+id/textVpnProtocol" android:layout_width="0dp" android:layout_height="0dp" />
             <TextView android:id="@+id/textVpnDirectIp" android:layout_width="0dp" android:layout_height="0dp" />
             <TextView android:id="@+id/textCustomProxyPreview" android:layout_width="0dp" android:layout_height="0dp" />
             <RadioButton android:id="@+id/radioModeTor" android:layout_width="0dp" android:layout_height="0dp" />

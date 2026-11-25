@@ -1273,6 +1273,7 @@ const actBookmarks = document.getElementById('actBookmarks');
 const fokkAiDrawer = document.getElementById('fokkAiDrawer');
 const btnFokkAiToolbar = document.getElementById('btnFokkAiToolbar');
 const btnFokkAiClose = document.getElementById('btnFokkAiClose');
+const btnFokkAiCleanPage = document.getElementById('btnFokkAiCleanPage');
 const btnFokkAiRefresh = document.getElementById('btnFokkAiRefresh');
 const btnFokkAiTabSummary = document.getElementById('btnFokkAiTabSummary');
 const btnFokkAiTabChat = document.getElementById('btnFokkAiTabChat');
@@ -1933,6 +1934,37 @@ if (btnFokkAiClose) {
         if (fokkAiDrawer) fokkAiDrawer.classList.add('hidden');
         if (btnFokkAiToolbar) btnFokkAiToolbar.classList.remove('active');
         fokkAiStopTts();
+    };
+}
+if (btnFokkAiCleanPage) {
+    btnFokkAiCleanPage.onclick = async () => {
+        const active = typeof getActiveWebview === 'function' ? getActiveWebview() : null;
+        if (!active) return;
+        try {
+            const removed = await active.executeJavaScript(`
+                (function() {
+                    var removed = 0;
+                    var re = /(cookie|consent|gdpr|newsletter|subscribe|paywall|signup|promo|popup|modal|banner|sticky-ad|floating-ad|taboola|outbrain)/i;
+                    document.querySelectorAll('div,section,aside,dialog').forEach(function(el) {
+                        var st = window.getComputedStyle(el);
+                        var idc = (el.id || '') + ' ' + (el.className || '');
+                        if ((st.position === 'fixed' || st.position === 'sticky') && re.test(idc)) {
+                            el.style.setProperty('display', 'none', 'important');
+                            removed++;
+                        } else if (re.test(idc) && st.zIndex && parseInt(st.zIndex, 10) > 999) {
+                            el.style.setProperty('display', 'none', 'important');
+                            removed++;
+                        }
+                    });
+                    if (document.documentElement) document.documentElement.style.setProperty('overflow', 'auto', 'important');
+                    if (document.body) document.body.style.setProperty('overflow', 'auto', 'important');
+                    return removed;
+                })();
+            `);
+            if (typeof showToast === 'function') {
+                showToast(removed > 0 ? `Cleaned ${removed} page nuisances & unlocked scroll` : 'Scroll unlocked & page cleaned');
+            }
+        } catch (_) {}
     };
 }
 if (btnFokkAiRefresh) {

@@ -122,6 +122,17 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- Clean Page Nuisances Button -->
+            <ImageButton
+                android:id="@+id/btnCleanPageNuisances"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_sparkle"
+                app:tint="#38BDF8"
+                android:contentDescription="Clean Page Nuisances" />
+
             <!-- Save Summary Button -->
             <ImageButton
                 android:id="@+id/btnSaveSummary"

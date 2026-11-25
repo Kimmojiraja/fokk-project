@@ -204,14 +204,24 @@ class FokkMeshVpnService : VpnService() {
                 sock.close()
                 return
             }
-            sock.soTimeout = 3_000
-            val targetAddr = InetAddress.getByAddress(dnsServerIp)
-            sock.send(DatagramPacket(dnsQuery, dnsQuery.size, targetAddr, serverPort))
-
+            sock.soTimeout = 2_500
+            // TUN packets arrive addressed to the virtual DNS server (10.233.0.1);
+            // forward upstream over the protected socket to real resolvers (1.1.1.1 -> 8.8.8.8).
+            val upstreamResolvers = listOf("1.1.1.1", "8.8.8.8")
             val respBuf = ByteArray(2048)
             val respPacket = DatagramPacket(respBuf, respBuf.size)
-            sock.receive(respPacket)
-            val dnsRespLen = respPacket.length
+            var dnsRespLen = 0
+            for (resolver in upstreamResolvers) {
+                try {
+                    val upstreamAddr = InetAddress.getByName(resolver)
+                    sock.send(DatagramPacket(dnsQuery, dnsQuery.size, upstreamAddr, serverPort))
+                    sock.receive(respPacket)
+                    if (respPacket.length > 0) {
+                        dnsRespLen = respPacket.length
+                        break
+                    }
+                } catch (_: Exception) {}
+            }
             if (dnsRespLen <= 0 || !isRunning.get()) return
 
             // Build IPv4 (20B) + UDP (8B) + DNS response packet

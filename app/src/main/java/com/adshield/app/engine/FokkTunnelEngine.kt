@@ -651,9 +651,9 @@ object FokkTunnelEngine {
             FokkNodeManifest.ensureLoadedBlocking(4_500L)
         }
 
-        // Tier 1: Pre-warmed 2-hop circuit (instant 0ms acquire when warm)
-        val pooled = FokkCircuitManager.acquireCircuit()
-        if (pooled != null) {
+        // Tier 1: Pre-warmed 2-hop circuit (instant 0ms acquire when warm; retry once if an egress flakes)
+        for (attempt in 0 until 2) {
+            val pooled = FokkCircuitManager.acquireCircuit() ?: break
             val sock = FokkCircuitManager.connectCircuitTo(pooled, targetHost, targetPort)
             if (sock != null) {
                 activeHopMode = "DUAL_HOP"
@@ -814,7 +814,7 @@ object FokkTunnelEngine {
     private fun pipeSockets(s1: Socket, s2: Socket, cloakSni: Boolean = false) {
         runCatching {
             s1.tcpNoDelay = true; s2.tcpNoDelay = true
-            s1.soTimeout = 30_000; s2.soTimeout = 30_000
+            s1.soTimeout = 120_000; s2.soTimeout = 120_000
             s1.sendBufferSize = 65536; s1.receiveBufferSize = 65536
             s2.sendBufferSize = 65536; s2.receiveBufferSize = 65536
         }

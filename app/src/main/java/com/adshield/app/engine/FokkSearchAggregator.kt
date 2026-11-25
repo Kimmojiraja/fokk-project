@@ -357,7 +357,7 @@ object FokkSearchAggregator {
 
         val finalResults = coroutineScope {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
-            val isNewsIntent = Regex("""\b(news|latest|today|yesterday|breaking|score|match|election|announced|update|released today|stock|price|prime minister|president|ceo)\b""")
+            val isNewsIntent = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prime minister|president|ceo)\b""")
                 .containsMatchIn(qLower)
             val isGuideOrListIntent = !isNewsIntent && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
@@ -419,12 +419,32 @@ object FokkSearchAggregator {
                     score += 35
                 }
 
-                if (src.sourceType == "NEWS" || src.timestamp.isNotBlank()) {
-                    if (src.timestamp.contains("ago") || src.timestamp.contains("hour") || src.timestamp.contains("minute") ||
-                        haystack.contains("current") || haystack.contains("latest")) {
-                        score += 20
+                val tsLower = src.timestamp.lowercase(Locale.ROOT)
+                var recencyBoost = 0
+                if (Regex("""\b(minute|minutes|min|hour|hours|hr|hrs|just now|today)\b""").containsMatchIn(tsLower)) {
+                    recencyBoost = 110
+                } else if (Regex("""\b([12]\s*days?\s*ago|yesterday)\b""").containsMatchIn(tsLower)) {
+                    recencyBoost = 75
+                } else if (src.timestamp.isNotBlank()) {
+                    val parsedMs = runCatching {
+                        java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(src.timestamp)?.time
+                            ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(src.timestamp.take(19))?.time
+                    }.getOrNull()
+                    if (parsedMs != null) {
+                        val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
+                        recencyBoost = when {
+                            ageHours in -6..24 -> 110
+                            ageHours <= 72 -> 75
+                            ageHours <= 24 * 7 -> 35
+                            isNewsIntent && ageHours > 24 * 21 -> -60
+                            else -> 0
+                        }
                     }
                 }
+                if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
+                    recencyBoost = 15
+                }
+                score += recencyBoost
 
                 seenUrls.add(normUrl)
                 domainCounts[normDomain] = count + 1
