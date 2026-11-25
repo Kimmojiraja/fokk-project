@@ -1070,6 +1070,60 @@
         window.__fokk_returnToForeground();
     };
 
+    // YouTube SponsorBlock Auto-Skip (enabled when Fokk Pro is active)
+    (function initFokkSponsorBlock() {
+        if (!location.hostname.includes('youtube.com')) return;
+        let lastVid = '';
+        let segments = [];
+        let lastSkipAt = 0;
+
+        function getYtId() {
+            try {
+                const u = new URL(location.href);
+                if (u.searchParams.get('v')) return u.searchParams.get('v');
+                const m = u.pathname.match(/\/shorts\/([^/?]+)/);
+                return m ? m[1] : '';
+            } catch (_) { return ''; }
+        }
+
+        function fetchSegments(vid) {
+            if (!vid || vid === lastVid) return;
+            lastVid = vid;
+            segments = [];
+            try {
+                fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(vid) + '&categories=["sponsor","selfpromo"]')
+                    .then(r => r.ok ? r.json() : [])
+                    .then(data => {
+                        if (Array.isArray(data)) {
+                            segments = data.map(d => d.segment).filter(s => Array.isArray(s) && s.length === 2);
+                        }
+                    })
+                    .catch(() => {});
+            } catch (_) {}
+        }
+
+        setInterval(function() {
+            if (!window.__fokk_sponsorblock_enabled) return;
+            const vid = getYtId();
+            if (vid && vid !== lastVid) fetchSegments(vid);
+            if (!segments.length) return;
+            const video = document.querySelector('video');
+            if (!video || video.paused) return;
+            const t = video.currentTime;
+            const now = Date.now();
+            if (now - lastSkipAt < 1200) return;
+            for (let i = 0; i < segments.length; i++) {
+                const start = segments[i][0];
+                const end = segments[i][1];
+                if (t >= start && t < end - 0.4) {
+                    video.currentTime = end;
+                    lastSkipAt = now;
+                    break;
+                }
+            }
+        }, 500);
+    })();
+
         // 2. Network Hook: XHR response text interceptor (Response.prototype.json handles fetch in memory)
         if (window.XMLHttpRequest) {
             const origOpen = XMLHttpRequest.prototype.open;

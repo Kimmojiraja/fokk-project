@@ -190,7 +190,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Oblivious Mesh — High-Speed Split Privacy"
+                    android:text="Fokk Mesh Pro — Fast Private Routing"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Regional high-speed oblivious routing that preserves local CDN peering. Websites load at full wire speed without CAPTCHAs, 504 errors, or broken pages."
+                    android:text="Dual-hop IP masking and country switching at high speed without CAPTCHAs or broken pages."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -210,7 +210,7 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 2: Nym Mixnet Noise Shield -->
+        <!-- Pillar 2: YouTube SponsorBlock -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -221,9 +221,9 @@
             <ImageView
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:src="@drawable/ic_lock"
+                android:src="@drawable/ic_youtube"
                 app:tint="#10B981"
-                android:contentDescription="Nym Mixnet Shield" />
+                android:contentDescription="YouTube SponsorBlock" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -235,7 +235,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Nym Mixnet Noise Shield — Anti-DPI Defense"
+                    android:text="YouTube SponsorBlock — Auto-Skip Promos"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -244,7 +244,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Sphinx-style uniform packet padding and handshake micro-jitter timing defense to defeat ISP Deep Packet Inspection and metadata correlation."
+                    android:text="Automatically skips in-video sponsor reads and self-promotions on YouTube."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -255,7 +255,52 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 3: Fokk AI Truth Engine -->
+        <!-- Pillar 3: Offline Stream & Audio Vault -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingVertical="12dp">
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:src="@drawable/ic_download"
+                app:tint="#F59E0B"
+                android:contentDescription="Offline Media Vault" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Offline Stream &amp; Audio Vault"
+                    android:textColor="#F8FAFC"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Save lectures, podcasts, and web video streams for smooth offline playback."
+                    android:textColor="#94A3B8"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#1E293B" />
+
+        <!-- Pillar 4: Fokk AI Deep Forensics -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -268,7 +313,7 @@
                 android:layout_height="24dp"
                 android:src="@drawable/ic_shield_check"
                 app:tint="#A78BFA"
-                android:contentDescription="Fokk AI Truth Engine" />
+                android:contentDescription="Fokk AI Deep Forensics" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -280,7 +325,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk AI Truth Engine — Social Media Audits"
+                    android:text="Fokk AI — Deep Fact-Check &amp; Audits"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -289,7 +334,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Real-time forensic verification, bias auditing, and community fact-checking across X, Reddit, Threads, and YouTube feeds."
+                    android:text="Live claim verification, bias auditing, and priority AI research across any webpage."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>

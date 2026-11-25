@@ -697,7 +697,9 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
     }
 
     const qLower = cleanQuery.toLowerCase();
-    const isNewsIntent = /\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|stock|price|prime minister|president|ceo)\b/.test(qLower);
+    const isMatchupQuery = /\bvs\.?\b/.test(qLower) &&
+        !/\b(react|vue|angular|python|java|kotlin|android|ios|iphone|samsung|mac|windows|laptop|gpu|cpu|framework|database|sql)\b/.test(qLower);
+    const isNewsIntent = isMatchupQuery || /\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|stock|price|prime minister|president|ceo)\b/.test(qLower);
     const isGuideOrListIntent = !isNewsIntent && /\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b/.test(qLower);
 
     const isIndependentQuery = !pageTitle || pageTitle.trim().length === 0;
@@ -707,7 +709,10 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
     )).slice(0, 14);
 
     const searchVariants = extractSearchQueries(cleanQuery);
-    const primaryQuery = searchVariants[0] || cleanQuery;
+    const basePrimary = searchVariants[0] || cleanQuery;
+    const primaryQuery = (isMatchupQuery && !qLower.includes('score') && !qLower.includes('result'))
+        ? `${basePrimary} score result`
+        : basePrimary;
 
     // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
     const [newsRes, bingRes, ddgInstant, ddgRes, wikiRes] = await Promise.all([
@@ -1536,6 +1541,7 @@ class FokkAiService {
             '   - Real-world events, government leadership, heads of state, election results, corporate leadership, sports scores, market shifts, viral moments, and social media discussions evolve by the minute.',
             `   - All facts, relative times ('5 mins ago', '1 hour ago', 'today', 'yesterday'), and entity statuses must be anchored against the live timestamp above (${fullDateTimeStr}).`,
             '   - Whenever addressing real-world factual inquiries, ALWAYS prioritize the LIVE WEB SOURCES provided below over static pretraining weights.',
+            '   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess or invent a final scoreline (e.g. 1-0, 2-1, win/loss/draw) unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.',
             '   - If live web sources report a recent transition, appointment, election victory, viral quote, or breaking development, faithfully report the up-to-the-minute reality from the sources. Never revert to outdated pretraining memory.',
             '',
             '2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:',
