@@ -16753,6 +16753,17 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
         }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (4 * density).toInt()
+            }
+        }
+        val headerCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
         val headerTv = TextView(this).apply {
             text = "Live Sports Scoreboard"
             setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
@@ -16763,37 +16774,70 @@ open class MediaHubActivity : AppCompatActivity() {
             text = "Real-time scores • Tap any match for details"
             setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
             textSize = 12f
-            setPadding(0, (2 * density).toInt(), 0, (12 * density).toInt())
         }
+        headerCol.addView(headerTv)
+        headerCol.addView(subTv)
 
-        val tabsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val customizeBtn = TextView(this).apply {
+            text = "Customize"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#152238"))
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+            }
+        }
+        headerRow.addView(headerCol)
+        headerRow.addView(customizeBtn)
+
+        val tabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * density).toInt()).apply {
+                topMargin = (10 * density).toInt()
                 bottomMargin = (12 * density).toInt()
             }
         }
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        tabsScroll.addView(tabsRow)
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (420 * density).toInt())
             addView(listContainer)
         }
         root.addView(handle)
-        root.addView(headerTv)
-        root.addView(subTv)
-        root.addView(tabsRow)
+        root.addView(headerRow)
+        root.addView(tabsScroll)
         root.addView(scroll)
         dialog.setContentView(root)
 
-        val leagues = listOf(
-            "Football" to "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
-            "Champions" to "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
-            "NBA" to "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
-            "F1" to "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"
+        val allLeagues = listOf(
+            Triple("epl", "Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"),
+            Triple("ucl", "Champions", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard"),
+            Triple("laliga", "La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard"),
+            Triple("nba", "NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
+            Triple("nfl", "NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
+            Triple("f1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"),
+            Triple("mlb", "MLB", "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/scoreboard"),
+            Triple("atp", "Tennis", "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard")
         )
+        val prefKeySports = "fokk_custom_sports_leagues"
+        val defaultKeys = setOf("epl", "ucl", "nba", "f1")
+        var activeLeagues = allLeagues.filter {
+            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+            it.first in saved
+        }.ifEmpty { allLeagues.take(4) }
+
         var selectedIdx = 0
         val tabViews = mutableListOf<TextView>()
 
         fun loadLeague(idx: Int) {
+            if (idx !in activeLeagues.indices) return
             selectedIdx = idx
             tabViews.forEachIndexed { i, tv ->
                 val active = i == idx
@@ -16821,7 +16865,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             listContainer.addView(loadingTv)
 
-            val endpoint = leagues[idx].second
+            val endpoint = activeLeagues[idx].third
             lifecycleScope.launch {
                 val events = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     var conn: java.net.HttpURLConnection? = null
@@ -16910,21 +16954,54 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        leagues.forEachIndexed { idx, (label, _) ->
-            val tv = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
-                    if (idx < leagues.lastIndex) marginEnd = (6 * density).toInt()
+        fun rebuildTabsAndLoad() {
+            tabsRow.removeAllViews()
+            tabViews.clear()
+            activeLeagues.forEachIndexed { idx, (_, label, _) ->
+                val tv = TextView(this).apply {
+                    text = label
+                    gravity = Gravity.CENTER
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    ).apply {
+                        if (idx < activeLeagues.lastIndex) marginEnd = (8 * density).toInt()
+                    }
+                    setOnClickListener { if (selectedIdx != idx) loadLeague(idx) }
                 }
-                setOnClickListener { if (selectedIdx != idx) loadLeague(idx) }
+                tabViews.add(tv)
+                tabsRow.addView(tv)
             }
-            tabViews.add(tv)
-            tabsRow.addView(tv)
+            loadLeague(0)
         }
-        loadLeague(0)
+
+        customizeBtn.setOnClickListener {
+            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+            val names = allLeagues.map { it.second }.toTypedArray()
+            val checked = allLeagues.map { it.first in saved }.toBooleanArray()
+            AlertDialog.Builder(this)
+                .setTitle("Choose Sports Leagues")
+                .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                    checked[which] = isChecked
+                }
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save") { _, _ ->
+                    val chosen = allLeagues.filterIndexed { idx, _ -> checked[idx] }.map { it.first }.toSet()
+                    if (chosen.isEmpty()) {
+                        Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    prefs.edit().putStringSet(prefKeySports, chosen).apply()
+                    activeLeagues = allLeagues.filter { it.first in chosen }
+                    rebuildTabsAndLoad()
+                }
+                .show()
+        }
+
+        rebuildTabsAndLoad()
         dialog.show()
     }
 
