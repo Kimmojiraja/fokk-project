@@ -12482,6 +12482,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
+                                            pendingAiReturnState = AiSourceReturnState(
+                                                originalTabIndex = activeTabIndex,
+                                                openedNewTab = true,
+                                                summaryJson = persistedSummaryJson,
+                                                activeAiTab = 1,
+                                                sessionKey = sessionKey
+                                            )
+                                            if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
                                             sheetDialog.dismiss()
                                             addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                         }
