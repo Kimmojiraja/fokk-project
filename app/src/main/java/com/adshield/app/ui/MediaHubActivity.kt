@@ -4030,6 +4030,33 @@ open class MediaHubActivity : AppCompatActivity() {
         // Content filters are applied after navigation and only on supported, non-platform sites.
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: android.webkit.RenderProcessGoneDetail?
+            ): Boolean {
+                val crashedTab = tabs.firstOrNull { it.webView === view }
+                val restoreUrl = crashedTab?.url?.takeIf { it.isNotBlank() } ?: "file:///android_asset/fokk_start.html"
+                val wasPrivate = crashedTab?.isPrivate == true
+                if (view != null) {
+                    runCatching {
+                        binding.tabContainer.removeView(view)
+                        pageUrlsByWebView.remove(view)
+                        view.destroy()
+                    }
+                }
+                if (crashedTab != null) {
+                    val idx = tabs.indexOf(crashedTab)
+                    if (idx >= 0) {
+                        tabs.removeAt(idx)
+                        addNewTab(restoreUrl, isPrivate = wasPrivate)
+                    }
+                }
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(this@MediaHubActivity, "Page recovered after low-memory reset", Toast.LENGTH_SHORT).show()
+                }
+                return true
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val reqUrl = request?.url?.toString() ?: return false
                 return handleBrowserNavigation(view, reqUrl, request?.hasGesture() == true)
@@ -6475,14 +6502,21 @@ open class MediaHubActivity : AppCompatActivity() {
         trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
+        dialog.setOnShowListener {
+            dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
         val isLight = isAppInLightMode()
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
-            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0284C7"))
-            sheetBinding.btnAddUserscript.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0F172A"))
+            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnBrowseGreasyFork.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
             sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#059669"))
             sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#059669"))
-            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnSaveExtensions.setTextColor(Color.parseColor("#0F172A"))
         }
 
         val density = resources.displayMetrics.density
@@ -6491,6 +6525,38 @@ open class MediaHubActivity : AppCompatActivity() {
         val titleCol = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
         val subCol = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
         val delTint = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        var currentExtTab = 0
+
+        fun updateSubtitle() {
+            val sCount = com.adshield.app.engine.UserscriptEngine.getUserscripts(this).count { it.enabled }
+            val fCount = com.adshield.app.engine.UserscriptEngine.getFilterLists(this).count { it.enabled }
+            sheetBinding.textExtensionsSubtitle.text = "$sCount active scripts  •  $fCount custom lists"
+        }
+
+        fun selectExtTab(tab: Int) {
+            currentExtTab = tab
+            val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_engine_capsule
+            val selTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+            val unselTxt = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+
+            val tabsList = listOf(
+                sheetBinding.btnExtTabScripts,
+                sheetBinding.btnExtTabFilters,
+                sheetBinding.btnExtTabShields
+            )
+            tabsList.forEachIndexed { idx, tv ->
+                if (idx == tab) {
+                    tv.setBackgroundResource(selBg)
+                    tv.setTextColor(selTxt)
+                } else {
+                    tv.background = null
+                    tv.setTextColor(unselTxt)
+                }
+            }
+            sheetBinding.panelExtScripts.visibility = if (tab == 0) View.VISIBLE else View.GONE
+            sheetBinding.panelExtFilters.visibility = if (tab == 1) View.VISIBLE else View.GONE
+            sheetBinding.panelExtShields.visibility = if (tab == 2) View.VISIBLE else View.GONE
+        }
 
         fun renderUserscripts() {
             sheetBinding.layoutUserscriptsList.removeAllViews()
@@ -6503,12 +6569,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(cardBg)
-                        cornerRadius = 12f * density
+                        cornerRadius = 14f * density
                         setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val statusDot = View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((8 * density).toInt(), (8 * density).toInt()).apply {
+                        marginEnd = (10 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (script.enabled) "#34D399" else "#64748B"))
                     }
                 }
                 val col = LinearLayout(this).apply {
@@ -6520,7 +6595,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvName = TextView(this).apply {
                     text = "${script.name}  v${script.version}"
                     setTextColor(titleCol)
-                    textSize = 13f
+                    textSize = 13.5f
                     setTypeface(null, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -6528,9 +6603,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvMeta = TextView(this).apply {
                     text = script.description.ifBlank { script.matches.joinToString(", ") }
                     setTextColor(subCol)
-                    textSize = 11f
+                    textSize = 11.5f
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, (2 * density).toInt(), 0, 0)
                 }
                 col.addView(tvName)
                 col.addView(tvMeta)
@@ -6539,6 +6615,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     isChecked = script.enabled
                     setOnCheckedChangeListener { _, checked ->
                         com.adshield.app.engine.UserscriptEngine.setUserscriptEnabled(this@MediaHubActivity, script.id, checked)
+                        (statusDot.background as? android.graphics.drawable.GradientDrawable)?.setColor(
+                            Color.parseColor(if (checked) "#34D399" else "#64748B")
+                        )
+                        updateSubtitle()
                     }
                 }
                 val delBtn = ImageButton(this).apply {
@@ -6555,14 +6635,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             com.adshield.app.engine.UserscriptEngine.deleteUserscript(this@MediaHubActivity, script.id)
                             renderUserscripts()
+                            updateSubtitle()
                         }
                     }
                 }
+                card.addView(statusDot)
                 card.addView(col)
                 card.addView(sw)
                 card.addView(delBtn)
                 sheetBinding.layoutUserscriptsList.addView(card)
             }
+            updateSubtitle()
         }
 
         fun renderFilterLists() {
@@ -6576,11 +6659,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
                         setColor(cardBg)
-                        cornerRadius = 12f * density
+                        cornerRadius = 14f * density
                         setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
                     }
                 }
@@ -6593,17 +6676,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val tvName = TextView(this).apply {
                     text = fl.name
                     setTextColor(titleCol)
-                    textSize = 13f
+                    textSize = 13.5f
                     setTypeface(null, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 val tvMeta = TextView(this).apply {
-                    text = "${fl.domainCount} domains  •  ${fl.url}"
+                    text = "${fl.domainCount} blocked domains"
                     setTextColor(subCol)
-                    textSize = 11f
+                    textSize = 11.5f
                     maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, (2 * density).toInt(), 0, 0)
                 }
                 col.addView(tvName)
                 col.addView(tvMeta)
@@ -6612,6 +6695,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     isChecked = fl.enabled
                     setOnCheckedChangeListener { _, checked ->
                         com.adshield.app.engine.UserscriptEngine.setFilterListEnabled(this@MediaHubActivity, fl.id, checked)
+                        updateSubtitle()
                     }
                 }
                 val delBtn = ImageButton(this).apply {
@@ -6628,6 +6712,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             com.adshield.app.engine.UserscriptEngine.deleteFilterList(this@MediaHubActivity, fl.id)
                             renderFilterLists()
+                            updateSubtitle()
                         }
                     }
                 }
@@ -6636,10 +6721,39 @@ open class MediaHubActivity : AppCompatActivity() {
                 card.addView(delBtn)
                 sheetBinding.layoutFilterLists.addView(card)
             }
+            updateSubtitle()
         }
 
+        fun importPresetList(url: String, label: String) {
+            Toast.makeText(this, "Importing $label...", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, url, label)
+                res.onSuccess { fl ->
+                    renderFilterLists()
+                    Toast.makeText(this@MediaHubActivity, "Imported $label (${fl.domainCount} domains)", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(this@MediaHubActivity, "Failed to import $label: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        selectExtTab(0)
         renderUserscripts()
         renderFilterLists()
+
+        sheetBinding.btnExtTabScripts.setOnClickListener { if (currentExtTab != 0) selectExtTab(0) }
+        sheetBinding.btnExtTabFilters.setOnClickListener { if (currentExtTab != 1) selectExtTab(1) }
+        sheetBinding.btnExtTabShields.setOnClickListener { if (currentExtTab != 2) selectExtTab(2) }
+
+        sheetBinding.btnPresetEasyList.setOnClickListener {
+            importPresetList("https://easylist.to/easylist/easylist.txt", "EasyList")
+        }
+        sheetBinding.btnPresetAdGuard.setOnClickListener {
+            importPresetList("https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt", "AdGuard DNS Filter")
+        }
+        sheetBinding.btnPresetPeterLowe.setOnClickListener {
+            importPresetList("https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", "Peter Lowe's List")
+        }
 
         sheetBinding.btnBrowseGreasyFork.setOnClickListener {
             dialog.dismiss()
@@ -6695,16 +6809,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         Toast.makeText(this, "Enter a valid http/https filter list URL", Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
-                    Toast.makeText(this, "Importing filter list...", Toast.LENGTH_SHORT).show()
-                    lifecycleScope.launch {
-                        val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, raw)
-                        res.onSuccess { fl ->
-                            renderFilterLists()
-                            Toast.makeText(this@MediaHubActivity, "Imported ${fl.domainCount} domains", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(this@MediaHubActivity, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
-                        }
-                    }
+                    importPresetList(raw, "")
                 }
                 .show()
         }
@@ -8328,7 +8433,7 @@ open class MediaHubActivity : AppCompatActivity() {
             b.btnToolSavedSummaries, b.rowBurnSession, b.btnToolDualScreen,
             b.btnToolThemes, b.btnToolAiSummary, b.btnToolAiBlocker,
             b.btnToolDiagnostics, b.btnToolDnsShield, b.btnToolMediaGrabber,
-            b.btnToolReadAloud
+            b.btnToolReadAloud, b.btnToolQrScanner, b.btnToolLiveSports
         ).forEach { row ->
             row.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
             for (i in 0 until row.childCount) {
@@ -8789,6 +8894,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     Toast.makeText(this, "Open a website to read aloud", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        sheetBinding.btnToolQrScanner.setOnClickListener {
+            dialog.dismiss()
+            startQrCodeScanner()
+        }
+
+        sheetBinding.btnToolLiveSports.setOnClickListener {
+            dialog.dismiss()
+            showLiveSportsSheet()
         }
 
         val activeVpnMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
@@ -16582,6 +16697,235 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWebView?.evaluateJavascript(
             "if (typeof window.__fokk_advancePlaylistOrQueue === 'function') { window.__fokk_advancePlaylistOrQueue(); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
         )
+    }
+
+    private fun startQrCodeScanner() {
+        try {
+            val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+                .enableAutoZoom()
+                .build()
+            val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, options)
+            scanner.startScan()
+                .addOnSuccessListener { barcode ->
+                    val raw = barcode.rawValue?.trim().orEmpty()
+                    if (raw.isBlank()) return@addOnSuccessListener
+                    if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                        addNewTab(raw, isPrivate = activeTab?.isPrivate == true)
+                    } else {
+                        AlertDialog.Builder(this)
+                            .setTitle("QR Code Scanned")
+                            .setMessage(raw)
+                            .setNegativeButton("Copy") { _, _ ->
+                                val cb = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cb?.setPrimaryClip(ClipData.newPlainText("QR", raw))
+                                Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                            }
+                            .setPositiveButton("Search") { _, _ ->
+                                addNewTab(buildSearchUrl(raw), isPrivate = activeTab?.isPrivate == true)
+                            }
+                            .show()
+                    }
+                }
+                .addOnFailureListener {
+                    Toast.makeText(this, "QR scanner unavailable on this device", Toast.LENGTH_SHORT).show()
+                }
+        } catch (_: Exception) {
+            Toast.makeText(this, "QR scanner unavailable on this device", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showLiveSportsSheet() {
+        if (!shouldOpenBottomSheet("live_sports")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("live_sports", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#0B101B"))
+            setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+        val handle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((40 * density).toInt(), (4 * density).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (14 * density).toInt()
+            }
+            setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
+        }
+        val headerTv = TextView(this).apply {
+            text = "Live Sports Scoreboard"
+            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+        }
+        val subTv = TextView(this).apply {
+            text = "Real-time scores • Tap any match for details"
+            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+            textSize = 12f
+            setPadding(0, (2 * density).toInt(), 0, (12 * density).toInt())
+        }
+
+        val tabsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (38 * density).toInt()).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (420 * density).toInt())
+            addView(listContainer)
+        }
+        root.addView(handle)
+        root.addView(headerTv)
+        root.addView(subTv)
+        root.addView(tabsRow)
+        root.addView(scroll)
+        dialog.setContentView(root)
+
+        val leagues = listOf(
+            "Football" to "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard",
+            "Champions" to "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard",
+            "NBA" to "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard",
+            "F1" to "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"
+        )
+        var selectedIdx = 0
+        val tabViews = mutableListOf<TextView>()
+
+        fun loadLeague(idx: Int) {
+            selectedIdx = idx
+            tabViews.forEachIndexed { i, tv ->
+                val active = i == idx
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(when {
+                        active && isLight -> "#0284C7"
+                        active -> "#1E293B"
+                        isLight -> "#E2E8F0"
+                        else -> "#131B2B"
+                    }))
+                    cornerRadius = 16f * density
+                }
+                tv.setTextColor(Color.parseColor(when {
+                    active -> "#FFFFFF"
+                    isLight -> "#475569"
+                    else -> "#94A3B8"
+                }))
+            }
+            listContainer.removeAllViews()
+            val loadingTv = TextView(this).apply {
+                text = "Loading live scores..."
+                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                gravity = Gravity.CENTER
+                setPadding(0, (32 * density).toInt(), 0, (32 * density).toInt())
+            }
+            listContainer.addView(loadingTv)
+
+            val endpoint = leagues[idx].second
+            lifecycleScope.launch {
+                val events = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    var conn: java.net.HttpURLConnection? = null
+                    try {
+                        conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 6000
+                            readTimeout = 6000
+                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                        }
+                        if (conn.responseCode != 200) return@withContext emptyList<Triple<String, String, String>>()
+                        val body = conn.inputStream.bufferedReader().use { it.readText() }
+                        val arr = JSONObject(body).optJSONArray("events") ?: return@withContext emptyList()
+                        val out = mutableListOf<Triple<String, String, String>>()
+                        for (i in 0 until minOf(arr.length(), 15)) {
+                            val ev = arr.getJSONObject(i)
+                            val name = ev.optString("shortName", ev.optString("name", "Match"))
+                            val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
+                            val status = comp?.optJSONObject("status")?.optJSONObject("type")?.optString("shortDetail", "") ?: ""
+                            val competitors = comp?.optJSONArray("competitors")
+                            val scoreLine = if (competitors != null && competitors.length() >= 2) {
+                                val c0 = competitors.getJSONObject(0)
+                                val c1 = competitors.getJSONObject(1)
+                                val t0 = c0.optJSONObject("team")?.optString("shortDisplayName", "Team A") ?: "Team A"
+                                val t1 = c1.optJSONObject("team")?.optString("shortDisplayName", "Team B") ?: "Team B"
+                                val s0 = c0.optString("score", "-")
+                                val s1 = c1.optString("score", "-")
+                                "$t0  $s0  -  $s1  $t1"
+                            } else name
+                            out.add(Triple(scoreLine, status, ev.optString("name", name)))
+                        }
+                        out
+                    } catch (_: Exception) {
+                        emptyList()
+                    } finally {
+                        runCatching { conn?.disconnect() }
+                    }
+                }
+                if (!dialog.isShowing) return@launch
+                listContainer.removeAllViews()
+                if (events.isEmpty()) {
+                    listContainer.addView(TextView(this@MediaHubActivity).apply {
+                        text = "No active matches right now."
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        gravity = Gravity.CENTER
+                        setPadding(0, (32 * density).toInt(), 0, (32 * density).toInt())
+                    })
+                    return@launch
+                }
+                val cardBg = Color.parseColor(if (isLight) "#FFFFFF" else "#131B2B")
+                val cardStroke = Color.parseColor(if (isLight) "#E2E8F0" else "#1F2A3E")
+                for ((scoreLine, status, queryName) in events) {
+                    val card = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (10 * density).toInt() }
+                        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(cardBg)
+                            cornerRadius = 14f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                        }
+                        setOnClickListener {
+                            dialog.dismiss()
+                            addNewTab(buildSearchUrl("$queryName live score"), isPrivate = activeTab?.isPrivate == true)
+                        }
+                    }
+                    val tvScore = TextView(this@MediaHubActivity).apply {
+                        text = scoreLine
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
+                        textSize = 14f
+                        setTypeface(null, Typeface.BOLD)
+                    }
+                    val tvStatus = TextView(this@MediaHubActivity).apply {
+                        text = status.ifBlank { "Scheduled" }
+                        setTextColor(Color.parseColor(if (status.contains("'", true) || status.contains("Q", true) || status.contains("LIVE", true)) "#34D399" else "#38BDF8"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (3 * density).toInt(), 0, 0)
+                    }
+                    card.addView(tvScore)
+                    card.addView(tvStatus)
+                    listContainer.addView(card)
+                }
+            }
+        }
+
+        leagues.forEachIndexed { idx, (label, _) ->
+            val tv = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    if (idx < leagues.lastIndex) marginEnd = (6 * density).toInt()
+                }
+                setOnClickListener { if (selectedIdx != idx) loadLeague(idx) }
+            }
+            tabViews.add(tv)
+            tabsRow.addView(tv)
+        }
+        loadLeague(0)
+        dialog.show()
     }
 
     private fun confirmDestructiveAction(
