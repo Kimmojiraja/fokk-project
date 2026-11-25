@@ -4003,6 +4003,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Intercept downloads cleanly
         webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
+            val cleanUrlPath = downloadUrl.substringBefore('?').substringBefore('#')
+            if (cleanUrlPath.endsWith(".user.js", ignoreCase = true) ||
+                contentDisposition?.contains(".user.js", ignoreCase = true) == true
+            ) {
+                promptInstallUserscriptFromUrl(downloadUrl)
+                return@setDownloadListener
+            }
             val confirmPrivateDownload = tabs.firstOrNull { it.webView === webView }?.isPrivate == true
             showDownloadOptions(
                 downloadUrl,
@@ -4068,6 +4075,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
+                }
+                if (view != null && pageUrl != null) {
+                    val startUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
+                        this@MediaHubActivity, pageUrl, "document-start"
+                    )
+                    if (startUserscripts.isNotEmpty()) {
+                        view.evaluateJavascript(startUserscripts, null)
+                    }
                 }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
@@ -4195,6 +4210,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
+                }
+                if (view != null && pageUrl != null) {
+                    val endUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
+                        this@MediaHubActivity, pageUrl, "document-end"
+                    )
+                    if (endUserscripts.isNotEmpty()) {
+                        view.evaluateJavascript(endUserscripts, null)
+                    }
                 }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
@@ -4440,6 +4463,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         return createBlockedResourceResponse(urlStr)
                     }
                     return super.shouldInterceptRequest(view, request)
+                }
+
+                if (!isMediaRequest && com.adshield.app.engine.UserscriptEngine.isCustomFilterBlocked(this@MediaHubActivity, hostLower)) {
+                    recordFilteredRequest(view, host)
+                    return createBlockedResourceResponse(urlStr)
                 }
 
                 // Dedicated Video Ad & VAST/VPAID Interceptor:
@@ -6321,14 +6349,266 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun promptInstallUserscriptFromUrl(url: String) {
+        if (isFinishing || isDestroyed) return
+        val scriptName = url.substringAfterLast('/').substringBefore('?').ifBlank { "Userscript" }
+        AlertDialog.Builder(this)
+            .setTitle("Install Userscript?")
+            .setMessage("Install \"$scriptName\" into Fokk Extensions?\n\nSource: $url")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Install") { _, _ ->
+                Toast.makeText(this, "Fetching userscript...", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallUserscript(this@MediaHubActivity, url)
+                    res.onSuccess { s ->
+                        Toast.makeText(this@MediaHubActivity, "Installed \"${s.name}\" v${s.version}", Toast.LENGTH_SHORT).show()
+                        activeWebView?.reload()
+                    }.onFailure { err ->
+                        Toast.makeText(this@MediaHubActivity, "Install failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun showExtensionsManagerDialog() {
         if (!shouldOpenBottomSheet("extensions")) return
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
-        if (isAppInLightMode()) {
+        val isLight = isAppInLightMode()
+        if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
+            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddUserscript.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#059669"))
+            sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#059669"))
+            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+        }
+
+        val density = resources.displayMetrics.density
+        val cardBg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131B2B")
+        val cardStroke = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1F2A3E")
+        val titleCol = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
+        val subCol = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+        val delTint = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
+        fun renderUserscripts() {
+            sheetBinding.layoutUserscriptsList.removeAllViews()
+            val scripts = com.adshield.app.engine.UserscriptEngine.getUserscripts(this)
+            sheetBinding.textNoUserscripts.visibility = if (scripts.isEmpty()) View.VISIBLE else View.GONE
+            for (script in scripts) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 12f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                }
+                val tvName = TextView(this).apply {
+                    text = "${script.name}  v${script.version}"
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val tvMeta = TextView(this).apply {
+                    text = script.description.ifBlank { script.matches.joinToString(", ") }
+                    setTextColor(subCol)
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(tvName)
+                col.addView(tvMeta)
+
+                val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                    isChecked = script.enabled
+                    setOnCheckedChangeListener { _, checked ->
+                        com.adshield.app.engine.UserscriptEngine.setUserscriptEnabled(this@MediaHubActivity, script.id, checked)
+                    }
+                }
+                val delBtn = ImageButton(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(delTint)
+                    background = null
+                    setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
+                    setOnClickListener {
+                        confirmDestructiveAction(
+                            title = "Remove Userscript?",
+                            message = "Delete \"${script.name}\" from Fokk?",
+                            positiveLabel = "Delete"
+                        ) {
+                            com.adshield.app.engine.UserscriptEngine.deleteUserscript(this@MediaHubActivity, script.id)
+                            renderUserscripts()
+                        }
+                    }
+                }
+                card.addView(col)
+                card.addView(sw)
+                card.addView(delBtn)
+                sheetBinding.layoutUserscriptsList.addView(card)
+            }
+        }
+
+        fun renderFilterLists() {
+            sheetBinding.layoutFilterLists.removeAllViews()
+            val lists = com.adshield.app.engine.UserscriptEngine.getFilterLists(this)
+            sheetBinding.textNoFilterLists.visibility = if (lists.isEmpty()) View.VISIBLE else View.GONE
+            for (fl in lists) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 12f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                }
+                val tvName = TextView(this).apply {
+                    text = fl.name
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val tvMeta = TextView(this).apply {
+                    text = "${fl.domainCount} domains  •  ${fl.url}"
+                    setTextColor(subCol)
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(tvName)
+                col.addView(tvMeta)
+
+                val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                    isChecked = fl.enabled
+                    setOnCheckedChangeListener { _, checked ->
+                        com.adshield.app.engine.UserscriptEngine.setFilterListEnabled(this@MediaHubActivity, fl.id, checked)
+                    }
+                }
+                val delBtn = ImageButton(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(delTint)
+                    background = null
+                    setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
+                    setOnClickListener {
+                        confirmDestructiveAction(
+                            title = "Remove Filter List?",
+                            message = "Delete \"${fl.name}\" from Fokk?",
+                            positiveLabel = "Delete"
+                        ) {
+                            com.adshield.app.engine.UserscriptEngine.deleteFilterList(this@MediaHubActivity, fl.id)
+                            renderFilterLists()
+                        }
+                    }
+                }
+                card.addView(col)
+                card.addView(sw)
+                card.addView(delBtn)
+                sheetBinding.layoutFilterLists.addView(card)
+            }
+        }
+
+        renderUserscripts()
+        renderFilterLists()
+
+        sheetBinding.btnBrowseGreasyFork.setOnClickListener {
+            dialog.dismiss()
+            addNewTab("https://greasyfork.org/en/scripts", isPrivate = activeTab?.isPrivate == true)
+        }
+
+        sheetBinding.btnAddUserscript.setOnClickListener {
+            val input = EditText(this).apply {
+                hint = "Paste .user.js URL or full script code"
+                setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Install Userscript (.user.js)")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Install") { _, _ ->
+                    val raw = input.text?.toString()?.trim().orEmpty()
+                    if (raw.isBlank()) return@setPositiveButton
+                    if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                        Toast.makeText(this, "Downloading userscript...", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallUserscript(this@MediaHubActivity, raw)
+                            res.onSuccess { s ->
+                                renderUserscripts()
+                                Toast.makeText(this@MediaHubActivity, "Installed \"${s.name}\"", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(this@MediaHubActivity, "Failed: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } else {
+                        val parsed = com.adshield.app.engine.UserscriptEngine.parseUserscript(raw)
+                        com.adshield.app.engine.UserscriptEngine.installOrUpdateUserscript(this, parsed)
+                        renderUserscripts()
+                        Toast.makeText(this, "Installed \"${parsed.name}\"", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .show()
+        }
+
+        sheetBinding.btnAddFilterList.setOnClickListener {
+            val input = EditText(this).apply {
+                hint = "https://easylist.to/easylist/easylist.txt"
+                setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Add Custom Filter List")
+                .setMessage("Enter an AdBlock / Hosts filter list URL (.txt):")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Import") { _, _ ->
+                    val raw = input.text?.toString()?.trim().orEmpty()
+                    if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) {
+                        Toast.makeText(this, "Enter a valid http/https filter list URL", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    Toast.makeText(this, "Importing filter list...", Toast.LENGTH_SHORT).show()
+                    lifecycleScope.launch {
+                        val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, raw)
+                        res.onSuccess { fl ->
+                            renderFilterLists()
+                            Toast.makeText(this@MediaHubActivity, "Imported ${fl.domainCount} domains", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(this@MediaHubActivity, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                .show()
         }
 
         sheetBinding.switchStrictAdblock.isChecked = prefs.getBoolean(PREF_STRICT_ADBLOCK, true)
