@@ -6526,6 +6526,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val isLight = isAppInLightMode()
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
+            sheetBinding.btnClearHistory.setTextColor(Color.parseColor("#DC2626"))
+            sheetBinding.btnClearHistory.strokeColor = ColorStateList.valueOf(Color.parseColor("#40DC2626"))
         }
 
         var currentTab = initialTab
