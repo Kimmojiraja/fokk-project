@@ -3928,6 +3928,11 @@ open class MediaHubActivity : AppCompatActivity() {
         )
         if (injectionScript.isEmpty() || defusersScript.isEmpty()) loadInjectionScript()
         syncDocumentStartScripts(webView, null)
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, isDarkMode)
+            }
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             try {
                 val method = WebSettingsCompat::class.java.methods.firstOrNull {
@@ -4250,7 +4255,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val loadedTab = tabs.firstOrNull { it.webView == view }
                 if (loadedTab?.isOfflineReader != true) {
                     injectAdblockScript(view, pageUrl)
-                    if (isDarkMode && !isThirdPartyMediaService(pageUrl)) injectDarkModeScript(view, true)
+                    if (isDarkMode && !isThirdPartyMediaService(pageUrl)) {
+                        injectDarkModeScript(view, true)
+                    } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl)) {
+                        injectContrastGuardScript(view)
+                    }
                     view?.postDelayed({
                         view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
                     }, 400)
@@ -5583,10 +5592,99 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun injectContrastGuardScript(webView: WebView?) {
+        if (webView == null) return
+        val js = """
+            (function() {
+                if (window.__fokkContrastGuardInstalled) {
+                    if (typeof window.__fokkRunContrastGuard === 'function') window.__fokkRunContrastGuard();
+                    return;
+                }
+                window.__fokkContrastGuardInstalled = true;
+                function parseRgb(str) {
+                    if (!str || str === 'transparent') return null;
+                    var m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+                    if (!m) return null;
+                    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                    return { r: +m[1], g: +m[2], b: +m[3], a: a };
+                }
+                function lum(c) {
+                    return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+                }
+                function effectiveBg(el) {
+                    var cur = el;
+                    while (cur && cur.nodeType === 1) {
+                        var cs = getComputedStyle(cur);
+                        if (cs.backgroundImage && cs.backgroundImage !== 'none' && cs.backgroundImage.indexOf('url(') !== -1) {
+                            return null; // over a real image/gradient, skip
+                        }
+                        var bg = parseRgb(cs.backgroundColor);
+                        if (bg && bg.a > 0.25) return bg;
+                        cur = cur.parentElement;
+                    }
+                    return { r: 255, g: 255, b: 255, a: 1 };
+                }
+                function isOverlayOnMedia(el) {
+                    var cur = el;
+                    for (var i = 0; i < 4 && cur; i++) {
+                        var cs = getComputedStyle(cur);
+                        if (cs.position === 'absolute' || cs.position === 'fixed') {
+                            var p = cur.parentElement;
+                            if (p && p.querySelector('img, video, picture')) return true;
+                        }
+                        cur = cur.parentElement;
+                    }
+                    return false;
+                }
+                function runGuard() {
+                    try {
+                        var nodes = document.querySelectorAll('a, h1, h2, h3, h4, h5, h6, p, span, div, li, strong, b, button');
+                        var limit = Math.min(nodes.length, 1500);
+                        for (var i = 0; i < limit; i++) {
+                            var el = nodes[i];
+                            if (!el || el.dataset.fokkCg) continue;
+                            var hasDirectText = false;
+                            for (var j = 0; j < el.childNodes.length; j++) {
+                                if (el.childNodes[j].nodeType === 3 && el.childNodes[j].nodeValue.trim().length > 0) {
+                                    hasDirectText = true;
+                                    break;
+                                }
+                            }
+                            if (!hasDirectText) continue;
+                            var cs = getComputedStyle(el);
+                            var fg = parseRgb(cs.color);
+                            if (!fg || lum(fg) < 0.72) continue;
+                            if (isOverlayOnMedia(el)) continue;
+                            var bg = effectiveBg(el);
+                            if (bg && lum(bg) > 0.72) {
+                                el.style.setProperty('color', '#111827', 'important');
+                                el.dataset.fokkCg = '1';
+                            }
+                        }
+                    } catch (_) {}
+                }
+                window.__fokkRunContrastGuard = runGuard;
+                runGuard();
+                setTimeout(runGuard, 600);
+                var timer = null;
+                if (typeof MutationObserver !== 'undefined' && document.body) {
+                    new MutationObserver(function() {
+                        clearTimeout(timer);
+                        timer = setTimeout(runGuard, 280);
+                    }).observe(document.body, { childList: true, subtree: true });
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
     private fun injectDarkModeScript(webView: WebView?, enable: Boolean) {
         if (webView == null) return
         if (isThirdPartyMediaService(webView.url)) return
         try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable)
+            }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 WebSettingsCompat.setForceDark(
                     webView.settings,
