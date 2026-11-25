@@ -346,6 +346,37 @@
                 android:layout_height="1dp"
                 android:background="#162033" />
 
+            <!-- Setting: Bypass Mesh on This Tab (Per-Tab Routing) -->
+            <LinearLayout
+                android:id="@+id/rowBypassThisTab"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:text="Bypass Mesh on This Tab"
+                    android:textColor="#F8FAFC"
+                    android:textSize="14sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBypassThisTab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
+
             <!-- Setting: Fokk Mesh for entire device -->
             <LinearLayout
                 android:id="@+id/rowEntireDevice"
