@@ -6653,15 +6653,25 @@
         ];
 
         function triggerImmediateAutoRotate() {
+            const cat = localStorage.getItem('fokk_auto_wp_category') || 'all';
+            let pool = curatedWallpapersList;
+            if (cat !== 'all' && typeof visualSeedLibrary !== 'undefined' && Array.isArray(visualSeedLibrary[cat]) && visualSeedLibrary[cat].length > 0) {
+                pool = visualSeedLibrary[cat].map(item => item.img).filter(Boolean);
+            }
+            if (!pool || pool.length === 0) pool = curatedWallpapersList;
+
             let idx = parseInt(localStorage.getItem('fokk_auto_wp_idx') || '0', 10);
-            idx = (idx + 1) % curatedWallpapersList.length;
+            idx = (idx + 1) % pool.length;
             localStorage.setItem('fokk_auto_wp_idx', String(idx));
             localStorage.setItem('fokk_auto_wp_last_time', String(Date.now()));
-            const nextUrl = curatedWallpapersList[idx];
-            applyThemeFromNative('custom', nextUrl);
+            const nextUrl = pool[idx];
             localStorage.setItem('fokk_custom_wallpaper', nextUrl);
             localStorage.setItem('fokk_global_theme', 'custom');
-            showPreviewToast('Wallpaper rotated (' + (idx + 1) + '/' + curatedWallpapersList.length + ')');
+            applyThemeFromNative('custom', nextUrl);
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
+                try { window.FokkShieldBridge.setCustomWallpaper(nextUrl); } catch (_) {}
+            }
+            showPreviewToast('Wallpaper rotated (' + (idx + 1) + '/' + pool.length + ')');
         }
 
         function checkAndExecuteAutoWallpaper() {

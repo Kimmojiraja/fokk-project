@@ -9479,8 +9479,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnVpnInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("About Fokk Mesh Architecture")
-                .setMessage("Fokk Mesh is an oblivious privacy mesh that secures your connections with zero logs.\n\n• Oblivious Mesh Routing: Traffic is routed through separate oblivious hops designed to dissociate your client IP from destination hostnames.\n\n• Device-Wide Mesh: Enable 'Fokk Mesh for entire device' to route all system apps through the encrypted privacy mesh.\n\n• Nym Mixnet Timing Obfuscation: In Pro mode, packet timing jitter introduces micro-delays during connection handshakes to resist DPI traffic analysis and ISP fingerprinting.\n\n• Ephemeral In-Memory Processing: Operates under a strict zero-log operational policy with ephemeral in-memory processing.")
+                .setTitle("How Fokk Mesh Works")
+                .setMessage(
+                    "Fokk Mesh keeps your browsing private, fast, and free of tracking.\n\n" +
+                    "• Smart-Cloak (Free): Encrypts your lookups and bypasses ISP blocks at full speed without slowing down videos or downloads.\n\n" +
+                    "• Dual-Hop Mesh (Pro): Masks your IP address across two separate encrypted hops and lets you switch countries.\n\n" +
+                    "• Device-Wide Mesh: Extends privacy protection and ad/tracker blocking to all apps on your phone.\n\n" +
+                    "• Bypass for Search: Keeps your local region for search engines so local results stay relevant without CAPTCHAs."
+                )
                 .setPositiveButton("Got it", null)
                 .show()
         }
@@ -9529,27 +9535,22 @@ open class MediaHubActivity : AppCompatActivity() {
 
             if (isConnected) {
                 val isSmartCloak = activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
-                val liveSummary = com.adshield.app.engine.FokkTunnelEngine.getLiveStatusSummary()
-                val aliveNodes = com.adshield.app.engine.FokkNodeProber.lastAliveCount
-                val totalNodes = com.adshield.app.engine.FokkNodeProber.lastTotalCount
                 val latMs = com.adshield.app.engine.FokkTunnelEngine.activeLatencyMs.takeIf { it > 0 }
                     ?: com.adshield.app.engine.FokkNodeProber.bestLatencyMs
                 b.textVpnPowerLabel.text = if (isSmartCloak) "Smart-Cloak Active" else "Mesh Pro Protected"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                b.textVpnPowerSub.text = liveSummary
+                b.textVpnPowerSub.text = if (isSmartCloak) "Fast & Private" else "Dual-Hop Protected"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
-                b.textVpnStatusPill.text = if (isSmartCloak) "SMART-CLOAK · 0MS" else "DUAL-HOP ACTIVE"
+                b.textVpnStatusPill.text = "ACTIVE"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                val nodeStat = if (!isSmartCloak && totalNodes > 0) " ($aliveNodes/$totalNodes live)" else ""
-                b.textVpnExitIp.text = "$liveSummary$nodeStat"
-                b.textVpnExitIp.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textVpnExitIp.visibility = View.GONE
                 b.textMeshHopTelemetry.text = if (isSmartCloak) {
-                    "DEVICE  →  DoH + SNI CLOAK  →  WEB"
+                    "Device → Shield → Web"
                 } else {
-                    val inHost = com.adshield.app.engine.FokkTunnelEngine.activeIngressNode?.country ?: "TLS"
-                    val outHost = com.adshield.app.engine.FokkTunnelEngine.activeEgressNode?.country ?: "EXIT"
-                    "DEVICE  →  $inHost (HOP 1)  →  $outHost (HOP 2)  →  WEB"
+                    val inHost = com.adshield.app.engine.FokkTunnelEngine.activeIngressNode?.country ?: "Hop 1"
+                    val outHost = com.adshield.app.engine.FokkTunnelEngine.activeEgressNode?.country ?: "Exit"
+                    "Device → $inHost → $outHost → Web"
                 }
                 b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#10B981"))
                 b.textMeshLatencyPill.text = if (latMs > 0) "${latMs}ms · Encrypted" else "Encrypted"
@@ -9558,14 +9559,13 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 b.textVpnPowerLabel.text = "Mesh Standby"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#F8FAFC"))
-                b.textVpnPowerSub.text = "Tap core to activate Smart-Cloak or Dual-Hop"
+                b.textVpnPowerSub.text = "Tap to connect"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#94A3B8"))
                 b.textVpnStatusPill.text = "DIRECT"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#F43F5E"))
-                b.textVpnExitIp.text = "Direct (System DNS)"
-                b.textVpnExitIp.setTextColor(android.graphics.Color.parseColor("#F43F5E"))
-                b.textMeshHopTelemetry.text = "DEVICE  →  DIRECT  →  WEB"
+                b.textVpnExitIp.visibility = View.GONE
+                b.textMeshHopTelemetry.text = "Device → Direct → Web"
                 b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#64748B"))
                 b.textMeshLatencyPill.text = "Unencrypted"
                 b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
@@ -12201,21 +12201,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                     setImageResource(currentAiLogo)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
-                    }
+                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
-                val aiTitleTv = TextView(this@MediaHubActivity).apply {
-                    text = "Fokk AI"
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
-                }
-
                 aiHeaderRow.addView(aiLogo)
-                aiHeaderRow.addView(aiTitleTv)
                 container.addView(aiHeaderRow)
 
                 // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
@@ -12365,6 +12355,119 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (10 * density).toInt() }
                 }
                 container.addView(aTv)
+
+                // 2.5 Horizontally Scrollable Relevant Source Image Strip (from live sources / Wikipedia, never AI-generated)
+                val imgCandidates = allSources.distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.take(4)
+                if (imgCandidates.isNotEmpty()) {
+                    val imgStripScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                        visibility = View.GONE
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (10 * density).toInt() }
+                    }
+                    val imgStripRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    imgStripScroll.addView(imgStripRow)
+                    container.addView(imgStripScroll)
+
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val loadedCards = mutableListOf<Triple<Bitmap, String, String>>()
+                        for (src in imgCandidates) {
+                            if (loadedCards.size >= 4) break
+                            try {
+                                var imgUrl = ""
+                                if (src.domain.contains("wikipedia.org", ignoreCase = true)) {
+                                    val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
+                                    val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pithumbsize=420&format=json"
+                                    val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
+                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                        connectTimeout = 2500; readTimeout = 2500
+                                    }
+                                    val body = runCatching { c.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+                                    c.disconnect()
+                                    val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull()
+                                    val fk = pages?.keys()?.asSequence()?.firstOrNull()
+                                    if (fk != null) imgUrl = pages.optJSONObject(fk)?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                } else if (src.url.startsWith("http")) {
+                                    val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
+                                        setRequestProperty("User-Agent", "Mozilla/5.0")
+                                        connectTimeout = 2500; readTimeout = 2500
+                                    }
+                                    val htmlHead = runCatching {
+                                        c.inputStream.bufferedReader().use { br ->
+                                            val buf = CharArray(12000)
+                                            val n = br.read(buf)
+                                            if (n > 0) String(buf, 0, n) else ""
+                                        }
+                                    }.getOrDefault("")
+                                    c.disconnect()
+                                    val m = Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                        ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                    imgUrl = m?.groupValues?.getOrNull(1).orEmpty()
+                                }
+                                if (imgUrl.startsWith("http")) {
+                                    val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                        connectTimeout = 3000; readTimeout = 3000
+                                    }
+                                    val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
+                                    ic.disconnect()
+                                    if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
+                                        loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }
+                        if (loadedCards.isNotEmpty()) {
+                            withContext(Dispatchers.Main) {
+                                if (!sheetDialog.isShowing) return@withContext
+                                imgStripScroll.visibility = View.VISIBLE
+                                for ((bmp, dom, targetUrl) in loadedCards) {
+                                    val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                        radius = 12 * density
+                                        cardElevation = 0f
+                                        setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0F172A"))
+                                        layoutParams = LinearLayout.LayoutParams((136 * density).toInt(), (86 * density).toInt()).apply {
+                                            marginEnd = (8 * density).toInt()
+                                        }
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener {
+                                            sheetDialog.dismiss()
+                                            addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
+                                        }
+                                    }
+                                    val frame = FrameLayout(this@MediaHubActivity)
+                                    val iv = ImageView(this@MediaHubActivity).apply {
+                                        setImageBitmap(bmp)
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                    }
+                                    val tag = TextView(this@MediaHubActivity).apply {
+                                        text = dom
+                                        textSize = 9.5f
+                                        setTextColor(Color.WHITE)
+                                        setBackgroundColor(Color.parseColor("#99000000"))
+                                        setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            gravity = Gravity.BOTTOM or Gravity.START
+                                            setMargins((4 * density).toInt(), 0, 0, (4 * density).toInt())
+                                        }
+                                    }
+                                    frame.addView(iv)
+                                    frame.addView(tag)
+                                    card.addView(frame)
+                                    imgStripRow.addView(card)
+                                }
+                            }
+                        }
+                    }
+                }
 
                 val cleanAnswerText = FokkAiEngine.cleanDropCaps(
                     stripEmojis(answer)
@@ -12811,8 +12914,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         this@MediaHubActivity,
                         if (isLight) R.drawable.bg_ai_user_bubble_light else R.drawable.bg_ai_user_bubble
                     )
-                    setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                    maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
+                    setPadding((14 * density).toInt(), (9 * density).toInt(), (14 * density).toInt(), (9 * density).toInt())
+                    maxWidth = (resources.displayMetrics.widthPixels * 0.76f).toInt()
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        gravity = Gravity.END
+                        marginStart = (48 * density).toInt()
+                    }
                 }
                 qRow.addView(qPill)
                 turnContainer.addView(qRow)
@@ -12867,6 +12977,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     setTextColor(Color.parseColor("#94A3B8"))
                     textSize = 13.5f
                 }
+
+                val pulseAnim = android.animation.ObjectAnimator.ofFloat(thinkingLogo, "alpha", 1f, 0.35f).apply {
+                    duration = 650L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    start()
+                }
+                val statusStages = listOf("Thinking...", "Searching live web...", "Verifying sources...", "Writing answer...")
+                var stageIdx = 0
+                val stageHandler = Handler(Looper.getMainLooper())
+                lateinit var stageRunnable: Runnable
+                stageRunnable = Runnable {
+                    if (thinkingRow.parent == null || !sheetDialog.isShowing) {
+                        pulseAnim.cancel()
+                        return@Runnable
+                    }
+                    stageIdx = (stageIdx + 1) % statusStages.size
+                    thinkingTv.animate().alpha(0.3f).setDuration(120L).withEndAction {
+                        thinkingTv.text = statusStages[stageIdx]
+                        thinkingTv.animate().alpha(1f).setDuration(160L).start()
+                    }.start()
+                    stageHandler.postDelayed(stageRunnable, 1300L)
+                }
+                stageHandler.postDelayed(stageRunnable, 1100L)
 
                 thinkingRow.addView(thinkingLogo)
                 thinkingRow.addView(thinkingTv)
