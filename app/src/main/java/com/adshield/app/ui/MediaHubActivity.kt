@@ -329,6 +329,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
     private val aiChatSessions = LinkedHashMap<String, AiChatSession>()
+    private var aiChatSessionsRestored = false
     private var lastChatSessionLeftForSource: AiChatSession? = null
     private var pendingAiReturnState: AiSourceReturnState? = null
     private var textToSpeech: TextToSpeech? = null
@@ -6340,6 +6341,101 @@ open class MediaHubActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun persistAiChatSessions() {
+        if (isIsolatedPrivateProfile) return
+        try {
+            val arr = JSONArray()
+            aiChatSessions.values.toList().takeLast(15).forEach { sess ->
+                if (sess.turns.isEmpty()) return@forEach
+                val sObj = JSONObject().apply {
+                    put("sessionKey", sess.sessionKey)
+                    put("url", sess.url)
+                    put("title", sess.title)
+                    put("summaryJson", sess.summaryJson)
+                    put("pageContext", sess.pageContext.take(4000))
+                    val tArr = JSONArray()
+                    sess.turns.takeLast(20).forEach { t ->
+                        tArr.put(JSONObject().apply {
+                            put("question", t.question)
+                            put("answer", t.answer)
+                            put("pageSourceHost", t.pageSourceHost)
+                            put("pageSourceUrl", t.pageSourceUrl)
+                            put("followUps", JSONArray(t.followUps))
+                            val srcArr = JSONArray()
+                            t.sources.take(5).forEach { src ->
+                                srcArr.put(JSONObject().apply {
+                                    put("title", src.title)
+                                    put("url", src.url)
+                                    put("domain", src.domain)
+                                    put("snippet", src.snippet)
+                                    put("sourceType", src.sourceType)
+                                    put("timestamp", src.timestamp)
+                                })
+                            }
+                            put("sources", srcArr)
+                        })
+                    }
+                    put("turns", tArr)
+                }
+                arr.put(sObj)
+            }
+            localPrefs.edit().putString(PREF_FOKK_AI_CHAT_SESSIONS, arr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreAiChatSessionsIfNeeded() {
+        if (aiChatSessionsRestored || isIsolatedPrivateProfile) return
+        aiChatSessionsRestored = true
+        try {
+            val raw = localPrefs.getString(PREF_FOKK_AI_CHAT_SESSIONS, "[]") ?: "[]"
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val sObj = arr.getJSONObject(i)
+                val key = sObj.optString("sessionKey", "")
+                if (key.isBlank() || aiChatSessions.containsKey(key)) continue
+                val tArr = sObj.optJSONArray("turns") ?: JSONArray()
+                val turns = mutableListOf<AiChatTurn>()
+                for (j in 0 until tArr.length()) {
+                    val tObj = tArr.getJSONObject(j)
+                    val fArr = tObj.optJSONArray("followUps") ?: JSONArray()
+                    val followUps = (0 until fArr.length()).mapNotNull { k -> fArr.optString(k).takeIf { it.isNotBlank() } }
+                    val srcArr = tObj.optJSONArray("sources") ?: JSONArray()
+                    val sources = (0 until srcArr.length()).map { k ->
+                        val so = srcArr.getJSONObject(k)
+                        BrowserSearchResult(
+                            title = so.optString("title", ""),
+                            url = so.optString("url", ""),
+                            domain = so.optString("domain", ""),
+                            snippet = so.optString("snippet", ""),
+                            sourceType = so.optString("sourceType", "WEB"),
+                            timestamp = so.optString("timestamp", "")
+                        )
+                    }
+                    turns.add(
+                        AiChatTurn(
+                            question = tObj.optString("question", ""),
+                            answer = tObj.optString("answer", ""),
+                            sources = sources,
+                            followUps = followUps,
+                            pageSourceHost = tObj.optString("pageSourceHost", ""),
+                            pageSourceUrl = tObj.optString("pageSourceUrl", "")
+                        )
+                    )
+                }
+                if (turns.isNotEmpty()) {
+                    aiChatSessions[key] = AiChatSession(
+                        sessionKey = key,
+                        url = sObj.optString("url", ""),
+                        title = sObj.optString("title", "Fokk AI"),
+                        summaryJson = sObj.optString("summaryJson", "{}"),
+                        pageContext = sObj.optString("pageContext", ""),
+                        turns = turns
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private fun deleteAiHistoryItem(id: Long) {
         try {
             val historyJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
@@ -10502,6 +10598,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (optString("postUrl", "").isBlank() && sessionKey.isNotBlank()) put("postUrl", sessionKey)
                 }.toString()
             }.getOrDefault(summaryJson)
+            restoreAiChatSessionsIfNeeded()
             val chatSession = aiChatSessions.getOrPut(sessionKey) {
                 if (aiChatSessions.size >= 15) {
                     val oldest = aiChatSessions.keys.firstOrNull()
@@ -12277,19 +12374,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 fun makeIconButton(iconRes: Int, tooltip: String, onClick: (ImageView) -> Unit): ImageView {
+                    val outValue = android.util.TypedValue()
+                    theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)
                     val iv = ImageView(this@MediaHubActivity).apply {
                         setImageResource(iconRes)
                         val defaultTint = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
                         imageTintList = ColorStateList.valueOf(defaultTint)
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_depth_selected_light else R.drawable.bg_circle_btn_dark
-                        )
+                        setBackgroundResource(outValue.resourceId)
                         contentDescription = tooltip
-                        setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
-                        layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt()).apply {
-                            marginEnd = (8 * density).toInt()
+                        setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
+                            marginEnd = (6 * density).toInt()
                         }
                         isClickable = true
                         isFocusable = true
@@ -12311,34 +12407,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
 
                 val turnAudioTag = "chat_${System.nanoTime()}"
-                var listenIv: ImageView? = null
-                listenIv = makeIconButton(R.drawable.ic_volume, "Listen aloud") { iv ->
-                    if (ttsPlaybackState == 1 && ttsCurrentSourceTag == turnAudioTag) {
-                        stopTextToSpeech()
-                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                        iv.setImageResource(R.drawable.ic_volume)
-                    } else {
-                        startTextToSpeech(cleanAnswerText, turnAudioTag)
-                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-                        iv.setImageResource(R.drawable.ic_pause_fill)
-                    }
-                }
-                activeChatListenButtons[turnAudioTag] = listenIv
-                actionRow.addView(listenIv)
-
                 val speedBadge = TextView(this@MediaHubActivity).apply {
                     text = if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x"
-                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                    textSize = 10.5f
+                    setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                    textSize = 11f
                     setTypeface(null, Typeface.BOLD)
-                    background = ContextCompat.getDrawable(
-                        this@MediaHubActivity,
-                        if (isLight) R.drawable.bg_depth_selected_light else R.drawable.bg_circle_btn_dark
-                    )
+                    visibility = View.GONE
                     gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (28 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
-                    }
+                    setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        (26 * density).toInt()
+                    ).apply { marginEnd = (6 * density).toInt() }
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
@@ -12346,6 +12426,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         text = if (newRate == 1.0f) "1x" else "${newRate}x"
                     }
                 }
+
+                var listenIv: ImageView? = null
+                listenIv = makeIconButton(R.drawable.ic_volume, "Listen aloud") { iv ->
+                    if (ttsPlaybackState == 1 && ttsCurrentSourceTag == turnAudioTag) {
+                        stopTextToSpeech()
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        iv.setImageResource(R.drawable.ic_volume)
+                        speedBadge.visibility = View.GONE
+                    } else {
+                        startTextToSpeech(cleanAnswerText, turnAudioTag)
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                        iv.setImageResource(R.drawable.ic_pause_fill)
+                        speedBadge.visibility = View.VISIBLE
+                    }
+                }
+                activeChatListenButtons[turnAudioTag] = listenIv
+                actionRow.addView(listenIv)
                 actionRow.addView(speedBadge)
 
                 actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
@@ -12356,16 +12453,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_TEXT, shareBody)
                     }
                     startActivity(Intent.createChooser(sendIntent, "Share Fokk AI Answer"))
-                })
-
-                actionRow.addView(makeIconButton(R.drawable.ic_thumb_up, "Helpful") { iv ->
-                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-                    Toast.makeText(this@MediaHubActivity, "Feedback recorded: Helpful", Toast.LENGTH_SHORT).show()
-                })
-
-                actionRow.addView(makeIconButton(R.drawable.ic_thumb_down, "Not helpful") { iv ->
-                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#F87171"))
-                    Toast.makeText(this@MediaHubActivity, "Feedback noted", Toast.LENGTH_SHORT).show()
                 })
 
                 actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
@@ -12454,7 +12541,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     sourcesContainer.visibility = View.GONE
                 }
 
-                for (s in allSources.take(5)) {
+                for (s in allSources.distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.take(5)) {
                     val pill = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -12942,6 +13029,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             pageSourceUrl = activeUrl
                         )
                     )
+                    persistAiChatSessions()
+                    saveAiHistoryItem(
+                        url = activeUrl.ifBlank { sessionKey.ifBlank { "fokk://chat/${cleanQuery.hashCode()}" } },
+                        title = if (!isInternalOrHomePage && title.isNotBlank()) "$title · ${cleanQuery.take(36)}" else cleanQuery.take(64),
+                        score = 100,
+                        verdict = "AI Chat",
+                        summary = answer.take(240),
+                        sourcesCount = searchSources.size,
+                        fullJson = persistedSummaryJson
+                    )
 
                     withContext(Dispatchers.Main) {
                         if (sheetDialog.isShowing) {
@@ -13115,9 +13212,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 Pair("Counter Perspectives", "What are the strongest counterarguments or alternate viewpoints on this topic?")
             )
 
-            val hasActiveChatTurns = chatSession.turns.isNotEmpty()
-            sheetBinding.scrollAiQuickPromptChips.visibility = if (hasActiveChatTurns) View.GONE else View.VISIBLE
-            sheetBinding.layoutChatScopeIndicator.visibility = if (hasActiveChatTurns) View.GONE else View.VISIBLE
+            sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
+            sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
 
             sheetBinding.layoutAiQuickPromptChips.removeAllViews()
             for ((label, promptQuery) in quickPrompts) {
@@ -15557,6 +15653,7 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_CUSTOM_CSS = "custom_usercss"
         private const val PREF_BROWSING_HISTORY = "key_browsing_history_v2"
         private const val PREF_FOKK_AI_HISTORY = "key_fokk_ai_history_v1"
+        private const val PREF_FOKK_AI_CHAT_SESSIONS = "key_fokk_ai_chat_sessions_v1"
         private const val PREF_SESSION_TABS = "key_session_tabs_v1"
         private const val PREF_SESSION_ACTIVE_TAB = "key_session_active_tab_v1"
         private const val MAX_RESTORED_TABS = 50
@@ -15587,6 +15684,7 @@ open class MediaHubActivity : AppCompatActivity() {
         private val LOCAL_BROWSER_DATA_KEYS = setOf(
             PREF_BROWSING_HISTORY,
             PREF_FOKK_AI_HISTORY,
+            PREF_FOKK_AI_CHAT_SESSIONS,
             PREF_SESSION_TABS,
             PREF_SESSION_ACTIVE_TAB,
             PREF_SHIELD_DISABLED_SITES,
