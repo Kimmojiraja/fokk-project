@@ -5947,12 +5947,17 @@ open class MediaHubActivity : AppCompatActivity() {
         val searchIconTint = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
         val historyIconTint = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
 
+        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
         for (item in list) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                setBackgroundResource(android.R.drawable.list_selector_background)
+                background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(rippleColor),
+                    null,
+                    android.graphics.drawable.ColorDrawable(Color.WHITE)
+                )
                 isClickable = true
                 isFocusable = true
             }
@@ -14229,20 +14234,26 @@ open class MediaHubActivity : AppCompatActivity() {
         val sources = searchSources.map {
             CorroboratedSource(it.title, it.url, it.domain, it.snippet, it.sourceType, it.timestamp)
         }
+        val isHome = if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            isHomePageUrl(activeWebView?.url)
+        } else {
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.Main) { isHomePageUrl(activeWebView?.url) }
+            }.getOrDefault(false)
+        }
+        val pageCtx = if (isHome) "" else lastAiPageContext
         val (answer, followUps) = runCatching {
             kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                val isHome = isHomePageUrl(activeWebView?.url)
-                val effectiveContext = if (isHome) "" else lastAiPageContext
                 FokkAiEngine.queryInteractiveResearch(
                     context = this@MediaHubActivity,
                     userQuery = userQuery,
                     pageTitle = "",
                     pageHost = "",
-                    pageContext = effectiveContext,
+                    pageContext = pageCtx,
                     externalSources = sources
                 )
             }
-        }.getOrDefault(Pair(FokkAiEngine.buildOfflineForensicSynthesis(userQuery, if (isHomePageUrl(activeWebView?.url)) "" else lastAiPageContext, sources), emptyList()))
+        }.getOrDefault(Pair(FokkAiEngine.buildOfflineForensicSynthesis(userQuery, pageCtx, sources), emptyList()))
 
         return if (followUps.isNotEmpty()) {
             answer + "\n\nSUGGESTED_FOLLOWUPS: " + followUps.joinToString(" | ")

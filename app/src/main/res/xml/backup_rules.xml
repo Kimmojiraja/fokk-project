@@ -4,6 +4,10 @@
     <exclude domain="sharedpref" path="fokk_browser_prefs.xml" />
     <!-- History, open tabs, per-site shield exceptions, and saved-page metadata stay local. -->
     <exclude domain="sharedpref" path="fokk_browser_local.xml" />
+    <!-- Keep vault secrets, API keys, and VPN home-base tokens out of cloud backups. -->
+    <exclude domain="sharedpref" path="fokk_sovereign_vault_store.xml" />
+    <exclude domain="sharedpref" path="adshield_prefs.xml" />
+    <exclude domain="sharedpref" path="fokk_vpn_settings.xml" />
     <!-- Saved article text and the WebView profiles are device-local browser data. -->
     <exclude domain="file" path="offline_pages/" />
     <exclude domain="root" path="app_webview/" />
