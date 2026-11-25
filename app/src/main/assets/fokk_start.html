@@ -308,6 +308,26 @@
             border-color: #CBD5E1 !important;
             color: #0F172A !important;
         }
+        body.light-theme .focused-section-title { color: #64748B !important; }
+        body.light-theme .focused-site-name,
+        body.light-theme .focused-recent-text { color: #0F172A !important; }
+        body.light-theme .focused-site-icon {
+            background: #FFFFFF !important;
+            border-color: #E2E8F0 !important;
+        }
+        body.light-theme .focused-trend-chip {
+            background: #F1F5F9 !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+        body.light-theme .dial-icon-box {
+            background: rgba(255, 255, 255, 0.9) !important;
+            border-color: rgba(15, 23, 42, 0.08) !important;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+        }
+        body.light-theme .dial-title {
+            color: #0F172A !important;
+        }
 
         body.light-theme .home-trending-meta {
             color: #64748B !important;
@@ -1447,74 +1467,73 @@
             width: 100%;
             min-width: 100%;
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 10px;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 10px 6px;
             scroll-snap-align: start;
             box-sizing: border-box;
-            padding: 2px 1px;
+            padding: 4px 2px;
         }
 
         .dial-card {
             display: flex;
+            flex-direction: column;
             align-items: center;
-            gap: 12px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.08);
+            gap: 6px;
+            background: transparent;
+            border: none;
             border-radius: 14px;
-            padding: 11px 12px;
+            padding: 6px 4px;
             cursor: pointer;
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+            transition: transform 0.16s ease;
             min-width: 0;
         }
 
         .dial-card:hover, .dial-card:active {
-            transform: scale(0.97);
-            background: rgba(255, 255, 255, 0.08);
-            border-color: rgba(255, 255, 255, 0.18);
+            transform: scale(0.94);
         }
 
         .dial-icon-box {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
+            width: 50px;
+            height: 50px;
+            border-radius: 16px;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
             overflow: hidden;
-            background: rgba(0, 0, 0, 0.3);
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            background: rgba(18, 24, 38, 0.82);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
         }
 
         .dial-icon-box svg, .dial-icon-box img {
-            width: 24px;
-            height: 24px;
+            width: 26px;
+            height: 26px;
         }
 
         .dial-info {
             display: flex;
             flex-direction: column;
+            align-items: center;
+            width: 100%;
             min-width: 0;
         }
 
         .dial-title {
-            font-size: 13px;
-            font-weight: 700;
+            font-size: 11.5px;
+            font-weight: 600;
             color: var(--text-primary);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            max-width: 100%;
+            text-align: center;
         }
 
         .dial-subtitle {
-            font-size: 11px;
-            color: var(--text-secondary);
-            font-weight: 400;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            display: none;
         }
 
         .shortcuts-dots-indicator {
@@ -2860,6 +2879,85 @@
             width: 14px;
             height: 14px;
             flex-shrink: 0;
+        }
+        .focused-panel-section {
+            padding: 10px 12px 6px;
+        }
+        .focused-section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+        }
+        .focused-section-title {
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+            color: #94A3B8;
+        }
+        .focused-clear-btn {
+            font-size: 11px;
+            font-weight: 600;
+            color: #38BDF8;
+            cursor: pointer;
+        }
+        .focused-sites-row {
+            display: flex;
+            gap: 12px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            padding-bottom: 4px;
+        }
+        .focused-sites-row::-webkit-scrollbar { display: none; }
+        .focused-site-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            width: 56px;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .focused-site-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 13px;
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .focused-site-icon svg, .focused-site-icon img {
+            width: 22px;
+            height: 22px;
+        }
+        .focused-site-name {
+            font-size: 10.5px;
+            font-weight: 600;
+            color: #E2E8F0;
+            max-width: 56px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: center;
+        }
+        .focused-trends-wrap {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            padding-bottom: 6px;
+        }
+        .focused-trend-chip {
+            padding: 6px 11px;
+            border-radius: 999px;
+            background: rgba(30, 41, 59, 0.78);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            color: #E2E8F0;
+            font-size: 11.5px;
+            font-weight: 500;
+            cursor: pointer;
         }
 
         .home-live-sports-section {
@@ -5855,8 +5953,11 @@
             const card = document.getElementById('startCommandCard');
             if (card) card.classList.add('typing-active');
             const input = document.getElementById('startCommandInput');
-            if (input && input.value.trim().length > 0) {
-                fetchSuggestions(input.value);
+            const val = input ? input.value.trim() : '';
+            if (val.length > 0) {
+                fetchSuggestions(val);
+            } else {
+                renderFocusedEmptyPanel();
             }
         }
 
@@ -5934,7 +6035,124 @@
             }, 120);
         }
 
+        function getRecentSearches() {
+            try {
+                const raw = localStorage.getItem('fokk_recent_searches_v1');
+                const parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed.slice(0, 5) : [];
+            } catch(_) { return []; }
+        }
+
+        function saveRecentSearch(q) {
+            const clean = (q || '').trim();
+            if (!clean || /^https?:\/\//i.test(clean)) return;
+            try {
+                const list = getRecentSearches().filter(x => x.toLowerCase() !== clean.toLowerCase());
+                list.unshift(clean);
+                localStorage.setItem('fokk_recent_searches_v1', JSON.stringify(list.slice(0, 6)));
+            } catch(_) {}
+        }
+
+        function renderFocusedEmptyPanel() {
+            const dropdown = document.getElementById('searchSuggestionsDropdown');
+            if (!dropdown) return;
+            dropdown.innerHTML = '';
+
+            // 1. Engine switcher strip
+            const strip = document.createElement('div');
+            strip.className = 'quick-engine-strip';
+            strip.innerHTML = '<span class="quick-engine-label">Search or ask with</span><div class="quick-engine-row"></div>';
+            const row = strip.querySelector('.quick-engine-row');
+            ['perplexity', 'google', 'duckduckgo', 'wikipedia', 'bing'].forEach(key => {
+                const eng = searchEngines[key];
+                if (!eng) return;
+                const pill = document.createElement('div');
+                pill.className = 'quick-engine-pill';
+                pill.innerHTML = eng.icon + '<span>' + escapeHtml(eng.name.replace('Microsoft ', '').replace(' AI', '')) + '</span>';
+                pill.onmousedown = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    selectSearchEngine(key);
+                };
+                row.appendChild(pill);
+            });
+            dropdown.appendChild(strip);
+
+            // 2. Top Sites from user's speedDials
+            if (Array.isArray(speedDials) && speedDials.length > 0) {
+                const sec = document.createElement('div');
+                sec.className = 'focused-panel-section';
+                sec.innerHTML = '<div class="focused-section-head"><span class="focused-section-title">Top Sites</span></div><div class="focused-sites-row"></div>';
+                const sitesRow = sec.querySelector('.focused-sites-row');
+                speedDials.slice(0, 6).forEach(dial => {
+                    const item = document.createElement('div');
+                    item.className = 'focused-site-item';
+                    item.onmousedown = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        hideSuggestions();
+                        openDialUrl(dial.url);
+                    };
+                    const iconHtml = brandSvgs[dial.icon] || ('<img src="https://www.google.com/s2/favicons?domain=' + encodeURIComponent(dial.url) + '&sz=64" alt=""/>');
+                    item.innerHTML = '<div class="focused-site-icon">' + iconHtml + '</div><span class="focused-site-name">' + escapeHtml(dial.title) + '</span>';
+                    sitesRow.appendChild(item);
+                });
+                dropdown.appendChild(sec);
+            }
+
+            // 3. Recent Searches
+            const recents = getRecentSearches();
+            if (recents.length > 0) {
+                const sec = document.createElement('div');
+                sec.className = 'focused-panel-section';
+                sec.innerHTML = '<div class="focused-section-head"><span class="focused-section-title">Recent</span><span class="focused-clear-btn">Clear</span></div>';
+                sec.querySelector('.focused-clear-btn').onmousedown = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    try { localStorage.removeItem('fokk_recent_searches_v1'); } catch(_) {}
+                    renderFocusedEmptyPanel();
+                };
+                recents.forEach(term => {
+                    const r = document.createElement('div');
+                    r.className = 'suggestion-item';
+                    r.onmousedown = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        selectSuggestion(term);
+                    };
+                    r.innerHTML = '<span class="suggestion-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span><span class="suggestion-text">' + escapeHtml(term) + '</span><span class="suggestion-arrow">&#8599;</span>';
+                    sec.appendChild(r);
+                });
+                dropdown.appendChild(sec);
+            }
+
+            // 4. Trending Searches (if loaded)
+            if (typeof trendingTopics !== 'undefined' && Array.isArray(trendingTopics) && trendingTopics.length > 0) {
+                const sec = document.createElement('div');
+                sec.className = 'focused-panel-section';
+                sec.innerHTML = '<div class="focused-section-head"><span class="focused-section-title">Trending</span></div><div class="focused-trends-wrap"></div>';
+                const wrap = sec.querySelector('.focused-trends-wrap');
+                trendingTopics.slice(0, 6).forEach(t => {
+                    const label = typeof t === 'string' ? t : (t.title || t.query || '');
+                    if (!label) return;
+                    const chip = document.createElement('div');
+                    chip.className = 'focused-trend-chip';
+                    chip.textContent = label;
+                    chip.onmousedown = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        selectSuggestion(label);
+                    };
+                    wrap.appendChild(chip);
+                });
+                dropdown.appendChild(sec);
+            }
+
+            dropdown.classList.add('active');
+        }
+
         function searchWithOneTimeEngine(engineKey, queryText) {
+            saveRecentSearch(queryText);
             const eng = searchEngines[engineKey] || searchEngines[currentActiveEngine] || searchEngines.bing;
             const targetUrl = eng.url + encodeURIComponent(queryText);
             hideSuggestions();
@@ -5948,8 +6166,8 @@
             const dropdown = document.getElementById('searchSuggestionsDropdown');
             if (!dropdown) return;
             const qTrim = (query || '').trim();
-            if ((!items || items.length === 0) && !qTrim) {
-                hideSuggestions();
+            if (!qTrim) {
+                renderFocusedEmptyPanel();
                 return;
             }
             dropdown.innerHTML = '';
@@ -5973,7 +6191,7 @@
                     };
                     row.appendChild(pill);
                 });
-                // Dynamically append user's most-used searchable shortcut sites (e.g. YouTube, Reddit, GitHub, Amazon)
+                // Dynamically append user's most-used searchable shortcut sites from speedDials
                 try {
                     const siteSearchTemplates = {
                         'youtube': 'https://m.youtube.com/results?search_query=',
@@ -5982,10 +6200,8 @@
                         'amazon': 'https://www.amazon.com/s?k=',
                         'x': 'https://x.com/search?q='
                     };
-                    const shortcutsRaw = localStorage.getItem('fokk_shortcuts');
-                    const userSites = shortcutsRaw ? JSON.parse(shortcutsRaw) : [];
-                    if (Array.isArray(userSites)) {
-                        userSites.slice(0, 6).forEach(sc => {
+                    if (Array.isArray(speedDials)) {
+                        speedDials.slice(0, 6).forEach(sc => {
                             const key = (sc.icon || sc.id || '').toLowerCase();
                             const searchTpl = siteSearchTemplates[key];
                             if (!searchTpl) return;
@@ -5995,6 +6211,7 @@
                             pill.onmousedown = (e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
+                                saveRecentSearch(qTrim);
                                 const targetUrl = searchTpl + encodeURIComponent(qTrim);
                                 hideSuggestions();
                                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
@@ -6040,6 +6257,7 @@
         }
 
         function selectSuggestion(text) {
+            saveRecentSearch(text);
             const input = document.getElementById('startCommandInput');
             if (input) input.value = text;
             hideSuggestions();
@@ -6077,6 +6295,7 @@
             if (!input) return;
             const text = input.value.trim();
             if (!text) return;
+            saveRecentSearch(text);
 
             let targetUrl = text;
             if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
@@ -6284,7 +6503,7 @@
             carousel.innerHTML = '';
             if (dotsContainer) dotsContainer.innerHTML = '';
 
-            const pageSize = 4;
+            const pageSize = 8;
             const totalPages = Math.max(1, Math.ceil(speedDials.length / pageSize));
 
             for (let p = 0; p < totalPages; p++) {
