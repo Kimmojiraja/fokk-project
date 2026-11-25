@@ -2865,7 +2865,7 @@ open class MediaHubActivity : AppCompatActivity() {
         fun onVideoFound(url: String, title: String) {
             if (url.isBlank()) return
             // Google Play Store Policy Compliance: Do not sniff or offer downloads for YouTube streams
-            val activeHost = runCatching { Uri.parse(activity.activeWebView?.url.orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+            val activeHost = runCatching { Uri.parse(activity.activeTab?.url.orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
             val streamHost = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
             if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be") ||
                 streamHost.contains("youtube.com") || streamHost.contains("googlevideo.com")) {
@@ -3927,26 +3927,7 @@ open class MediaHubActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         if (injectionScript.isEmpty() || defusersScript.isEmpty()) loadInjectionScript()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                if (defusersScript.isNotEmpty()) {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        defusersScript,
-                        setOf("*")
-                    )
-                }
-                if (injectionScript.isNotEmpty()) {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        injectionScript,
-                        setOf("*")
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to register document start script", e)
-            }
-        }
+        syncDocumentStartScripts(webView, null)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             try {
                 val method = WebSettingsCompat::class.java.methods.firstOrNull {
@@ -4058,7 +4039,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     cancelPendingWebPermission(it)
                     cancelPendingLocationPermission(it)
                 }
-                if (view != null && pageUrl != null) pageUrlsByWebView[view] = pageUrl
+                if (view != null && pageUrl != null) {
+                    pageUrlsByWebView[view] = pageUrl
+                    syncDocumentStartScripts(view, pageUrl)
+                }
                 if (view != null) {
                     // Do not attach delayed callbacks from the previous document to this page.
                     synchronized(filteredCountLock) {
@@ -4203,7 +4187,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
                 super.onPageFinished(view, pageUrl)
-                if (view != null && pageUrl != null) pageUrlsByWebView[view] = pageUrl
+                if (view != null && pageUrl != null) {
+                    pageUrlsByWebView[view] = pageUrl
+                    syncDocumentStartScripts(view, pageUrl)
+                }
                 setBridgeEnabled(view, pageUrl)
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
@@ -5163,6 +5150,30 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private val docStartScriptHandlers = java.util.WeakHashMap<WebView, MutableList<androidx.webkit.ScriptHandler>>()
+
+    private fun syncDocumentStartScripts(webView: WebView?, url: String?) {
+        if (webView == null) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val existing = docStartScriptHandlers.remove(webView)
+        existing?.forEach { handler -> runCatching { handler.remove() } }
+        if (!isShieldEnabledFor(url)) return
+        val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
+        try {
+            if (prefs.getBoolean(PREF_POPUNDER_DEFUSER, true) && defusersScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, defusersScript, setOf("*")))
+            }
+            if (injectionScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, injectionScript, setOf("*")))
+            }
+            if (handlers.isNotEmpty()) {
+                docStartScriptHandlers[webView] = handlers
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to sync document start scripts", e)
+        }
+    }
+
     private fun isShieldEnabledFor(url: String?): Boolean {
         val isGlobalEnabled = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
         if (!isGlobalEnabled) return false
@@ -5411,7 +5422,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Always evaluate defusers and injectionScript in Main World to ensure in-flight JSON scrubbers
         // (YouTube zero-delay, Reddit, X, Instagram) are active directly in page V8 context, bypassing CSP
-        if (defusersScript.isNotEmpty()) {
+        val isDefuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
+        if (isDefuserEnabled && defusersScript.isNotEmpty()) {
             webView.evaluateJavascript(defusersScript, null)
         }
         if (injectionScript.isNotEmpty()) {
@@ -8320,7 +8332,12 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnToolMediaGrabber.setOnClickListener {
             dialog.dismiss()
             val stream = currentDetectedVideoStream
-            if (stream != null && stream.url.isNotBlank()) {
+            val pageUrl = activeWebView?.url.orEmpty()
+            if (isThirdPartyMediaService(pageUrl)) {
+                Toast.makeText(this, "Media Grabber is disabled on this streaming service", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (stream != null && stream.url.isNotBlank() && stream.url.startsWith("http", ignoreCase = true)) {
                 val tabIsPrivate = activeTab?.isPrivate == true
                 showDownloadOptions(
                     downloadUrl = stream.url,
@@ -8328,20 +8345,43 @@ open class MediaHubActivity : AppCompatActivity() {
                     contentDisposition = null,
                     mimeType = "video/*",
                     isPrivate = tabIsPrivate,
-                    sourceUrl = activeWebView?.url.orEmpty(),
+                    sourceUrl = pageUrl,
                     allowThirdPartyCookies = true
                 )
             } else {
                 activeWebView?.evaluateJavascript("""
                     (function() {
-                        let video = document.querySelector('video');
-                        let src = video ? (video.currentSrc || video.src || (video.querySelector('source') ? video.querySelector('source').src : '')) : '';
-                        if (src && window.FokkVideoBridge) {
-                            window.FokkVideoBridge.onVideoFound(src, document.title || 'Media Stream');
+                        var videos = Array.from(document.querySelectorAll('video'));
+                        for (var i = 0; i < videos.length; i++) {
+                            var v = videos[i];
+                            var src = v.currentSrc || v.src || (v.querySelector('source') ? v.querySelector('source').src : '');
+                            if (src) return src;
                         }
+                        return '';
                     })();
-                """.trimIndent(), null)
-                Toast.makeText(this, "Scanning page for media streams...", Toast.LENGTH_SHORT).show()
+                """.trimIndent()) { raw ->
+                    val foundUrl = raw?.trim('"', ' ')?.replace("\\/", "/") ?: ""
+                    when {
+                        foundUrl.startsWith("http", ignoreCase = true) -> {
+                            currentDetectedVideoStream = DetectedVideoStream(foundUrl, activeTab?.title ?: "Media Stream")
+                            showDownloadOptions(
+                                downloadUrl = foundUrl,
+                                userAgent = cleanMobileUa,
+                                contentDisposition = null,
+                                mimeType = "video/*",
+                                isPrivate = activeTab?.isPrivate == true,
+                                sourceUrl = pageUrl,
+                                allowThirdPartyCookies = true
+                            )
+                        }
+                        foundUrl.startsWith("blob:", ignoreCase = true) -> {
+                            Toast.makeText(this, "Adaptive stream (blob) detected — play briefly so Fokk can capture the media URL", Toast.LENGTH_LONG).show()
+                        }
+                        else -> {
+                            Toast.makeText(this, "No downloadable video stream found on this page", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
         }
 
@@ -8408,6 +8448,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .show()
         }
 
+        var suppressShieldSwitchEvent = false
         val isGlobalShieldActive = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
         sheetBinding.textMenuQuickShieldStatus.text = if (isGlobalShieldActive) "On" else "Off"
         sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isGlobalShieldActive) "#34D399" else "#8E8E93"))
@@ -8416,11 +8457,17 @@ open class MediaHubActivity : AppCompatActivity() {
             val newGlobalState = !currentlyGlobalOn
             prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, newGlobalState).apply()
             isShieldEnabled = newGlobalState
-            setShieldEnabledForCurrentSite(newGlobalState)
+            val currentUrl = activeWebView?.url
+            if (!isHomePageUrl(currentUrl) && !currentUrl.isNullOrBlank()) {
+                setShieldEnabledForCurrentSite(newGlobalState)
+            }
+            syncDocumentStartScripts(activeWebView, currentUrl)
 
             sheetBinding.textMenuQuickShieldStatus.text = if (newGlobalState) "On" else "Off"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (newGlobalState) "#34D399" else "#8E8E93"))
+            suppressShieldSwitchEvent = true
             sheetBinding.switchMenuShield.isChecked = newGlobalState
+            suppressShieldSwitchEvent = false
             sheetBinding.badgeSocialShield.alpha = if (newGlobalState) 1.0f else 0.4f
             sheetBinding.badgeAiFilter.alpha = if (newGlobalState) 1.0f else 0.4f
 
@@ -8590,12 +8637,27 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         sheetBinding.switchMenuShield.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressShieldSwitchEvent) return@setOnCheckedChangeListener
             if (isThirdPartyMediaService(activeWebView?.url)) {
+                suppressShieldSwitchEvent = true
                 sheetBinding.switchMenuShield.isChecked = false
+                suppressShieldSwitchEvent = false
                 Toast.makeText(this, "Filtering is disabled for this service", Toast.LENGTH_SHORT).show()
                 return@setOnCheckedChangeListener
             }
-            setShieldEnabledForCurrentSite(isChecked)
+            if (isChecked && !prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)) {
+                prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, true).apply()
+            }
+            val currentUrl = activeWebView?.url
+            if (!isHomePageUrl(currentUrl) && !currentUrl.isNullOrBlank()) {
+                setShieldEnabledForCurrentSite(isChecked)
+            } else {
+                prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, isChecked).apply()
+                isShieldEnabled = isChecked
+            }
+            syncDocumentStartScripts(activeWebView, currentUrl)
+            sheetBinding.textMenuQuickShieldStatus.text = if (isChecked) "On" else "Off"
+            sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isChecked) "#34D399" else "#8E8E93"))
             sheetBinding.badgeSocialShield.alpha = if (isChecked) 1.0f else 0.4f
             val isAiOn = prefs.getBoolean(PREF_AI_FILTER, true)
             sheetBinding.badgeAiFilter.alpha = if (isChecked && isAiOn) 1.0f else 0.4f
