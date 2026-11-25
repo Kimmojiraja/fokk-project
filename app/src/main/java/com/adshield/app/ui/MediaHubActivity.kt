@@ -3928,6 +3928,11 @@ open class MediaHubActivity : AppCompatActivity() {
         )
         if (injectionScript.isEmpty() || defusersScript.isEmpty()) loadInjectionScript()
         syncDocumentStartScripts(webView, null)
+        runCatching {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, isDarkMode)
+            }
+        }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             try {
                 val method = WebSettingsCompat::class.java.methods.firstOrNull {
@@ -4003,6 +4008,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Intercept downloads cleanly
         webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
+            val cleanUrlPath = downloadUrl.substringBefore('?').substringBefore('#')
+            if (cleanUrlPath.endsWith(".user.js", ignoreCase = true) ||
+                contentDisposition?.contains(".user.js", ignoreCase = true) == true
+            ) {
+                promptInstallUserscriptFromUrl(downloadUrl)
+                return@setDownloadListener
+            }
             val confirmPrivateDownload = tabs.firstOrNull { it.webView === webView }?.isPrivate == true
             showDownloadOptions(
                 downloadUrl,
@@ -4068,6 +4080,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
+                }
+                if (view != null && pageUrl != null) {
+                    val startUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
+                        this@MediaHubActivity, pageUrl, "document-start"
+                    )
+                    if (startUserscripts.isNotEmpty()) {
+                        view.evaluateJavascript(startUserscripts, null)
+                    }
                 }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
@@ -4196,6 +4216,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
                 }
+                if (view != null && pageUrl != null) {
+                    val endUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
+                        this@MediaHubActivity, pageUrl, "document-end"
+                    )
+                    if (endUserscripts.isNotEmpty()) {
+                        view.evaluateJavascript(endUserscripts, null)
+                    }
+                }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
                 if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
@@ -4227,7 +4255,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val loadedTab = tabs.firstOrNull { it.webView == view }
                 if (loadedTab?.isOfflineReader != true) {
                     injectAdblockScript(view, pageUrl)
-                    if (isDarkMode && !isThirdPartyMediaService(pageUrl)) injectDarkModeScript(view, true)
+                    if (isDarkMode && !isThirdPartyMediaService(pageUrl)) {
+                        injectDarkModeScript(view, true)
+                    } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl)) {
+                        injectContrastGuardScript(view)
+                    }
                     view?.postDelayed({
                         view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
                     }, 400)
@@ -4440,6 +4472,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         return createBlockedResourceResponse(urlStr)
                     }
                     return super.shouldInterceptRequest(view, request)
+                }
+
+                if (!isMediaRequest && com.adshield.app.engine.UserscriptEngine.isCustomFilterBlocked(this@MediaHubActivity, hostLower)) {
+                    recordFilteredRequest(view, host)
+                    return createBlockedResourceResponse(urlStr)
                 }
 
                 // Dedicated Video Ad & VAST/VPAID Interceptor:
@@ -5555,10 +5592,99 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun injectContrastGuardScript(webView: WebView?) {
+        if (webView == null) return
+        val js = """
+            (function() {
+                if (window.__fokkContrastGuardInstalled) {
+                    if (typeof window.__fokkRunContrastGuard === 'function') window.__fokkRunContrastGuard();
+                    return;
+                }
+                window.__fokkContrastGuardInstalled = true;
+                function parseRgb(str) {
+                    if (!str || str === 'transparent') return null;
+                    var m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+                    if (!m) return null;
+                    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                    return { r: +m[1], g: +m[2], b: +m[3], a: a };
+                }
+                function lum(c) {
+                    return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+                }
+                function effectiveBg(el) {
+                    var cur = el;
+                    while (cur && cur.nodeType === 1) {
+                        var cs = getComputedStyle(cur);
+                        if (cs.backgroundImage && cs.backgroundImage !== 'none' && cs.backgroundImage.indexOf('url(') !== -1) {
+                            return null; // over a real image/gradient, skip
+                        }
+                        var bg = parseRgb(cs.backgroundColor);
+                        if (bg && bg.a > 0.25) return bg;
+                        cur = cur.parentElement;
+                    }
+                    return { r: 255, g: 255, b: 255, a: 1 };
+                }
+                function isOverlayOnMedia(el) {
+                    var cur = el;
+                    for (var i = 0; i < 4 && cur; i++) {
+                        var cs = getComputedStyle(cur);
+                        if (cs.position === 'absolute' || cs.position === 'fixed') {
+                            var p = cur.parentElement;
+                            if (p && p.querySelector('img, video, picture')) return true;
+                        }
+                        cur = cur.parentElement;
+                    }
+                    return false;
+                }
+                function runGuard() {
+                    try {
+                        var nodes = document.querySelectorAll('a, h1, h2, h3, h4, h5, h6, p, span, div, li, strong, b, button');
+                        var limit = Math.min(nodes.length, 1500);
+                        for (var i = 0; i < limit; i++) {
+                            var el = nodes[i];
+                            if (!el || el.dataset.fokkCg) continue;
+                            var hasDirectText = false;
+                            for (var j = 0; j < el.childNodes.length; j++) {
+                                if (el.childNodes[j].nodeType === 3 && el.childNodes[j].nodeValue.trim().length > 0) {
+                                    hasDirectText = true;
+                                    break;
+                                }
+                            }
+                            if (!hasDirectText) continue;
+                            var cs = getComputedStyle(el);
+                            var fg = parseRgb(cs.color);
+                            if (!fg || lum(fg) < 0.72) continue;
+                            if (isOverlayOnMedia(el)) continue;
+                            var bg = effectiveBg(el);
+                            if (bg && lum(bg) > 0.72) {
+                                el.style.setProperty('color', '#111827', 'important');
+                                el.dataset.fokkCg = '1';
+                            }
+                        }
+                    } catch (_) {}
+                }
+                window.__fokkRunContrastGuard = runGuard;
+                runGuard();
+                setTimeout(runGuard, 600);
+                var timer = null;
+                if (typeof MutationObserver !== 'undefined' && document.body) {
+                    new MutationObserver(function() {
+                        clearTimeout(timer);
+                        timer = setTimeout(runGuard, 280);
+                    }).observe(document.body, { childList: true, subtree: true });
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
     private fun injectDarkModeScript(webView: WebView?, enable: Boolean) {
         if (webView == null) return
         if (isThirdPartyMediaService(webView.url)) return
         try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable)
+            }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 WebSettingsCompat.setForceDark(
                     webView.settings,
@@ -6321,14 +6447,266 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun promptInstallUserscriptFromUrl(url: String) {
+        if (isFinishing || isDestroyed) return
+        val scriptName = url.substringAfterLast('/').substringBefore('?').ifBlank { "Userscript" }
+        AlertDialog.Builder(this)
+            .setTitle("Install Userscript?")
+            .setMessage("Install \"$scriptName\" into Fokk Extensions?\n\nSource: $url")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Install") { _, _ ->
+                Toast.makeText(this, "Fetching userscript...", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallUserscript(this@MediaHubActivity, url)
+                    res.onSuccess { s ->
+                        Toast.makeText(this@MediaHubActivity, "Installed \"${s.name}\" v${s.version}", Toast.LENGTH_SHORT).show()
+                        activeWebView?.reload()
+                    }.onFailure { err ->
+                        Toast.makeText(this@MediaHubActivity, "Install failed: ${err.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
     private fun showExtensionsManagerDialog() {
         if (!shouldOpenBottomSheet("extensions")) return
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
-        if (isAppInLightMode()) {
+        val isLight = isAppInLightMode()
+        if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
+            sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddUserscript.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+            sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#059669"))
+            sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#059669"))
+            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
+        }
+
+        val density = resources.displayMetrics.density
+        val cardBg = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131B2B")
+        val cardStroke = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1F2A3E")
+        val titleCol = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
+        val subCol = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+        val delTint = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
+        fun renderUserscripts() {
+            sheetBinding.layoutUserscriptsList.removeAllViews()
+            val scripts = com.adshield.app.engine.UserscriptEngine.getUserscripts(this)
+            sheetBinding.textNoUserscripts.visibility = if (scripts.isEmpty()) View.VISIBLE else View.GONE
+            for (script in scripts) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 12f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                }
+                val tvName = TextView(this).apply {
+                    text = "${script.name}  v${script.version}"
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val tvMeta = TextView(this).apply {
+                    text = script.description.ifBlank { script.matches.joinToString(", ") }
+                    setTextColor(subCol)
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(tvName)
+                col.addView(tvMeta)
+
+                val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                    isChecked = script.enabled
+                    setOnCheckedChangeListener { _, checked ->
+                        com.adshield.app.engine.UserscriptEngine.setUserscriptEnabled(this@MediaHubActivity, script.id, checked)
+                    }
+                }
+                val delBtn = ImageButton(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(delTint)
+                    background = null
+                    setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
+                    setOnClickListener {
+                        confirmDestructiveAction(
+                            title = "Remove Userscript?",
+                            message = "Delete \"${script.name}\" from Fokk?",
+                            positiveLabel = "Delete"
+                        ) {
+                            com.adshield.app.engine.UserscriptEngine.deleteUserscript(this@MediaHubActivity, script.id)
+                            renderUserscripts()
+                        }
+                    }
+                }
+                card.addView(col)
+                card.addView(sw)
+                card.addView(delBtn)
+                sheetBinding.layoutUserscriptsList.addView(card)
+            }
+        }
+
+        fun renderFilterLists() {
+            sheetBinding.layoutFilterLists.removeAllViews()
+            val lists = com.adshield.app.engine.UserscriptEngine.getFilterLists(this)
+            sheetBinding.textNoFilterLists.visibility = if (lists.isEmpty()) View.VISIBLE else View.GONE
+            for (fl in lists) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 12f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                }
+                val tvName = TextView(this).apply {
+                    text = fl.name
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                val tvMeta = TextView(this).apply {
+                    text = "${fl.domainCount} domains  •  ${fl.url}"
+                    setTextColor(subCol)
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }
+                col.addView(tvName)
+                col.addView(tvMeta)
+
+                val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                    isChecked = fl.enabled
+                    setOnCheckedChangeListener { _, checked ->
+                        com.adshield.app.engine.UserscriptEngine.setFilterListEnabled(this@MediaHubActivity, fl.id, checked)
+                    }
+                }
+                val delBtn = ImageButton(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(delTint)
+                    background = null
+                    setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
+                    setOnClickListener {
+                        confirmDestructiveAction(
+                            title = "Remove Filter List?",
+                            message = "Delete \"${fl.name}\" from Fokk?",
+                            positiveLabel = "Delete"
+                        ) {
+                            com.adshield.app.engine.UserscriptEngine.deleteFilterList(this@MediaHubActivity, fl.id)
+                            renderFilterLists()
+                        }
+                    }
+                }
+                card.addView(col)
+                card.addView(sw)
+                card.addView(delBtn)
+                sheetBinding.layoutFilterLists.addView(card)
+            }
+        }
+
+        renderUserscripts()
+        renderFilterLists()
+
+        sheetBinding.btnBrowseGreasyFork.setOnClickListener {
+            dialog.dismiss()
+            addNewTab("https://greasyfork.org/en/scripts", isPrivate = activeTab?.isPrivate == true)
+        }
+
+        sheetBinding.btnAddUserscript.setOnClickListener {
+            val input = EditText(this).apply {
+                hint = "Paste .user.js URL or full script code"
+                setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Install Userscript (.user.js)")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Install") { _, _ ->
+                    val raw = input.text?.toString()?.trim().orEmpty()
+                    if (raw.isBlank()) return@setPositiveButton
+                    if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                        Toast.makeText(this, "Downloading userscript...", Toast.LENGTH_SHORT).show()
+                        lifecycleScope.launch {
+                            val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallUserscript(this@MediaHubActivity, raw)
+                            res.onSuccess { s ->
+                                renderUserscripts()
+                                Toast.makeText(this@MediaHubActivity, "Installed \"${s.name}\"", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(this@MediaHubActivity, "Failed: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    } else {
+                        val parsed = com.adshield.app.engine.UserscriptEngine.parseUserscript(raw)
+                        com.adshield.app.engine.UserscriptEngine.installOrUpdateUserscript(this, parsed)
+                        renderUserscripts()
+                        Toast.makeText(this, "Installed \"${parsed.name}\"", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .show()
+        }
+
+        sheetBinding.btnAddFilterList.setOnClickListener {
+            val input = EditText(this).apply {
+                hint = "https://easylist.to/easylist/easylist.txt"
+                setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            }
+            AlertDialog.Builder(this)
+                .setTitle("Add Custom Filter List")
+                .setMessage("Enter an AdBlock / Hosts filter list URL (.txt):")
+                .setView(input)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Import") { _, _ ->
+                    val raw = input.text?.toString()?.trim().orEmpty()
+                    if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) {
+                        Toast.makeText(this, "Enter a valid http/https filter list URL", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    Toast.makeText(this, "Importing filter list...", Toast.LENGTH_SHORT).show()
+                    lifecycleScope.launch {
+                        val res = com.adshield.app.engine.UserscriptEngine.fetchAndInstallFilterList(this@MediaHubActivity, raw)
+                        res.onSuccess { fl ->
+                            renderFilterLists()
+                            Toast.makeText(this@MediaHubActivity, "Imported ${fl.domainCount} domains", Toast.LENGTH_SHORT).show()
+                        }.onFailure { err ->
+                            Toast.makeText(this@MediaHubActivity, "Import failed: ${err.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+                .show()
         }
 
         sheetBinding.switchStrictAdblock.isChecked = prefs.getBoolean(PREF_STRICT_ADBLOCK, true)
@@ -9859,23 +10237,48 @@ open class MediaHubActivity : AppCompatActivity() {
                         Toast.makeText(this, "Device-Wide Mesh is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
                         return@setOnCheckedChangeListener
                     }
-                    val prepareIntent = VpnService.prepare(this)
-                    if (prepareIntent != null) {
-                        onVpnPermissionResult = { granted ->
-                            if (granted) {
-                                com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                                refreshUi()
-                            } else {
+                    val proceedWithVpnPrepare: () -> Unit = {
+                        val prepareIntent = VpnService.prepare(this)
+                        if (prepareIntent != null) {
+                            onVpnPermissionResult = { granted ->
+                                if (granted) {
+                                    com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
+                                    refreshUi()
+                                } else {
+                                    b.switchEntireDevice.setOnCheckedChangeListener(null)
+                                    b.switchEntireDevice.isChecked = false
+                                    setupEntireDeviceSwitch()
+                                    Toast.makeText(this, "VPN permission required for device-wide Fokk Mesh", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            vpnPermissionLauncher.launch(prepareIntent)
+                        } else {
+                            com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
+                            refreshUi()
+                        }
+                    }
+
+                    if (!prefs.getBoolean("fokk_vpn_disclosure_accepted", false)) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Device-Wide Fokk Mesh Disclosure")
+                            .setMessage(
+                                "Fokk Browser uses Android's VpnService to establish a local encrypted tunnel on your device for DNS tracker blocking and optional Fokk Mesh privacy routing.\n\n" +
+                                "• Zero Logs: Fokk does not log, store, or sell your browsing traffic.\n" +
+                                "• User Control: You can turn off Device-Wide Mesh anytime."
+                            )
+                            .setCancelable(false)
+                            .setNegativeButton("Cancel") { _, _ ->
                                 b.switchEntireDevice.setOnCheckedChangeListener(null)
                                 b.switchEntireDevice.isChecked = false
                                 setupEntireDeviceSwitch()
-                                Toast.makeText(this, "VPN permission required for device-wide Fokk Mesh", Toast.LENGTH_SHORT).show()
                             }
-                        }
-                        vpnPermissionLauncher.launch(prepareIntent)
+                            .setPositiveButton("Agree & Continue") { _, _ ->
+                                prefs.edit().putBoolean("fokk_vpn_disclosure_accepted", true).apply()
+                                proceedWithVpnPrepare()
+                            }
+                            .show()
                     } else {
-                        com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                        refreshUi()
+                        proceedWithVpnPrepare()
                     }
                 } else {
                     com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
