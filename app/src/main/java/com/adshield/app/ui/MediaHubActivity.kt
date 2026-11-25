@@ -9559,6 +9559,15 @@ open class MediaHubActivity : AppCompatActivity() {
         fun setupEntireDeviceSwitch() {
             b.switchEntireDevice.setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked) {
+                    if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                        b.switchEntireDevice.setOnCheckedChangeListener(null)
+                        b.switchEntireDevice.isChecked = false
+                        setupEntireDeviceSwitch()
+                        sheetDialog.dismiss()
+                        showVpnProDialog()
+                        Toast.makeText(this, "Device-Wide Mesh is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                        return@setOnCheckedChangeListener
+                    }
                     val prepareIntent = VpnService.prepare(this)
                     if (prepareIntent != null) {
                         onVpnPermissionResult = { granted ->
@@ -9799,9 +9808,22 @@ open class MediaHubActivity : AppCompatActivity() {
         b.switchProActivation.setOnCheckedChangeListener { _, isChecked ->
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
             com.adshield.app.engine.FokkTunnelEngine.isProMode = isChecked
+            activeWebView?.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isChecked;", null)
+            if (!isChecked) {
+                com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
+                tabs.forEach { it.bypassMeshForTab = false }
+                val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+                if (activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF &&
+                    activeMode != com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
+                ) {
+                    applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
+                } else {
+                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = false)
+                }
+            }
             b.textProStatusHeader.text = if (isChecked) "Fokk Pro Active" else "Fokk Pro Inactive"
-            b.textProStatusSub.text = if (isChecked) "Fokk Mesh Pro & Timing Obfuscation active" else "Standard routing active"
-            val msg = if (isChecked) "Fokk Mesh Pro Privacy Network Activated" else "Standard Network Activated"
+            b.textProStatusSub.text = if (isChecked) "All Pro AI, Mesh & Media features active" else "Standard free mode active"
+            val msg = if (isChecked) "Fokk Pro Activated" else "Switched to Standard Free Mode"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
@@ -13651,6 +13673,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             sheetBinding.layoutAiCorroborationHeader.visibility = View.GONE
                             sheetBinding.scrollAiSources.visibility = View.GONE
                         }
+                    }
+
+                    if (!checkAndIncrementAiQuota()) {
+                        withContext(Dispatchers.Main) {
+                            if (sheetDialog.isShowing) {
+                                sheetBinding.layoutSummaryLoading.visibility = View.GONE
+                            }
+                        }
+                        return@launch
                     }
 
                     val analysis = FokkAiEngine.analyzeWebpage(
