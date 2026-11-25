@@ -1214,6 +1214,11 @@
         .menu-dots-btn {
             color: #FFFFFF;
             fill: #FFFFFF;
+            position: relative;
+            z-index: 6;
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+            cursor: pointer;
         }
 
         .menu-dots-btn svg circle {
@@ -4528,10 +4533,17 @@
             }
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
-            window.toggleCommandMenu = function() {
+            var _lastMenuTriggerAt = 0;
+            window.toggleCommandMenu = function(e) {
+                if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+                var now = Date.now();
+                if (now - _lastMenuTriggerAt < 250) return;
+                _lastMenuTriggerAt = now;
                 _vibe(15);
+                var engPop = document.getElementById('engineDropdownPopover');
+                if (engPop) engPop.classList.remove('active');
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                    try { window.FokkShieldBridge.openMenu(); return; } catch(e) {}
+                    try { window.FokkShieldBridge.openMenu(); return; } catch(err) {}
                 }
                 _fokkAction('menu');
             };
@@ -4672,7 +4684,7 @@
                 </button>
 
                 <!-- Three-Dots Menu (Triangular 3-dots matching reference image) -->
-                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu()" title="Options Menu">
+                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="#FFFFFF">
                         <circle cx="12" cy="6.5" r="2.8" fill="#FFFFFF"/>
                         <circle cx="6.5" cy="16.5" r="2.8" fill="#FFFFFF"/>

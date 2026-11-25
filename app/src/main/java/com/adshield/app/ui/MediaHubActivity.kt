@@ -306,15 +306,15 @@ open class MediaHubActivity : AppCompatActivity() {
     fun shouldOpenBottomSheet(tag: String): Boolean {
         if (isFinishing || isDestroyed) return false
         val now = android.os.SystemClock.uptimeMillis()
-        // Only block rapid duplicate taps on the SAME sheet within 400ms
-        if (now - lastBottomSheetOpenTimestamp < 400L && activeBottomSheetTag == tag) return false
-        lastBottomSheetOpenTimestamp = now
         val current = activeBottomSheetDialog
+        val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
+        // Only block rapid duplicate taps while the same sheet is actively showing
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
+        lastBottomSheetOpenTimestamp = now
         if (current != null && current.isShowing) {
-            // Always dismiss existing sheet first, then allow new one to open
             try { current.dismiss() } catch (_: Exception) {}
-            activeBottomSheetDialog = null
         }
+        activeBottomSheetDialog = null
         activeBottomSheetTag = tag
         return true
     }
@@ -2497,7 +2497,7 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun burnSession() {
             activity.runOnUiThread {
-                activity.burnSession()
+                activity.confirmAndBurnSession()
             }
         }
 
@@ -3043,7 +3043,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         path.contains("settings") -> showGeneralSettingsDialog()
                         path.contains("history") -> showHistoryDialog()
                         path.contains("downloads") -> showDownloadsDialog()
-                        path.contains("burn") -> burnSession()
+                        path.contains("burn") -> confirmAndBurnSession()
                         path.contains("newtab") -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
                         path.contains("wallpaper") -> {
                             val wp = uri.getQueryParameter("url") ?: uri.getQueryParameter("uri") ?: ""
@@ -5575,14 +5575,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         html, body {
                             background-color: #12141a !important;
                             color: #e4e7eb !important;
+                            color-scheme: dark !important;
                         }
-                        /* All layout containers, list items, and video cards inherit transparent background */
+                        /* All layout containers, links, figures, list items, and video cards inherit dark background */
                         article, section, main, header, footer, nav, aside,
+                        a, figure, figcaption, dl, dd, dt,
                         div:not([role="img"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]),
                         ul, ol, li, table, tr, td, th,
-                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"] {
+                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"],
+                        [class*="video"], [class*="grid"], [class*="list"], [class*="info"] {
                             background-color: transparent !important;
                             border-color: #27272a !important;
+                        }
+                        main, #main, #app, #root, [role="main"] {
+                            background-color: #12141a !important;
                         }
                         /* Darken any element with explicit white or light background styles */
                         [style*="background:#fff" i], [style*="background: #fff" i],
@@ -6466,6 +6472,26 @@ open class MediaHubActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun deleteBrowsingHistoryItem(url: String, timestamp: Long) {
+        try {
+            val historyJson = localPrefs.getString(PREF_BROWSING_HISTORY, "[]") ?: "[]"
+            val currentArr = JSONArray(historyJson)
+            val newArr = JSONArray()
+            var removed = false
+            for (i in 0 until currentArr.length()) {
+                val obj = currentArr.getJSONObject(i)
+                val matchUrl = obj.optString("url", "") == url
+                val matchTs = timestamp <= 0L || obj.optLong("timestamp", 0L) == timestamp
+                if (!removed && matchUrl && matchTs) {
+                    removed = true
+                    continue
+                }
+                newArr.put(obj)
+            }
+            localPrefs.edit().putString(PREF_BROWSING_HISTORY, newArr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
     private fun deleteAiHistoryItem(id: Long) {
         try {
             val historyJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
@@ -6504,11 +6530,43 @@ open class MediaHubActivity : AppCompatActivity() {
 
         var currentTab = initialTab
         val density = resources.displayMetrics.density
+        val cardBgColor = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131B2B")
+        val cardStrokeColor = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1F2A3E")
+        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
+        val titleColor = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
+        val subColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+        val badgeBgColor = if (isLight) Color.parseColor("#EFF6FF") else Color.parseColor("#1B2840")
+        val badgeTextColor = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+        val deleteTintColor = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
+        fun createCardBackground(): android.graphics.drawable.Drawable {
+            val shape = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardBgColor)
+                cornerRadius = 14f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), cardStrokeColor)
+            }
+            return android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(rippleColor),
+                shape,
+                shape
+            )
+        }
+
+        fun formatHistoryTime(ts: Long): String {
+            if (ts <= 0L) return ""
+            val diff = System.currentTimeMillis() - ts
+            return when {
+                diff < 60_000L -> "Just now"
+                diff < 3_600_000L -> "${diff / 60_000L}m ago"
+                diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
+                else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
+            }
+        }
 
         fun updateTabIndicators() {
             val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_engine_capsule
             val selTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-            val unselTxt = if (isLight) Color.parseColor("#64748B") else getColor(R.color.text_secondary)
+            val unselTxt = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
 
             if (currentTab == 0) {
                 sheetBinding.btnTabBrowsingHistory.setBackgroundResource(selBg)
@@ -6536,70 +6594,136 @@ open class MediaHubActivity : AppCompatActivity() {
                     val jsonArr = JSONArray(historyJson)
                     for (i in 0 until jsonArr.length()) {
                         val obj = jsonArr.getJSONObject(i)
-                        val title = obj.optString("title", "Website")
+                        val title = obj.optString("title", "Website").ifBlank { "Website" }
                         val url = obj.optString("url", "")
+                        val ts = obj.optLong("timestamp", 0L)
 
                         if (filter.isNotEmpty() && !title.contains(filter, true) && !url.contains(filter, true)) {
                             continue
                         }
                         count++
 
+                        val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                        val monogram = (host.firstOrNull() ?: title.firstOrNull() ?: 'W').uppercaseChar().toString()
+                        val timeStr = formatHistoryTime(ts)
+                        val subtitleText = listOfNotNull(
+                            host.ifBlank { url },
+                            timeStr.takeIf { it.isNotBlank() }
+                        ).joinToString("  •  ")
+
                         val row = LinearLayout(this).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
-                            setBackgroundResource(android.R.drawable.list_selector_background)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = (10 * density).toInt()
+                            }
+                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                            background = createCardBackground()
                             isClickable = true
+                            isFocusable = true
                         }
 
-                        val icon = ImageView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
-                            setImageResource(R.drawable.ic_clock)
-                            imageTintList = ColorStateList.valueOf(getColor(R.color.text_secondary))
+                        val badgeTv = TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            gravity = Gravity.CENTER
+                            text = monogram
+                            textSize = 15f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(badgeTextColor)
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(badgeBgColor)
+                                cornerRadius = 11f * density
+                            }
                         }
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = (10 * density).toInt()
+                                marginStart = (12 * density).toInt()
+                                marginEnd = (6 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
 
                         val titleTv = TextView(this).apply {
                             text = title
-                            setTextColor(getColor(R.color.text_primary))
-                            textSize = 13f
+                            setTextColor(titleColor)
+                            textSize = 13.5f
+                            setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         }
 
                         val urlTv = TextView(this).apply {
-                            text = url
-                            setTextColor(getColor(R.color.text_secondary))
-                            textSize = 10.5f
+                            text = subtitleText
+                            setTextColor(subColor)
+                            textSize = 11.5f
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, (2 * density).toInt(), 0, 0)
+                        }
+
+                        val deleteBtn = ImageButton(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                            setImageResource(R.drawable.ic_close)
+                            imageTintList = ColorStateList.valueOf(deleteTintColor)
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(rippleColor),
+                                null,
+                                android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(Color.WHITE)
+                                }
+                            )
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            contentDescription = "Delete history item"
+                            setOnClickListener {
+                                confirmDestructiveAction(
+                                    title = "Delete History Item?",
+                                    message = "Remove \"$title\" from your browsing history?",
+                                    positiveLabel = "Delete"
+                                ) {
+                                    deleteBrowsingHistoryItem(url, ts)
+                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                }
+                            }
                         }
 
                         infoCol.addView(titleTv)
                         infoCol.addView(urlTv)
-                        row.addView(icon)
+                        row.addView(badgeTv)
                         row.addView(infoCol)
+                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             loadUrlInActiveWebView(url)
                             dialog.dismiss()
                         }
+                        row.setOnLongClickListener {
+                            confirmDestructiveAction(
+                                title = "Delete History Item?",
+                                message = "Remove \"$title\" from your browsing history?",
+                                positiveLabel = "Delete"
+                            ) {
+                                deleteBrowsingHistoryItem(url, ts)
+                                loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                            }
+                            true
+                        }
 
                         sheetBinding.layoutHistoryList.addView(row)
                     }
+                    sheetBinding.textHistoryCount.text = if (count == 1) "1 visited site" else "$count visited sites"
                 } else {
                     val aiHistoryJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
                     val jsonArr = JSONArray(aiHistoryJson)
                     for (i in 0 until jsonArr.length()) {
                         val obj = jsonArr.getJSONObject(i)
                         val id = obj.optLong("id", 0L)
-                        val title = obj.optString("title", "Webpage")
+                        val title = obj.optString("title", "Webpage").ifBlank { "Webpage" }
                         val url = obj.optString("url", "")
                         val score = obj.optInt("score", 0)
                         val verdict = obj.optString("verdict", "")
@@ -6617,22 +6741,38 @@ open class MediaHubActivity : AppCompatActivity() {
                         val row = LinearLayout(this).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
-                            setBackgroundResource(android.R.drawable.list_selector_background)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = (10 * density).toInt()
+                            }
+                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                            background = createCardBackground()
                             isClickable = true
+                            isFocusable = true
+                        }
+
+                        val logoBox = FrameLayout(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(badgeBgColor)
+                                cornerRadius = 11f * density
+                            }
                         }
 
                         val logoIv = ImageView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
-                            val isLight = isAppInLightMode()
+                            layoutParams = FrameLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt(), Gravity.CENTER)
                             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
                             imageTintList = null
                             scaleType = ImageView.ScaleType.FIT_CENTER
                         }
+                        logoBox.addView(logoIv)
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = (10 * density).toInt()
+                                marginStart = (12 * density).toInt()
+                                marginEnd = (6 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
@@ -6644,42 +6784,94 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val titleTv = TextView(this).apply {
                             text = title
-                            setTextColor(getColor(R.color.text_primary))
-                            textSize = 13f
+                            setTextColor(titleColor)
+                            textSize = 13.5f
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         }
 
+                        val scoreColorHex = when {
+                            score >= 85 -> "#34D399"
+                            score >= 70 -> "#38BDF8"
+                            score >= 50 -> "#FBBF24"
+                            else -> "#F87171"
+                        }
+                        val scorePillBgHex = when {
+                            score >= 85 -> "#2234D399"
+                            score >= 70 -> "#2238BDF8"
+                            score >= 50 -> "#22FBBF24"
+                            else -> "#22F87171"
+                        }
                         val scoreTv = TextView(this).apply {
                             text = if (score > 0) "$score%" else ""
-                            setTextColor(Color.parseColor(when {
-                                score >= 85 -> "#34D399"
-                                score >= 70 -> "#38BDF8"
-                                score >= 50 -> "#FBBF24"
-                                else -> "#F87171"
-                            }))
-                            textSize = 11.5f
+                            setTextColor(Color.parseColor(scoreColorHex))
+                            textSize = 11f
                             setTypeface(null, Typeface.BOLD)
-                            setPadding((6 * density).toInt(), 0, 0, 0)
+                            setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(Color.parseColor(scorePillBgHex))
+                                cornerRadius = 8f * density
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                marginStart = (6 * density).toInt()
+                            }
                         }
 
                         titleRow.addView(titleTv)
                         if (score > 0) titleRow.addView(scoreTv)
 
+                        val previewText = when {
+                            verdict.isNotBlank() -> verdict
+                            summary.isNotBlank() -> summary
+                            else -> url
+                        }
                         val verdictTv = TextView(this).apply {
-                            text = if (verdict.isNotBlank()) verdict else url
-                            setTextColor(Color.parseColor("#94A3B8"))
-                            textSize = 11f
-                            maxLines = 1
+                            text = previewText
+                            setTextColor(subColor)
+                            textSize = 11.5f
+                            maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, (3 * density).toInt(), 0, 0)
+                        }
+
+                        val deleteBtn = ImageButton(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                            setImageResource(R.drawable.ic_close)
+                            imageTintList = ColorStateList.valueOf(deleteTintColor)
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(rippleColor),
+                                null,
+                                android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(Color.WHITE)
+                                }
+                            )
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            contentDescription = "Delete AI check"
+                            setOnClickListener {
+                                confirmDestructiveAction(
+                                    title = "Delete AI Analysis?",
+                                    message = "Remove \"$title\" from your Fokk AI history?",
+                                    positiveLabel = "Delete"
+                                ) {
+                                    deleteAiHistoryItem(id)
+                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                    Toast.makeText(this@MediaHubActivity, "AI analysis removed", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
 
                         infoCol.addView(titleRow)
                         infoCol.addView(verdictTv)
-                        row.addView(logoIv)
+                        row.addView(logoBox)
                         row.addView(infoCol)
+                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             dialog.dismiss()
@@ -6691,19 +6883,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         row.setOnLongClickListener {
-                            deleteAiHistoryItem(id)
-                            loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
-                            Toast.makeText(this@MediaHubActivity, "AI analysis removed from history", Toast.LENGTH_SHORT).show()
+                            confirmDestructiveAction(
+                                title = "Delete AI Analysis?",
+                                message = "Remove \"$title\" from your Fokk AI history?",
+                                positiveLabel = "Delete"
+                            ) {
+                                deleteAiHistoryItem(id)
+                                loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                Toast.makeText(this@MediaHubActivity, "AI analysis removed", Toast.LENGTH_SHORT).show()
+                            }
                             true
                         }
 
                         sheetBinding.layoutHistoryList.addView(row)
                     }
+                    sheetBinding.textHistoryCount.text = if (count == 1) "1 AI check" else "$count AI checks"
                 }
 
                 sheetBinding.textHistoryEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
+                sheetBinding.btnClearHistory.isEnabled = count > 0
+                sheetBinding.btnClearHistory.alpha = if (count > 0) 1.0f else 0.45f
             } catch (e: Exception) {
                 sheetBinding.textHistoryEmpty.visibility = View.VISIBLE
+                sheetBinding.textHistoryCount.text = "0 items"
             }
         }
 
@@ -6736,13 +6938,25 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.btnClearHistory.setOnClickListener {
             if (currentTab == 0) {
-                localPrefs.edit().remove(PREF_BROWSING_HISTORY).apply()
-                loadList()
-                Toast.makeText(this, "Browsing history cleared", Toast.LENGTH_SHORT).show()
+                confirmDestructiveAction(
+                    title = "Clear Browsing History?",
+                    message = "This will permanently delete all visited sites from your browsing history.",
+                    positiveLabel = "Clear All"
+                ) {
+                    localPrefs.edit().remove(PREF_BROWSING_HISTORY).apply()
+                    loadList()
+                    Toast.makeText(this, "Browsing history cleared", Toast.LENGTH_SHORT).show()
+                }
             } else {
-                localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
-                loadList()
-                Toast.makeText(this, "Fokk AI history cleared", Toast.LENGTH_SHORT).show()
+                confirmDestructiveAction(
+                    title = "Clear Fokk AI History?",
+                    message = "This will permanently delete all saved Fokk AI checks from your history.",
+                    positiveLabel = "Clear All"
+                ) {
+                    localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
+                    loadList()
+                    Toast.makeText(this, "Fokk AI history cleared", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -7951,7 +8165,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.rowBurnSession.setOnClickListener {
             dialog.dismiss()
-            burnSession()
+            confirmAndBurnSession()
         }
 
         val isStartPage = activeWebView?.url?.contains("fokk_start.html") == true || activeWebView?.url.isNullOrBlank()
@@ -13703,7 +13917,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!checkAndIncrementAiQuota()) {
                         withContext(Dispatchers.Main) {
                             if (sheetDialog.isShowing) {
-                                sheetBinding.layoutSummaryLoading.visibility = View.GONE
+                                sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
                             }
                         }
                         return@launch
@@ -15890,6 +16104,31 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWebView?.evaluateJavascript(
             "if (typeof window.__fokk_advancePlaylistOrQueue === 'function') { window.__fokk_advancePlaylistOrQueue(); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
         )
+    }
+
+    private fun confirmDestructiveAction(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        onConfirm: () -> Unit
+    ) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(positiveLabel) { _, _ -> onConfirm() }
+            .show()
+    }
+
+    fun confirmAndBurnSession() {
+        confirmDestructiveAction(
+            title = "Burn Session?",
+            message = "Close all open tabs and permanently wipe cookies, cache, and active session data?",
+            positiveLabel = "Burn Session"
+        ) {
+            burnSession()
+        }
     }
 
     fun burnSession() {

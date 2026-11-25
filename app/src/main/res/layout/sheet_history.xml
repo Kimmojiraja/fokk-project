@@ -3,84 +3,114 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0D121D"
+    android:background="#0B101B"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:paddingHorizontal="18dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="18dp">
 
     <!-- Handle drag indicator -->
     <View
-        android:layout_width="36dp"
+        android:layout_width="40dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="12dp"
-        android:background="#2B3648" />
+        android:layout_marginBottom="14dp"
+        android:background="#2A3549" />
 
-    <!-- Mode Switcher Tabs and Clear Action -->
+    <!-- Header Row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:layout_marginBottom="12dp">
+        android:layout_marginBottom="14dp">
 
         <LinearLayout
-            android:id="@+id/layoutHistoryTabs"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="@drawable/bg_stat_chip"
-            android:orientation="horizontal"
-            android:padding="2dp">
+            android:orientation="vertical">
 
             <TextView
-                android:id="@+id/btnTabBrowsingHistory"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="@drawable/bg_engine_capsule"
-                android:gravity="center"
-                android:text="Browsing History"
-                android:textColor="#FFFFFF"
-                android:textSize="11.5sp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="History"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/btnTabAiHistory"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:text="Fokk AI Checks"
+                android:id="@+id/textHistoryCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="0 items"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp"
-                android:textStyle="bold" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnClearHistory"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="34dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:text="Clear"
-            android:textColor="@color/youtube_red"
-            android:textSize="11.5sp" />
+            android:minWidth="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="Clear All"
+            android:textAllCaps="false"
+            android:textColor="#F87171"
+            android:textSize="12sp"
+            app:cornerRadius="17dp"
+            app:strokeColor="#3DF87171"
+            app:strokeWidth="1dp" />
+    </LinearLayout>
+
+    <!-- Mode Switcher Tabs -->
+    <LinearLayout
+        android:id="@+id/layoutHistoryTabs"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_stat_chip"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/btnTabBrowsingHistory"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_engine_capsule"
+            android:gravity="center"
+            android:text="Browsing History"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnTabAiHistory"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@null"
+            android:gravity="center"
+            android:text="Fokk AI Checks"
+            android:textColor="@color/text_secondary"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- Search History Field -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="36dp"
-        android:layout_marginBottom="12dp"
+        android:layout_height="42dp"
+        android:layout_marginBottom="14dp"
         android:background="@drawable/bg_search_chip"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="10dp">
+        android:paddingHorizontal="14dp">
 
         <ImageView
             android:layout_width="16dp"
@@ -92,13 +122,13 @@
             android:id="@+id/editHistorySearch"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="10dp"
             android:background="@null"
             android:hint="Search visited sites..."
             android:inputType="text"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- Scrollable container for history items -->
@@ -106,6 +136,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:fillViewport="true"
         android:overScrollMode="ifContentScrolls">
 
@@ -113,18 +144,19 @@
             android:id="@+id/layoutHistoryList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:orientation="vertical"
+            android:paddingBottom="12dp" />
     </androidx.core.widget.NestedScrollView>
 
     <!-- Empty state view -->
     <TextView
         android:id="@+id/textHistoryEmpty"
         android:layout_width="match_parent"
-        android:layout_height="120dp"
+        android:layout_height="140dp"
         android:gravity="center"
         android:text="No browsing history yet"
         android:textColor="@color/text_secondary"
-        android:textSize="13sp"
+        android:textSize="13.5sp"
         android:visibility="gone" />
 
 </LinearLayout>
