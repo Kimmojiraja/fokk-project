@@ -290,7 +290,7 @@
             color: #0F172A !important;
         }
         body.light-theme .home-live-sport-team,
-        body.light-theme .home-live-sport-score {
+        body.light-theme .home-live-sport-score-center {
             color: #0F172A !important;
         }
         body.light-theme .home-live-sport-league {
@@ -2883,17 +2883,24 @@
         }
         .home-live-sports-scroll::-webkit-scrollbar { display: none; }
         .home-live-sport-card {
-            flex: 0 0 232px;
+            flex: 0 0 280px;
+            max-width: 280px;
             scroll-snap-align: start;
-            background: rgba(18, 24, 38, 0.90);
-            border: 1px solid rgba(52, 211, 153, 0.28);
+            background: rgba(18, 24, 38, 0.88);
+            border: 1px solid rgba(148, 163, 184, 0.18);
             border-radius: 14px;
-            padding: 10px 12px;
+            padding: 10px 14px;
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 8px;
             cursor: pointer;
             box-sizing: border-box;
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+        .home-live-sport-card.single-full {
+            flex: 1 0 100%;
+            max-width: 100%;
         }
         .home-live-sport-top {
             display: flex;
@@ -2904,19 +2911,29 @@
         }
         .home-live-sport-badge { color: #34D399; }
         .home-live-sport-league { color: #94A3B8; }
-        .home-live-sport-row {
+        .home-live-sport-matchup {
             display: flex;
             align-items: center;
+            justify-content: space-between;
             gap: 8px;
         }
+        .home-live-sport-side {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            gap: 7px;
+        }
+        .home-live-sport-side.away {
+            justify-content: flex-end;
+        }
         .home-live-sport-logo {
-            width: 18px;
-            height: 18px;
+            width: 20px;
+            height: 20px;
             object-fit: contain;
             flex-shrink: 0;
         }
         .home-live-sport-team {
-            flex: 1;
             font-size: 12.5px;
             font-weight: 600;
             color: #F1F5F9;
@@ -2924,10 +2941,15 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .home-live-sport-score {
-            font-size: 13px;
+        .home-live-sport-score-center {
+            font-size: 15px;
             font-weight: 800;
             color: #FFFFFF;
+            letter-spacing: 0.5px;
+            padding: 2px 8px;
+            border-radius: 8px;
+            background: rgba(56, 189, 248, 0.12);
+            flex-shrink: 0;
         }
 
         .home-trending-section {
@@ -5712,7 +5734,7 @@
         let currentActiveEngine = localStorage.getItem('fokk_search_engine') || 'bing';
         if (currentActiveEngine === 'fokk') currentActiveEngine = 'bing';
 
-        const quickEngines = ['google', 'bing', 'duckduckgo', 'perplexity', 'wikipedia', 'youtube', 'yahoo', 'ecosia'];
+        const quickEngines = ['google', 'bing', 'duckduckgo', 'perplexity', 'wikipedia', 'yahoo', 'ecosia'];
 
         function renderEngineDropdown() {
             const popover = document.getElementById('engineDropdownPopover');
@@ -5937,7 +5959,8 @@
                 strip.className = 'quick-engine-strip';
                 strip.innerHTML = '<span class="quick-engine-label">This time search with</span><div class="quick-engine-row"></div>';
                 const row = strip.querySelector('.quick-engine-row');
-                ['perplexity', 'google', 'duckduckgo', 'wikipedia', 'youtube', 'bing'].forEach(key => {
+                const pillKeys = ['perplexity', 'google', 'duckduckgo', 'wikipedia', 'bing'];
+                pillKeys.forEach(key => {
                     const eng = searchEngines[key];
                     if (!eng) return;
                     const pill = document.createElement('div');
@@ -5950,6 +5973,39 @@
                     };
                     row.appendChild(pill);
                 });
+                // Dynamically append user's most-used searchable shortcut sites (e.g. YouTube, Reddit, GitHub, Amazon)
+                try {
+                    const siteSearchTemplates = {
+                        'youtube': 'https://m.youtube.com/results?search_query=',
+                        'reddit': 'https://www.reddit.com/search/?q=',
+                        'github': 'https://github.com/search?q=',
+                        'amazon': 'https://www.amazon.com/s?k=',
+                        'x': 'https://x.com/search?q='
+                    };
+                    const shortcutsRaw = localStorage.getItem('fokk_shortcuts');
+                    const userSites = shortcutsRaw ? JSON.parse(shortcutsRaw) : [];
+                    if (Array.isArray(userSites)) {
+                        userSites.slice(0, 6).forEach(sc => {
+                            const key = (sc.icon || sc.id || '').toLowerCase();
+                            const searchTpl = siteSearchTemplates[key];
+                            if (!searchTpl) return;
+                            const pill = document.createElement('div');
+                            pill.className = 'quick-engine-pill';
+                            pill.innerHTML = (brandSvgs[key] || '') + '<span>' + escapeHtml(sc.title || key) + '</span>';
+                            pill.onmousedown = (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const targetUrl = searchTpl + encodeURIComponent(qTrim);
+                                hideSuggestions();
+                                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
+                                    try { window.FokkShieldBridge.openUrl(targetUrl); return; } catch(err) {}
+                                }
+                                window.location.href = targetUrl;
+                            };
+                            row.appendChild(pill);
+                        });
+                    }
+                } catch(_) {}
                 dropdown.appendChild(strip);
             }
 
@@ -7022,7 +7078,7 @@
             scroll.innerHTML = '';
             items.forEach(function(m) {
                 const card = document.createElement('div');
-                card.className = 'home-live-sport-card';
+                card.className = 'home-live-sport-card' + (items.length === 1 ? ' single-full' : '');
                 card.onclick = function(e) {
                     if (e) e.stopPropagation();
                     if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openLiveSports === 'function') {
@@ -7036,29 +7092,45 @@
                 top.innerHTML = '<span class="home-live-sport-badge">&#9679; LIVE ' + (m.status || '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
                 card.appendChild(top);
 
-                [
-                    { name: m.team0 || 'Home', logo: m.logo0 || '', score: m.score0 || '0' },
-                    { name: m.team1 || 'Away', logo: m.logo1 || '', score: m.score1 || '0' }
-                ].forEach(function(t) {
-                    const row = document.createElement('div');
-                    row.className = 'home-live-sport-row';
-                    if (t.logo) {
-                        const img = document.createElement('img');
-                        img.className = 'home-live-sport-logo';
-                        img.src = t.logo;
-                        img.onerror = function() { this.style.display = 'none'; };
-                        row.appendChild(img);
-                    }
-                    const nm = document.createElement('span');
-                    nm.className = 'home-live-sport-team';
-                    nm.textContent = t.name;
-                    const sc = document.createElement('span');
-                    sc.className = 'home-live-sport-score';
-                    sc.textContent = t.score;
-                    row.appendChild(nm);
-                    row.appendChild(sc);
-                    card.appendChild(row);
-                });
+                const matchup = document.createElement('div');
+                matchup.className = 'home-live-sport-matchup';
+
+                const left = document.createElement('div');
+                left.className = 'home-live-sport-side';
+                if (m.logo0) {
+                    const img0 = document.createElement('img');
+                    img0.className = 'home-live-sport-logo';
+                    img0.src = m.logo0;
+                    img0.onerror = function() { this.style.display = 'none'; };
+                    left.appendChild(img0);
+                }
+                const nm0 = document.createElement('span');
+                nm0.className = 'home-live-sport-team';
+                nm0.textContent = m.team0 || 'Home';
+                left.appendChild(nm0);
+
+                const centerScore = document.createElement('span');
+                centerScore.className = 'home-live-sport-score-center';
+                centerScore.textContent = (m.score0 || '0') + ' : ' + (m.score1 || '0');
+
+                const right = document.createElement('div');
+                right.className = 'home-live-sport-side away';
+                const nm1 = document.createElement('span');
+                nm1.className = 'home-live-sport-team';
+                nm1.textContent = m.team1 || 'Away';
+                right.appendChild(nm1);
+                if (m.logo1) {
+                    const img1 = document.createElement('img');
+                    img1.className = 'home-live-sport-logo';
+                    img1.src = m.logo1;
+                    img1.onerror = function() { this.style.display = 'none'; };
+                    right.appendChild(img1);
+                }
+
+                matchup.appendChild(left);
+                matchup.appendChild(centerScore);
+                matchup.appendChild(right);
+                card.appendChild(matchup);
                 scroll.appendChild(card);
             });
             sec.style.display = 'flex';
