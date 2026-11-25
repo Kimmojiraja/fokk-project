@@ -122,49 +122,49 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Clean Page Nuisances Button -->
+            <!-- Hidden action buttons kept for ViewBinding; surfaced via btnAiMoreMenu -->
             <ImageButton
                 android:id="@+id/btnCleanPageNuisances"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
                 android:src="@drawable/ic_sparkle"
-                app:tint="#38BDF8"
                 android:contentDescription="Clean Page Nuisances" />
 
-            <!-- Save Summary Button -->
             <ImageButton
                 android:id="@+id/btnSaveSummary"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
                 android:src="@drawable/ic_bookmark"
-                app:tint="#94A3B8"
                 android:contentDescription="Save Summary" />
 
-            <!-- Refresh / Clear AI Cache Button -->
             <ImageButton
                 android:id="@+id/btnRefreshAiSummary"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginEnd="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
                 android:src="@drawable/ic_refresh"
-                app:tint="#94A3B8"
                 android:contentDescription="Refresh Analysis and Clear Cache" />
 
-            <!-- History Button -->
             <ImageButton
                 android:id="@+id/btnAiHistory"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone"
+                android:src="@drawable/ic_clock"
+                android:contentDescription="Fokk AI History" />
+
+            <!-- More Actions Menu (Clean Page, Save, Refresh, History) -->
+            <ImageButton
+                android:id="@+id/btnAiMoreMenu"
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:layout_marginEnd="2dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:src="@drawable/ic_clock"
+                android:src="@drawable/ic_more_vert"
                 app:tint="#94A3B8"
-                android:contentDescription="Fokk AI History" />
+                android:contentDescription="More Options" />
 
             <!-- Close Button -->
             <ImageButton

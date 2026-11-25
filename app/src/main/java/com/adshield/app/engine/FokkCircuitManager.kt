@@ -16,8 +16,8 @@ object FokkCircuitManager {
     private const val TAG = "FokkCircuitManager"
     private const val TARGET_POOL_SIZE = 5
     private const val MAX_IDLE_POOL_AGE_MS = 45_000L
-    private const val BUILD_CONNECT_TIMEOUT_MS = 5_500
-    private const val BUILD_IO_TIMEOUT_MS = 6_000
+    private const val BUILD_CONNECT_TIMEOUT_MS = 3_500
+    private const val BUILD_IO_TIMEOUT_MS = 4_000
 
     data class Circuit(
         val socket: Socket,
@@ -213,7 +213,7 @@ object FokkCircuitManager {
         targetPort: Int
     ): Socket? {
         return try {
-            circuit.socket.soTimeout = 6_000
+            circuit.socket.soTimeout = 4_000
             val ok = if (circuit.egress.isHttpConnect) {
                 FokkTunnelEngine.performHttpConnect(circuit.socket, targetHost, targetPort, circuit.egress)
             } else {

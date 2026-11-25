@@ -11567,6 +11567,23 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Button Listeners
             sheetBinding.btnCloseSummary.setOnClickListener { sheetDialog.dismiss() }
+            sheetBinding.btnAiMoreMenu.setOnClickListener { anchor ->
+                val popup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
+                popup.menu.add(0, 1, 0, "Clean Page Nuisances")
+                popup.menu.add(0, 2, 1, "Save Summary")
+                popup.menu.add(0, 3, 2, "Refresh Analysis")
+                popup.menu.add(0, 4, 3, "AI History")
+                popup.setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        1 -> sheetBinding.btnCleanPageNuisances.performClick()
+                        2 -> sheetBinding.btnSaveSummary.performClick()
+                        3 -> sheetBinding.btnRefreshAiSummary.performClick()
+                        4 -> sheetBinding.btnAiHistory.performClick()
+                    }
+                    true
+                }
+                popup.show()
+            }
             sheetBinding.btnCleanPageNuisances.setOnClickListener {
                 val wv = activeWebView
                 if (wv == null) {
