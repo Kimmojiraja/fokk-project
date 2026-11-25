@@ -2260,6 +2260,27 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun fetchSponsorSegments(videoId: String): String {
+            return try {
+                val vid = videoId.trim()
+                if (vid.isBlank() || !vid.matches(Regex("^[a-zA-Z0-9_-]{6,20}$"))) return "[]"
+                val targetUrl = "https://sponsor.ajay.app/api/skipSegments?videoID=$vid&categories=[%22sponsor%22,%22selfpromo%22]"
+                val conn = URL(targetUrl).openConnection() as HttpURLConnection
+                conn.requestMethod = "GET"
+                conn.setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                conn.connectTimeout = 3000
+                conn.readTimeout = 3000
+                try {
+                    if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else "[]"
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {
+                "[]"
+            }
+        }
+
+        @JavascriptInterface
         fun fetchOnlineWallpapers(query: String, page: Int): String {
             return try {
                 val q = if (query.isBlank()) "wallpapers" else query
@@ -9326,20 +9347,43 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             val mediaUrl = stream?.url.orEmpty().ifBlank { activeTab?.url.orEmpty() }
             if (mediaUrl.isNotBlank() && !mediaUrl.contains("android_asset")) {
-                FokkMediaVault.addItem(
-                    this,
-                    FokkMediaVault.MediaVaultItem(
-                        id = java.util.UUID.randomUUID().toString(),
-                        title = if (currentTitle.isNotBlank()) currentTitle else "Saved Stream",
-                        mediaUrl = mediaUrl,
-                        pageUrl = activeTab?.url.orEmpty(),
-                        mimeType = "video/mp4"
-                    )
+                val itemId = java.util.UUID.randomUUID().toString()
+                val safeTitle = if (currentTitle.isNotBlank()) currentTitle else "Saved Stream"
+                val item = FokkMediaVault.MediaVaultItem(
+                    id = itemId,
+                    title = safeTitle,
+                    mediaUrl = mediaUrl,
+                    pageUrl = activeTab?.url.orEmpty(),
+                    mimeType = "video/mp4"
                 )
+                FokkMediaVault.addItem(this, item)
                 b.btnSaveStreamToVault.text = "Saved to Vault"
                 (b.btnSaveStreamToVault as? com.google.android.material.button.MaterialButton)?.setIconResource(R.drawable.ic_check)
                     ?: b.btnSaveStreamToVault.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_check, 0, 0, 0)
-                Toast.makeText(this, "Stream saved to your Offline Stream Vault!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Saving to Offline Stream Vault...", Toast.LENGTH_SHORT).show()
+
+                // Download direct media stream to local storage for true offline playback
+                if (mediaUrl.startsWith("http") && Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(mediaUrl)) {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        try {
+                            val vaultDir = File(filesDir, "media_vault").apply { mkdirs() }
+                            val ext = Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)""", RegexOption.IGNORE_CASE).find(mediaUrl)?.groupValues?.getOrNull(1) ?: "mp4"
+                            val outFile = File(vaultDir, "$itemId.$ext")
+                            val conn = (java.net.URL(mediaUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                setRequestProperty("User-Agent", "Mozilla/5.0")
+                                connectTimeout = 8000; readTimeout = 20000
+                            }
+                            if (conn.responseCode in 200..299) {
+                                conn.inputStream.use { inp -> outFile.outputStream().use { out -> inp.copyTo(out) } }
+                                FokkMediaVault.addItem(this@MediaHubActivity, item.copy(localFilePath = outFile.absolutePath))
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(this@MediaHubActivity, "Downloaded for offline playback", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            conn.disconnect()
+                        } catch (_: Exception) {}
+                    }
+                }
             } else {
                 Toast.makeText(this, "No active web video stream detected to save", Toast.LENGTH_SHORT).show()
             }
@@ -9970,10 +10014,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         fun select(code: String) {
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-            if (code != "SMART_CLOAK" && code != "AUTO" && !isPro) {
+            if (code != "SMART_CLOAK" && !isPro) {
                 sheetDialog.dismiss()
                 showVpnProDialog()
-                Toast.makeText(this, "Dedicated Country routing is a Fokk Mesh Pro feature. Smart-Cloak is free.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "IP-Masking Relays are a Fokk Mesh Pro feature. Smart-Cloak is free.", Toast.LENGTH_LONG).show()
                 return
             }
             sheetDialog.dismiss()
@@ -13687,7 +13731,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun checkAndIncrementAiQuota(): Boolean {
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-        if (isPro) return true
+        val hasCustomKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
+        if (isPro || hasCustomKey) return true
 
         val today = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
         val lastDate = prefs.getString("fokk_ai_quota_date", "")

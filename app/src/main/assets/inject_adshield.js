@@ -1091,6 +1091,18 @@
             lastVid = vid;
             segments = [];
             try {
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.fetchSponsorSegments === 'function') {
+                    setTimeout(function() {
+                        try {
+                            const raw = window.FokkShieldBridge.fetchSponsorSegments(vid);
+                            const data = JSON.parse(raw || '[]');
+                            if (Array.isArray(data)) {
+                                segments = data.map(d => d.segment).filter(s => Array.isArray(s) && s.length === 2);
+                            }
+                        } catch (_) {}
+                    }, 0);
+                    return;
+                }
                 fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(vid) + '&categories=["sponsor","selfpromo"]')
                     .then(r => r.ok ? r.json() : [])
                     .then(data => {
