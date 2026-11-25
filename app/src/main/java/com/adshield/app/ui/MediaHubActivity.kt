@@ -7797,6 +7797,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 is android.widget.ImageButton -> {
                     val tl = v.imageTintList
                     if (tl == null || tl.defaultColor == Color.WHITE ||
+                        tl.defaultColor == Color.parseColor("#E2E8F0") ||
                         tl.defaultColor == Color.parseColor("#94A3B8") ||
                         tl.defaultColor == Color.parseColor("#64748B") ||
                         tl.defaultColor == Color.parseColor("#8E9CAE") ||
@@ -7812,6 +7813,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         v.id != R.id.imgMenuEngine) {
                         val tl = v.imageTintList
                         if (tl != null && (tl.defaultColor == Color.WHITE ||
+                            tl.defaultColor == Color.parseColor("#E2E8F0") ||
                             tl.defaultColor == Color.parseColor("#94A3B8") ||
                             tl.defaultColor == Color.parseColor("#64748B") ||
                             tl.defaultColor == Color.parseColor("#8E9CAE") ||
@@ -7872,18 +7874,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             } else if (bg is android.graphics.drawable.GradientDrawable) {
-                if (v.layoutParams?.height?.let { it in 1..6 } == true &&
+                if (v.id == R.id.cardProPrivacy) {
+                    // Keep the vibrant Fokk Pro gradient card intact in Light Mode
+                } else if (v.layoutParams?.height?.let { it in 1..6 } == true &&
                     v.layoutParams?.width?.let { it in 20..80 } == true) {
+                    v.backgroundTintList = null
                     v.setBackgroundResource(R.drawable.bg_ai_handle_light)
                 } else if (v.id == R.id.viewAiDragHandle) {
+                    v.backgroundTintList = null
                     v.setBackgroundResource(R.drawable.bg_ai_handle_light)
                 } else if (v.id == R.id.layoutAiTabsContainer) {
+                    v.backgroundTintList = null
                     v.setBackgroundColor(Color.TRANSPARENT)
                 } else if (v.id == R.id.dividerAiTabs) {
+                    v.backgroundTintList = null
                     v.setBackgroundColor(Color.parseColor("#E2E8F0"))
                 } else if (v.id == R.id.btnAiVoiceInput || v.id == R.id.btnSendAiQuestion) {
+                    v.backgroundTintList = null
                     v.setBackgroundResource(R.drawable.bg_voice_circle_light)
+                } else if (v.id == R.id.btnVpnPower || v.id == R.id.vpnRadarRing) {
+                    v.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
                 } else {
+                    v.backgroundTintList = null
                     val h = v.layoutParams?.height ?: 0
                     if (h in 20..42) {
                         v.setBackgroundResource(R.drawable.bg_ai_pill_light)
@@ -9608,19 +9620,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isSmartCloak) "#10B981" else "#1E293B"))
                 b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (!isSmartCloak) "#38BDF8" else "#1E293B"))
             } else {
+                val isLight = isAppInLightMode()
                 b.textVpnPowerLabel.text = "Mesh Standby"
-                b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#F8FAFC"))
+                b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                 b.textVpnPowerSub.text = "Tap to connect"
-                b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
-                b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#94A3B8"))
+                b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#334155" else "#94A3B8"))
                 b.textVpnStatusPill.text = "DIRECT"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#F43F5E"))
                 b.textVpnExitIp.visibility = View.GONE
                 b.textMeshHopTelemetry.text = "Device → Direct → Web"
-                b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#64748B"))
+                b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor(if (isLight) "#475569" else "#64748B"))
                 b.textMeshLatencyPill.text = "Unencrypted"
-                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
-                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
+                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#CBD5E1" else "#1E293B"))
+                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#CBD5E1" else "#1E293B"))
             }
 
             val activeRegionCode = when (activeMode) {
@@ -10070,8 +10083,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val countryCheckViews = mutableMapOf<String, View>()
         val inflater = layoutInflater
+        val showCountries = countries.size >= 5
+        b.textProLocationsHeader.visibility = if (showCountries) View.VISIBLE else View.GONE
+        b.countryLocationsContainer.visibility = if (showCountries) View.VISIBLE else View.GONE
 
-        for (country in countries) {
+        for (country in (if (showCountries) countries else emptyList())) {
             val itemBinding = com.adshield.app.databinding.ItemVpnLocationBinding.inflate(inflater, b.countryLocationsContainer, false)
             itemBinding.imgFlag.setImageDrawable(com.adshield.app.engine.VpnEngine.getCountryFlagDrawable(this, country.code))
             itemBinding.textTitle.text = country.name
@@ -10442,6 +10458,7 @@ open class MediaHubActivity : AppCompatActivity() {
     // DUAL-DECK SPLIT VIEWPORT MULTITASKING
     // =========================================================================
     fun toggleDualDeckMode() {
+        runCatching { android.transition.TransitionManager.beginDelayedTransition(binding.mainContentLayout) }
         isDualDeckMode = !isDualDeckMode
         if (isDualDeckMode) {
             val primaryIndex = activeTabIndex
@@ -10478,14 +10495,16 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.tabContainerSecondary.removeAllViews()
 
             if (primaryWebView != null) {
-                (primaryWebView.parent as? ViewGroup)?.removeView(primaryWebView)
                 primaryWebView.visibility = View.VISIBLE
-                primaryWebView.layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                binding.tabContainer.removeAllViews()
-                binding.tabContainer.addView(primaryWebView)
+                if (primaryWebView.parent !== binding.tabContainer) {
+                    (primaryWebView.parent as? ViewGroup)?.removeView(primaryWebView)
+                    primaryWebView.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    binding.tabContainer.removeAllViews()
+                    binding.tabContainer.addView(primaryWebView)
+                }
             }
 
             if (secondaryWebView != null) {
@@ -10549,28 +10568,36 @@ open class MediaHubActivity : AppCompatActivity() {
                 Toast.makeText(this, "Decks Swapped", Toast.LENGTH_SHORT).show()
             }
 
-            binding.splitDivider.setOnTouchListener { _, event ->
+            binding.splitDivider.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> true
+                    MotionEvent.ACTION_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        true
+                    }
                     MotionEvent.ACTION_MOVE -> {
                         val totalHeight = binding.mainContentLayout.height.toFloat()
                         if (totalHeight > 200) {
                             val loc = IntArray(2)
                             binding.mainContentLayout.getLocationOnScreen(loc)
-                            val relativeY = (event.rawY - loc[1]).coerceIn(totalHeight * 0.2f, totalHeight * 0.8f)
+                            val relativeY = (event.rawY - loc[1]).coerceIn(totalHeight * 0.22f, totalHeight * 0.78f)
                             val weightTop = relativeY / totalHeight
                             val weightBottom = 1.0f - weightTop
 
                             val pTop = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
                             val pBottom = binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams
-                            pTop?.weight = weightTop
-                            pBottom?.weight = weightBottom
-                            binding.tabContainer.layoutParams = pTop
-                            binding.tabContainerSecondary.layoutParams = pBottom
+                            if (pTop != null && pBottom != null) {
+                                pTop.weight = weightTop
+                                pBottom.weight = weightBottom
+                                binding.tabContainer.layoutParams = pTop
+                                binding.tabContainerSecondary.layoutParams = pBottom
+                            }
                         }
                         true
                     }
-                    else -> true
+                    else -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        true
+                    }
                 }
             }
 
