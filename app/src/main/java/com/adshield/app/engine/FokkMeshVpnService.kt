@@ -69,6 +69,8 @@ class FokkMeshVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
+    private val isStarting = AtomicBoolean(false)
+
     private fun startMesh(region: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             Log.w(TAG, "Device-wide HTTP/HTTPS Fokk Mesh requires Android 10+ (API 29)")
@@ -80,6 +82,7 @@ class FokkMeshVpnService : VpnService() {
             updateNotification(region)
             return
         }
+        if (!isStarting.compareAndSet(false, true)) return
 
         try {
             val isPro = VpnEngine.isProModeEnabled(this)
@@ -132,6 +135,8 @@ class FokkMeshVpnService : VpnService() {
         } catch (e: Exception) {
             Log.e(TAG, "Error establishing Fokk Mesh device-wide service", e)
             disconnectMesh()
+        } finally {
+            isStarting.set(false)
         }
     }
 

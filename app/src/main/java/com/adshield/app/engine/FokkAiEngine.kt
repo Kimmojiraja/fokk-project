@@ -824,7 +824,7 @@ object FokkAiEngine {
         attachedImageBase64: String? = null
     ): Pair<String, Boolean> {
         return try {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
             val contents = JSONArray()
 
             conversationHistory.takeLast(6).forEach { (q, a) ->
@@ -868,6 +868,7 @@ object FokkAiEngine {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
                 setFixedLengthStreamingMode(body.size)
                 connectTimeout = DEFAULT_CONNECT_TIMEOUT
                 readTimeout = DEFAULT_READ_TIMEOUT

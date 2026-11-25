@@ -306,15 +306,15 @@ open class MediaHubActivity : AppCompatActivity() {
     fun shouldOpenBottomSheet(tag: String): Boolean {
         if (isFinishing || isDestroyed) return false
         val now = android.os.SystemClock.uptimeMillis()
-        // Only block rapid duplicate taps on the SAME sheet within 400ms
-        if (now - lastBottomSheetOpenTimestamp < 400L && activeBottomSheetTag == tag) return false
-        lastBottomSheetOpenTimestamp = now
         val current = activeBottomSheetDialog
+        val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
+        // Only block rapid duplicate taps while the same sheet is actively showing
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
+        lastBottomSheetOpenTimestamp = now
         if (current != null && current.isShowing) {
-            // Always dismiss existing sheet first, then allow new one to open
             try { current.dismiss() } catch (_: Exception) {}
-            activeBottomSheetDialog = null
         }
+        activeBottomSheetDialog = null
         activeBottomSheetTag = tag
         return true
     }
@@ -1766,7 +1766,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isGesturesEnabled = prefs.getBoolean(PREF_PULL_TO_REFRESH, true)
         val isFeed = isVerticalVideoFeedUrl(currentUrl) || customView != null
         val isStart = currentUrl.contains("fokk_start.html") || currentUrl.isBlank() || currentUrl == "about:blank"
-        val atTop = !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
+        val atTop = !isDualDeckMode && !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
         if (binding.swipeRefreshLayout.isEnabled != atTop) {
             binding.swipeRefreshLayout.isEnabled = atTop
         }
@@ -2291,10 +2291,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FokkShield/1.0")
                 conn.connectTimeout = 3500
                 conn.readTimeout = 3500
-                if (conn.responseCode == 200) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    ""
+                try {
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else {
+                        ""
+                    }
+                } finally {
+                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 ""
@@ -2316,10 +2320,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FokkShield/1.0")
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
-                if (conn.responseCode == 200) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    ""
+                try {
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else {
+                        ""
+                    }
+                } finally {
+                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 ""
@@ -2489,7 +2497,7 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun burnSession() {
             activity.runOnUiThread {
-                activity.burnSession()
+                activity.confirmAndBurnSession()
             }
         }
 
@@ -2857,7 +2865,7 @@ open class MediaHubActivity : AppCompatActivity() {
         fun onVideoFound(url: String, title: String) {
             if (url.isBlank()) return
             // Google Play Store Policy Compliance: Do not sniff or offer downloads for YouTube streams
-            val activeHost = runCatching { Uri.parse(activity.activeWebView?.url.orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+            val activeHost = runCatching { Uri.parse(activity.activeTab?.url.orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
             val streamHost = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
             if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be") ||
                 streamHost.contains("youtube.com") || streamHost.contains("googlevideo.com")) {
@@ -3035,7 +3043,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         path.contains("settings") -> showGeneralSettingsDialog()
                         path.contains("history") -> showHistoryDialog()
                         path.contains("downloads") -> showDownloadsDialog()
-                        path.contains("burn") -> burnSession()
+                        path.contains("burn") -> confirmAndBurnSession()
                         path.contains("newtab") -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
                         path.contains("wallpaper") -> {
                             val wp = uri.getQueryParameter("url") ?: uri.getQueryParameter("uri") ?: ""
@@ -3919,26 +3927,7 @@ open class MediaHubActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT
         )
         if (injectionScript.isEmpty() || defusersScript.isEmpty()) loadInjectionScript()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            try {
-                if (defusersScript.isNotEmpty()) {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        defusersScript,
-                        setOf("*")
-                    )
-                }
-                if (injectionScript.isNotEmpty()) {
-                    WebViewCompat.addDocumentStartJavaScript(
-                        webView,
-                        injectionScript,
-                        setOf("*")
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to register document start script", e)
-            }
-        }
+        syncDocumentStartScripts(webView, null)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             try {
                 val method = WebSettingsCompat::class.java.methods.firstOrNull {
@@ -4050,7 +4039,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     cancelPendingWebPermission(it)
                     cancelPendingLocationPermission(it)
                 }
-                if (view != null && pageUrl != null) pageUrlsByWebView[view] = pageUrl
+                if (view != null && pageUrl != null) {
+                    pageUrlsByWebView[view] = pageUrl
+                    syncDocumentStartScripts(view, pageUrl)
+                }
                 if (view != null) {
                     // Do not attach delayed callbacks from the previous document to this page.
                     synchronized(filteredCountLock) {
@@ -4195,7 +4187,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
                 super.onPageFinished(view, pageUrl)
-                if (view != null && pageUrl != null) pageUrlsByWebView[view] = pageUrl
+                if (view != null && pageUrl != null) {
+                    pageUrlsByWebView[view] = pageUrl
+                    syncDocumentStartScripts(view, pageUrl)
+                }
                 setBridgeEnabled(view, pageUrl)
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
@@ -5155,6 +5150,30 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private val docStartScriptHandlers = java.util.WeakHashMap<WebView, MutableList<androidx.webkit.ScriptHandler>>()
+
+    private fun syncDocumentStartScripts(webView: WebView?, url: String?) {
+        if (webView == null) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val existing = docStartScriptHandlers.remove(webView)
+        existing?.forEach { handler -> runCatching { handler.remove() } }
+        if (!isShieldEnabledFor(url)) return
+        val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
+        try {
+            if (prefs.getBoolean(PREF_POPUNDER_DEFUSER, true) && defusersScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, defusersScript, setOf("*")))
+            }
+            if (injectionScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, injectionScript, setOf("*")))
+            }
+            if (handlers.isNotEmpty()) {
+                docStartScriptHandlers[webView] = handlers
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to sync document start scripts", e)
+        }
+    }
+
     private fun isShieldEnabledFor(url: String?): Boolean {
         val isGlobalEnabled = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
         if (!isGlobalEnabled) return false
@@ -5403,7 +5422,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Always evaluate defusers and injectionScript in Main World to ensure in-flight JSON scrubbers
         // (YouTube zero-delay, Reddit, X, Instagram) are active directly in page V8 context, bypassing CSP
-        if (defusersScript.isNotEmpty()) {
+        val isDefuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
+        if (isDefuserEnabled && defusersScript.isNotEmpty()) {
             webView.evaluateJavascript(defusersScript, null)
         }
         if (injectionScript.isNotEmpty()) {
@@ -5567,14 +5587,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         html, body {
                             background-color: #12141a !important;
                             color: #e4e7eb !important;
+                            color-scheme: dark !important;
                         }
-                        /* All layout containers, list items, and video cards inherit transparent background */
+                        /* All layout containers, links, figures, list items, and video cards inherit dark background */
                         article, section, main, header, footer, nav, aside,
+                        a, figure, figcaption, dl, dd, dt,
                         div:not([role="img"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]),
                         ul, ol, li, table, tr, td, th,
-                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"] {
+                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"],
+                        [class*="video"], [class*="grid"], [class*="list"], [class*="info"] {
                             background-color: transparent !important;
                             border-color: #27272a !important;
+                        }
+                        main, #main, #app, #root, [role="main"] {
+                            background-color: #12141a !important;
                         }
                         /* Darken any element with explicit white or light background styles */
                         [style*="background:#fff" i], [style*="background: #fff" i],
@@ -5933,12 +5959,17 @@ open class MediaHubActivity : AppCompatActivity() {
         val searchIconTint = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
         val historyIconTint = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
 
+        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
         for (item in list) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                setBackgroundResource(android.R.drawable.list_selector_background)
+                background = android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(rippleColor),
+                    null,
+                    android.graphics.drawable.ColorDrawable(Color.WHITE)
+                )
                 isClickable = true
                 isFocusable = true
             }
@@ -6458,6 +6489,26 @@ open class MediaHubActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun deleteBrowsingHistoryItem(url: String, timestamp: Long) {
+        try {
+            val historyJson = localPrefs.getString(PREF_BROWSING_HISTORY, "[]") ?: "[]"
+            val currentArr = JSONArray(historyJson)
+            val newArr = JSONArray()
+            var removed = false
+            for (i in 0 until currentArr.length()) {
+                val obj = currentArr.getJSONObject(i)
+                val matchUrl = obj.optString("url", "") == url
+                val matchTs = timestamp <= 0L || obj.optLong("timestamp", 0L) == timestamp
+                if (!removed && matchUrl && matchTs) {
+                    removed = true
+                    continue
+                }
+                newArr.put(obj)
+            }
+            localPrefs.edit().putString(PREF_BROWSING_HISTORY, newArr.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
     private fun deleteAiHistoryItem(id: Long) {
         try {
             val historyJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
@@ -6492,15 +6543,49 @@ open class MediaHubActivity : AppCompatActivity() {
         val isLight = isAppInLightMode()
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
+            sheetBinding.btnClearHistory.setTextColor(Color.parseColor("#DC2626"))
+            sheetBinding.btnClearHistory.strokeColor = ColorStateList.valueOf(Color.parseColor("#40DC2626"))
         }
 
         var currentTab = initialTab
         val density = resources.displayMetrics.density
+        val cardBgColor = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131B2B")
+        val cardStrokeColor = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1F2A3E")
+        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
+        val titleColor = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
+        val subColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+        val badgeBgColor = if (isLight) Color.parseColor("#EFF6FF") else Color.parseColor("#1B2840")
+        val badgeTextColor = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+        val deleteTintColor = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+
+        fun createCardBackground(): android.graphics.drawable.Drawable {
+            val shape = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardBgColor)
+                cornerRadius = 14f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), cardStrokeColor)
+            }
+            return android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(rippleColor),
+                shape,
+                shape
+            )
+        }
+
+        fun formatHistoryTime(ts: Long): String {
+            if (ts <= 0L) return ""
+            val diff = System.currentTimeMillis() - ts
+            return when {
+                diff < 60_000L -> "Just now"
+                diff < 3_600_000L -> "${diff / 60_000L}m ago"
+                diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
+                else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
+            }
+        }
 
         fun updateTabIndicators() {
             val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_engine_capsule
             val selTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-            val unselTxt = if (isLight) Color.parseColor("#64748B") else getColor(R.color.text_secondary)
+            val unselTxt = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
 
             if (currentTab == 0) {
                 sheetBinding.btnTabBrowsingHistory.setBackgroundResource(selBg)
@@ -6528,70 +6613,136 @@ open class MediaHubActivity : AppCompatActivity() {
                     val jsonArr = JSONArray(historyJson)
                     for (i in 0 until jsonArr.length()) {
                         val obj = jsonArr.getJSONObject(i)
-                        val title = obj.optString("title", "Website")
+                        val title = obj.optString("title", "Website").ifBlank { "Website" }
                         val url = obj.optString("url", "")
+                        val ts = obj.optLong("timestamp", 0L)
 
                         if (filter.isNotEmpty() && !title.contains(filter, true) && !url.contains(filter, true)) {
                             continue
                         }
                         count++
 
+                        val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                        val monogram = (host.firstOrNull() ?: title.firstOrNull() ?: 'W').uppercaseChar().toString()
+                        val timeStr = formatHistoryTime(ts)
+                        val subtitleText = listOfNotNull(
+                            host.ifBlank { url },
+                            timeStr.takeIf { it.isNotBlank() }
+                        ).joinToString("  •  ")
+
                         val row = LinearLayout(this).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
-                            setBackgroundResource(android.R.drawable.list_selector_background)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = (10 * density).toInt()
+                            }
+                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                            background = createCardBackground()
                             isClickable = true
+                            isFocusable = true
                         }
 
-                        val icon = ImageView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
-                            setImageResource(R.drawable.ic_clock)
-                            imageTintList = ColorStateList.valueOf(getColor(R.color.text_secondary))
+                        val badgeTv = TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            gravity = Gravity.CENTER
+                            text = monogram
+                            textSize = 15f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(badgeTextColor)
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(badgeBgColor)
+                                cornerRadius = 11f * density
+                            }
                         }
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = (10 * density).toInt()
+                                marginStart = (12 * density).toInt()
+                                marginEnd = (6 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
 
                         val titleTv = TextView(this).apply {
                             text = title
-                            setTextColor(getColor(R.color.text_primary))
-                            textSize = 13f
+                            setTextColor(titleColor)
+                            textSize = 13.5f
+                            setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         }
 
                         val urlTv = TextView(this).apply {
-                            text = url
-                            setTextColor(getColor(R.color.text_secondary))
-                            textSize = 10.5f
+                            text = subtitleText
+                            setTextColor(subColor)
+                            textSize = 11.5f
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, (2 * density).toInt(), 0, 0)
+                        }
+
+                        val deleteBtn = ImageButton(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                            setImageResource(R.drawable.ic_close)
+                            imageTintList = ColorStateList.valueOf(deleteTintColor)
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(rippleColor),
+                                null,
+                                android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(Color.WHITE)
+                                }
+                            )
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            contentDescription = "Delete history item"
+                            setOnClickListener {
+                                confirmDestructiveAction(
+                                    title = "Delete History Item?",
+                                    message = "Remove \"$title\" from your browsing history?",
+                                    positiveLabel = "Delete"
+                                ) {
+                                    deleteBrowsingHistoryItem(url, ts)
+                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                }
+                            }
                         }
 
                         infoCol.addView(titleTv)
                         infoCol.addView(urlTv)
-                        row.addView(icon)
+                        row.addView(badgeTv)
                         row.addView(infoCol)
+                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             loadUrlInActiveWebView(url)
                             dialog.dismiss()
                         }
+                        row.setOnLongClickListener {
+                            confirmDestructiveAction(
+                                title = "Delete History Item?",
+                                message = "Remove \"$title\" from your browsing history?",
+                                positiveLabel = "Delete"
+                            ) {
+                                deleteBrowsingHistoryItem(url, ts)
+                                loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                            }
+                            true
+                        }
 
                         sheetBinding.layoutHistoryList.addView(row)
                     }
+                    sheetBinding.textHistoryCount.text = if (count == 1) "1 visited site" else "$count visited sites"
                 } else {
                     val aiHistoryJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
                     val jsonArr = JSONArray(aiHistoryJson)
                     for (i in 0 until jsonArr.length()) {
                         val obj = jsonArr.getJSONObject(i)
                         val id = obj.optLong("id", 0L)
-                        val title = obj.optString("title", "Webpage")
+                        val title = obj.optString("title", "Webpage").ifBlank { "Webpage" }
                         val url = obj.optString("url", "")
                         val score = obj.optInt("score", 0)
                         val verdict = obj.optString("verdict", "")
@@ -6609,22 +6760,38 @@ open class MediaHubActivity : AppCompatActivity() {
                         val row = LinearLayout(this).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
-                            setBackgroundResource(android.R.drawable.list_selector_background)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = (10 * density).toInt()
+                            }
+                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
+                            background = createCardBackground()
                             isClickable = true
+                            isFocusable = true
+                        }
+
+                        val logoBox = FrameLayout(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(badgeBgColor)
+                                cornerRadius = 11f * density
+                            }
                         }
 
                         val logoIv = ImageView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
-                            val isLight = isAppInLightMode()
+                            layoutParams = FrameLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt(), Gravity.CENTER)
                             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
                             imageTintList = null
                             scaleType = ImageView.ScaleType.FIT_CENTER
                         }
+                        logoBox.addView(logoIv)
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = (10 * density).toInt()
+                                marginStart = (12 * density).toInt()
+                                marginEnd = (6 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
@@ -6636,42 +6803,94 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val titleTv = TextView(this).apply {
                             text = title
-                            setTextColor(getColor(R.color.text_primary))
-                            textSize = 13f
+                            setTextColor(titleColor)
+                            textSize = 13.5f
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         }
 
+                        val scoreColorHex = when {
+                            score >= 85 -> "#34D399"
+                            score >= 70 -> "#38BDF8"
+                            score >= 50 -> "#FBBF24"
+                            else -> "#F87171"
+                        }
+                        val scorePillBgHex = when {
+                            score >= 85 -> "#2234D399"
+                            score >= 70 -> "#2238BDF8"
+                            score >= 50 -> "#22FBBF24"
+                            else -> "#22F87171"
+                        }
                         val scoreTv = TextView(this).apply {
                             text = if (score > 0) "$score%" else ""
-                            setTextColor(Color.parseColor(when {
-                                score >= 85 -> "#34D399"
-                                score >= 70 -> "#38BDF8"
-                                score >= 50 -> "#FBBF24"
-                                else -> "#F87171"
-                            }))
-                            textSize = 11.5f
+                            setTextColor(Color.parseColor(scoreColorHex))
+                            textSize = 11f
                             setTypeface(null, Typeface.BOLD)
-                            setPadding((6 * density).toInt(), 0, 0, 0)
+                            setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(Color.parseColor(scorePillBgHex))
+                                cornerRadius = 8f * density
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                marginStart = (6 * density).toInt()
+                            }
                         }
 
                         titleRow.addView(titleTv)
                         if (score > 0) titleRow.addView(scoreTv)
 
+                        val previewText = when {
+                            verdict.isNotBlank() -> verdict
+                            summary.isNotBlank() -> summary
+                            else -> url
+                        }
                         val verdictTv = TextView(this).apply {
-                            text = if (verdict.isNotBlank()) verdict else url
-                            setTextColor(Color.parseColor("#94A3B8"))
-                            textSize = 11f
-                            maxLines = 1
+                            text = previewText
+                            setTextColor(subColor)
+                            textSize = 11.5f
+                            maxLines = 2
                             ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, (3 * density).toInt(), 0, 0)
+                        }
+
+                        val deleteBtn = ImageButton(this).apply {
+                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                            setImageResource(R.drawable.ic_close)
+                            imageTintList = ColorStateList.valueOf(deleteTintColor)
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(rippleColor),
+                                null,
+                                android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(Color.WHITE)
+                                }
+                            )
+                            scaleType = ImageView.ScaleType.CENTER_INSIDE
+                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            contentDescription = "Delete AI check"
+                            setOnClickListener {
+                                confirmDestructiveAction(
+                                    title = "Delete AI Analysis?",
+                                    message = "Remove \"$title\" from your Fokk AI history?",
+                                    positiveLabel = "Delete"
+                                ) {
+                                    deleteAiHistoryItem(id)
+                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                    Toast.makeText(this@MediaHubActivity, "AI analysis removed", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
 
                         infoCol.addView(titleRow)
                         infoCol.addView(verdictTv)
-                        row.addView(logoIv)
+                        row.addView(logoBox)
                         row.addView(infoCol)
+                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             dialog.dismiss()
@@ -6683,19 +6902,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         row.setOnLongClickListener {
-                            deleteAiHistoryItem(id)
-                            loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
-                            Toast.makeText(this@MediaHubActivity, "AI analysis removed from history", Toast.LENGTH_SHORT).show()
+                            confirmDestructiveAction(
+                                title = "Delete AI Analysis?",
+                                message = "Remove \"$title\" from your Fokk AI history?",
+                                positiveLabel = "Delete"
+                            ) {
+                                deleteAiHistoryItem(id)
+                                loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
+                                Toast.makeText(this@MediaHubActivity, "AI analysis removed", Toast.LENGTH_SHORT).show()
+                            }
                             true
                         }
 
                         sheetBinding.layoutHistoryList.addView(row)
                     }
+                    sheetBinding.textHistoryCount.text = if (count == 1) "1 AI check" else "$count AI checks"
                 }
 
                 sheetBinding.textHistoryEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
+                sheetBinding.btnClearHistory.isEnabled = count > 0
+                sheetBinding.btnClearHistory.alpha = if (count > 0) 1.0f else 0.45f
             } catch (e: Exception) {
                 sheetBinding.textHistoryEmpty.visibility = View.VISIBLE
+                sheetBinding.textHistoryCount.text = "0 items"
             }
         }
 
@@ -6728,13 +6957,25 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.btnClearHistory.setOnClickListener {
             if (currentTab == 0) {
-                localPrefs.edit().remove(PREF_BROWSING_HISTORY).apply()
-                loadList()
-                Toast.makeText(this, "Browsing history cleared", Toast.LENGTH_SHORT).show()
+                confirmDestructiveAction(
+                    title = "Clear Browsing History?",
+                    message = "This will permanently delete all visited sites from your browsing history.",
+                    positiveLabel = "Clear All"
+                ) {
+                    localPrefs.edit().remove(PREF_BROWSING_HISTORY).apply()
+                    loadList()
+                    Toast.makeText(this, "Browsing history cleared", Toast.LENGTH_SHORT).show()
+                }
             } else {
-                localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
-                loadList()
-                Toast.makeText(this, "Fokk AI history cleared", Toast.LENGTH_SHORT).show()
+                confirmDestructiveAction(
+                    title = "Clear Fokk AI History?",
+                    message = "This will permanently delete all saved Fokk AI checks from your history.",
+                    positiveLabel = "Clear All"
+                ) {
+                    localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
+                    loadList()
+                    Toast.makeText(this, "Fokk AI history cleared", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -7943,7 +8184,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.rowBurnSession.setOnClickListener {
             dialog.dismiss()
-            burnSession()
+            confirmAndBurnSession()
         }
 
         val isStartPage = activeWebView?.url?.contains("fokk_start.html") == true || activeWebView?.url.isNullOrBlank()
@@ -8091,7 +8332,12 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnToolMediaGrabber.setOnClickListener {
             dialog.dismiss()
             val stream = currentDetectedVideoStream
-            if (stream != null && stream.url.isNotBlank()) {
+            val pageUrl = activeWebView?.url.orEmpty()
+            if (isThirdPartyMediaService(pageUrl)) {
+                Toast.makeText(this, "Media Grabber is disabled on this streaming service", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (stream != null && stream.url.isNotBlank() && stream.url.startsWith("http", ignoreCase = true)) {
                 val tabIsPrivate = activeTab?.isPrivate == true
                 showDownloadOptions(
                     downloadUrl = stream.url,
@@ -8099,20 +8345,43 @@ open class MediaHubActivity : AppCompatActivity() {
                     contentDisposition = null,
                     mimeType = "video/*",
                     isPrivate = tabIsPrivate,
-                    sourceUrl = activeWebView?.url.orEmpty(),
+                    sourceUrl = pageUrl,
                     allowThirdPartyCookies = true
                 )
             } else {
                 activeWebView?.evaluateJavascript("""
                     (function() {
-                        let video = document.querySelector('video');
-                        let src = video ? (video.currentSrc || video.src || (video.querySelector('source') ? video.querySelector('source').src : '')) : '';
-                        if (src && window.FokkVideoBridge) {
-                            window.FokkVideoBridge.onVideoFound(src, document.title || 'Media Stream');
+                        var videos = Array.from(document.querySelectorAll('video'));
+                        for (var i = 0; i < videos.length; i++) {
+                            var v = videos[i];
+                            var src = v.currentSrc || v.src || (v.querySelector('source') ? v.querySelector('source').src : '');
+                            if (src) return src;
                         }
+                        return '';
                     })();
-                """.trimIndent(), null)
-                Toast.makeText(this, "Scanning page for media streams...", Toast.LENGTH_SHORT).show()
+                """.trimIndent()) { raw ->
+                    val foundUrl = raw?.trim('"', ' ')?.replace("\\/", "/") ?: ""
+                    when {
+                        foundUrl.startsWith("http", ignoreCase = true) -> {
+                            currentDetectedVideoStream = DetectedVideoStream(foundUrl, activeTab?.title ?: "Media Stream")
+                            showDownloadOptions(
+                                downloadUrl = foundUrl,
+                                userAgent = cleanMobileUa,
+                                contentDisposition = null,
+                                mimeType = "video/*",
+                                isPrivate = activeTab?.isPrivate == true,
+                                sourceUrl = pageUrl,
+                                allowThirdPartyCookies = true
+                            )
+                        }
+                        foundUrl.startsWith("blob:", ignoreCase = true) -> {
+                            Toast.makeText(this, "Adaptive stream (blob) detected — play briefly so Fokk can capture the media URL", Toast.LENGTH_LONG).show()
+                        }
+                        else -> {
+                            Toast.makeText(this, "No downloadable video stream found on this page", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
         }
 
@@ -8179,6 +8448,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .show()
         }
 
+        var suppressShieldSwitchEvent = false
         val isGlobalShieldActive = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
         sheetBinding.textMenuQuickShieldStatus.text = if (isGlobalShieldActive) "On" else "Off"
         sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isGlobalShieldActive) "#34D399" else "#8E8E93"))
@@ -8187,11 +8457,17 @@ open class MediaHubActivity : AppCompatActivity() {
             val newGlobalState = !currentlyGlobalOn
             prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, newGlobalState).apply()
             isShieldEnabled = newGlobalState
-            setShieldEnabledForCurrentSite(newGlobalState)
+            val currentUrl = activeWebView?.url
+            if (!isHomePageUrl(currentUrl) && !currentUrl.isNullOrBlank()) {
+                setShieldEnabledForCurrentSite(newGlobalState)
+            }
+            syncDocumentStartScripts(activeWebView, currentUrl)
 
             sheetBinding.textMenuQuickShieldStatus.text = if (newGlobalState) "On" else "Off"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (newGlobalState) "#34D399" else "#8E8E93"))
+            suppressShieldSwitchEvent = true
             sheetBinding.switchMenuShield.isChecked = newGlobalState
+            suppressShieldSwitchEvent = false
             sheetBinding.badgeSocialShield.alpha = if (newGlobalState) 1.0f else 0.4f
             sheetBinding.badgeAiFilter.alpha = if (newGlobalState) 1.0f else 0.4f
 
@@ -8361,12 +8637,27 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         sheetBinding.switchMenuShield.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressShieldSwitchEvent) return@setOnCheckedChangeListener
             if (isThirdPartyMediaService(activeWebView?.url)) {
+                suppressShieldSwitchEvent = true
                 sheetBinding.switchMenuShield.isChecked = false
+                suppressShieldSwitchEvent = false
                 Toast.makeText(this, "Filtering is disabled for this service", Toast.LENGTH_SHORT).show()
                 return@setOnCheckedChangeListener
             }
-            setShieldEnabledForCurrentSite(isChecked)
+            if (isChecked && !prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)) {
+                prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, true).apply()
+            }
+            val currentUrl = activeWebView?.url
+            if (!isHomePageUrl(currentUrl) && !currentUrl.isNullOrBlank()) {
+                setShieldEnabledForCurrentSite(isChecked)
+            } else {
+                prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, isChecked).apply()
+                isShieldEnabled = isChecked
+            }
+            syncDocumentStartScripts(activeWebView, currentUrl)
+            sheetBinding.textMenuQuickShieldStatus.text = if (isChecked) "On" else "Off"
+            sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isChecked) "#34D399" else "#8E8E93"))
             sheetBinding.badgeSocialShield.alpha = if (isChecked) 1.0f else 0.4f
             val isAiOn = prefs.getBoolean(PREF_AI_FILTER, true)
             sheetBinding.badgeAiFilter.alpha = if (isChecked && isAiOn) 1.0f else 0.4f
@@ -9559,6 +9850,15 @@ open class MediaHubActivity : AppCompatActivity() {
         fun setupEntireDeviceSwitch() {
             b.switchEntireDevice.setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked) {
+                    if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                        b.switchEntireDevice.setOnCheckedChangeListener(null)
+                        b.switchEntireDevice.isChecked = false
+                        setupEntireDeviceSwitch()
+                        sheetDialog.dismiss()
+                        showVpnProDialog()
+                        Toast.makeText(this, "Device-Wide Mesh is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                        return@setOnCheckedChangeListener
+                    }
                     val prepareIntent = VpnService.prepare(this)
                     if (prepareIntent != null) {
                         onVpnPermissionResult = { granted ->
@@ -9799,9 +10099,22 @@ open class MediaHubActivity : AppCompatActivity() {
         b.switchProActivation.setOnCheckedChangeListener { _, isChecked ->
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
             com.adshield.app.engine.FokkTunnelEngine.isProMode = isChecked
+            activeWebView?.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isChecked;", null)
+            if (!isChecked) {
+                com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
+                tabs.forEach { it.bypassMeshForTab = false }
+                val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+                if (activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF &&
+                    activeMode != com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
+                ) {
+                    applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
+                } else {
+                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = false)
+                }
+            }
             b.textProStatusHeader.text = if (isChecked) "Fokk Pro Active" else "Fokk Pro Inactive"
-            b.textProStatusSub.text = if (isChecked) "Fokk Mesh Pro & Timing Obfuscation active" else "Standard routing active"
-            val msg = if (isChecked) "Fokk Mesh Pro Privacy Network Activated" else "Standard Network Activated"
+            b.textProStatusSub.text = if (isChecked) "All Pro AI, Mesh & Media features active" else "Standard free mode active"
+            val msg = if (isChecked) "Fokk Pro Activated" else "Switched to Standard Free Mode"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
@@ -10490,6 +10803,8 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             val secondaryWebView = secondaryTab?.webView
 
+            binding.swipeRefreshLayout.isRefreshing = false
+            binding.swipeRefreshLayout.isEnabled = false
             binding.splitDivider.visibility = View.VISIBLE
             binding.tabContainerSecondary.visibility = View.VISIBLE
             binding.tabContainerSecondary.removeAllViews()
@@ -10572,15 +10887,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
+                        binding.swipeRefreshLayout.isEnabled = false
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val totalHeight = binding.mainContentLayout.height.toFloat()
-                        if (totalHeight > 200) {
+                        val containerH = binding.dualDeckContainer.height.toFloat()
+                        val dividerH = binding.splitDivider.height.toFloat()
+                        val availH = containerH - dividerH
+                        if (availH > 200f) {
                             val loc = IntArray(2)
-                            binding.mainContentLayout.getLocationOnScreen(loc)
-                            val relativeY = (event.rawY - loc[1]).coerceIn(totalHeight * 0.22f, totalHeight * 0.78f)
-                            val weightTop = relativeY / totalHeight
+                            binding.dualDeckContainer.getLocationOnScreen(loc)
+                            val relativeY = (event.rawY - loc[1] - (dividerH * 0.5f)).coerceIn(availH * 0.15f, availH * 0.85f)
+                            val weightTop = relativeY / availH
                             val weightBottom = 1.0f - weightTop
 
                             val pTop = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
@@ -10590,6 +10908,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 pBottom.weight = weightBottom
                                 binding.tabContainer.layoutParams = pTop
                                 binding.tabContainerSecondary.layoutParams = pBottom
+                                binding.dualDeckContainer.requestLayout()
                             }
                         }
                         true
@@ -10606,6 +10925,14 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.splitDivider.visibility = View.GONE
             binding.tabContainerSecondary.visibility = View.GONE
             binding.tabContainerSecondary.removeAllViews()
+            (binding.tabContainer.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.weight = 1.0f
+                binding.tabContainer.layoutParams = it
+            }
+            (binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.weight = 1.0f
+                binding.tabContainerSecondary.layoutParams = it
+            }
 
             val secondaryTab = tabs.getOrNull(secondaryTabIndex)
             val secondaryWebView = secondaryTab?.webView
@@ -10617,14 +10944,17 @@ open class MediaHubActivity : AppCompatActivity() {
             // Ensure the active tab's WebView is cleanly attached to primary tabContainer and visible
             val activeWv = activeTab?.webView
             if (activeWv != null) {
-                (activeWv.parent as? ViewGroup)?.removeView(activeWv)
                 activeWv.visibility = View.VISIBLE
-                activeWv.layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                binding.tabContainer.removeAllViews()
-                binding.tabContainer.addView(activeWv)
+                if (activeWv.parent !== binding.tabContainer) {
+                    (activeWv.parent as? ViewGroup)?.removeView(activeWv)
+                    activeWv.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    binding.tabContainer.removeAllViews()
+                    binding.tabContainer.addView(activeWv)
+                }
+                binding.swipeRefreshLayout.isEnabled = (activeWv.scrollY <= 0)
                 activeWv.requestLayout()
             }
 
@@ -13653,6 +13983,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
+                    if (!checkAndIncrementAiQuota()) {
+                        withContext(Dispatchers.Main) {
+                            if (sheetDialog.isShowing) {
+                                sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
+                            }
+                        }
+                        return@launch
+                    }
+
                     val analysis = FokkAiEngine.analyzeWebpage(
                         context = this@MediaHubActivity,
                         pageTitle = title,
@@ -13957,20 +14296,26 @@ open class MediaHubActivity : AppCompatActivity() {
         val sources = searchSources.map {
             CorroboratedSource(it.title, it.url, it.domain, it.snippet, it.sourceType, it.timestamp)
         }
+        val isHome = if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            isHomePageUrl(activeWebView?.url)
+        } else {
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.Main) { isHomePageUrl(activeWebView?.url) }
+            }.getOrDefault(false)
+        }
+        val pageCtx = if (isHome) "" else lastAiPageContext
         val (answer, followUps) = runCatching {
             kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                val isHome = isHomePageUrl(activeWebView?.url)
-                val effectiveContext = if (isHome) "" else lastAiPageContext
                 FokkAiEngine.queryInteractiveResearch(
                     context = this@MediaHubActivity,
                     userQuery = userQuery,
                     pageTitle = "",
                     pageHost = "",
-                    pageContext = effectiveContext,
+                    pageContext = pageCtx,
                     externalSources = sources
                 )
             }
-        }.getOrDefault(Pair(FokkAiEngine.buildOfflineForensicSynthesis(userQuery, if (isHomePageUrl(activeWebView?.url)) "" else lastAiPageContext, sources), emptyList()))
+        }.getOrDefault(Pair(FokkAiEngine.buildOfflineForensicSynthesis(userQuery, pageCtx, sources), emptyList()))
 
         return if (followUps.isNotEmpty()) {
             answer + "\n\nSUGGESTED_FOLLOWUPS: " + followUps.joinToString(" | ")
@@ -15834,6 +16179,31 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWebView?.evaluateJavascript(
             "if (typeof window.__fokk_advancePlaylistOrQueue === 'function') { window.__fokk_advancePlaylistOrQueue(); } else { var v = document.querySelector('video'); if (v) v.currentTime += 10; }", null
         )
+    }
+
+    private fun confirmDestructiveAction(
+        title: String,
+        message: String,
+        positiveLabel: String,
+        onConfirm: () -> Unit
+    ) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(positiveLabel) { _, _ -> onConfirm() }
+            .show()
+    }
+
+    fun confirmAndBurnSession() {
+        confirmDestructiveAction(
+            title = "Burn Session?",
+            message = "Close all open tabs and permanently wipe cookies, cache, and active session data?",
+            positiveLabel = "Burn Session"
+        ) {
+            burnSession()
+        }
     }
 
     fun burnSession() {

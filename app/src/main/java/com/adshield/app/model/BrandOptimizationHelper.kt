@@ -83,7 +83,7 @@ object BrandOptimizationHelper {
                 intents.add(createIntent("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"))
                 intents.add(createIntent("com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"))
                 intents.add(createIntent("com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"))
-                intents.add(createIntent("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelga设置.PowerUsageModelActivity"))
+                intents.add(createIntent("com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgauge.PowerUsageModelActivity"))
             }
             DeviceBrand.VIVO -> {
                 intents.add(createIntent("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"))

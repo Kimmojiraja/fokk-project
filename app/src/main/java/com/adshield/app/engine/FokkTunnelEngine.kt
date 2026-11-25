@@ -359,13 +359,25 @@ object FokkTunnelEngine {
 
     private fun isBlockedPrivateTarget(host: String): Boolean {
         val h = host.trim().lowercase(Locale.ROOT).removePrefix("[").removeSuffix("]")
-        return h == "localhost" ||
+        if (h == "localhost" ||
             h == "::1" ||
             h.startsWith("127.") ||
             h.startsWith("169.254.") ||
             h.startsWith("0.") ||
             h.startsWith("10.") ||
-            h.startsWith("192.168.")
+            h.startsWith("192.168.") ||
+            h.startsWith("fe80:") ||
+            h.startsWith("fc") ||
+            h.startsWith("fd")
+        ) return true
+        val parts = h.split('.')
+        if (parts.size == 4) {
+            val a = parts[0].toIntOrNull()
+            val b = parts[1].toIntOrNull()
+            if (a == 172 && b != null && b in 16..31) return true
+            if (a == 100 && b != null && b in 64..127) return true
+        }
+        return false
     }
 
     private fun handleClient(client: Socket) {
@@ -522,12 +534,14 @@ object FokkTunnelEngine {
         return null
     }
 
+    @Volatile private var edgeUnavailableUntil: Long = 0L
+
     private fun connectEdgeRelay(targetHost: String, targetPort: Int): Socket? {
+        if (System.currentTimeMillis() < edgeUnavailableUntil) return null
         val t0 = System.currentTimeMillis()
         val edgeCandidates = listOf(
             "edge-relay.fokkbrowser.workers.dev",
-            "fokk-edge.cloudflareworkers.com",
-            "104.21.75.123"
+            "fokk-edge.cloudflareworkers.com"
         )
         for (edgeHost in edgeCandidates) {
             var raw: Socket? = null
@@ -542,6 +556,9 @@ object FokkTunnelEngine {
 
                 val sslSocket = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
                     .createSocket(raw, edgeHost, 443, true) as javax.net.ssl.SSLSocket
+                sslSocket.sslParameters = sslSocket.sslParameters.apply {
+                    endpointIdentificationAlgorithm = "HTTPS"
+                }
                 sslSocket.soTimeout = 7_000
                 sslSocket.startHandshake()
 
@@ -567,6 +584,7 @@ object FokkTunnelEngine {
                 runCatching { raw?.close() }
             }
         }
+        edgeUnavailableUntil = System.currentTimeMillis() + 180_000L
         return null
     }
 
@@ -822,14 +840,21 @@ object FokkTunnelEngine {
             s1.sendBufferSize = 65536; s1.receiveBufferSize = 65536
             s2.sendBufferSize = 65536; s2.receiveBufferSize = 65536
         }
+        val downstreamDone = java.util.concurrent.CountDownLatch(1)
         threadPool.execute {
-            try { transfer(s2.getInputStream(), s1.getOutputStream(), cloakSni = false) } catch (_: Exception) {}
-            runCatching { s1.shutdownOutput() }
-            runCatching { s2.close() }
-            runCatching { s1.close() }
+            try {
+                transfer(s2.getInputStream(), s1.getOutputStream(), cloakSni = false)
+            } catch (_: Exception) {
+            } finally {
+                runCatching { s1.shutdownOutput() }
+                downstreamDone.countDown()
+            }
         }
-        try { transfer(s1.getInputStream(), s2.getOutputStream(), cloakSni = cloakSni) } catch (_: Exception) {}
+        try {
+            transfer(s1.getInputStream(), s2.getOutputStream(), cloakSni = cloakSni)
+        } catch (_: Exception) {}
         runCatching { s2.shutdownOutput() }
+        runCatching { downstreamDone.await(15, java.util.concurrent.TimeUnit.SECONDS) }
         runCatching { s1.close() }
         runCatching { s2.close() }
     }

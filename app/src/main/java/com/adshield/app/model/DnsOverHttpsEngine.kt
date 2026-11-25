@@ -55,7 +55,7 @@ class DnsOverHttpsEngine {
     enum class Provider(val displayName: String, val endpoint: String, val isAdBlocking: Boolean) {
         ADGUARD(PROVIDER_ADGUARD, "https://dns.adguard-dns.com/dns-query", true),
         NEXTDNS(PROVIDER_NEXTDNS, "https://dns.nextdns.io/dns-query", true),
-        CONTROLD(PROVIDER_CONTROLD, "https://freedns.controld.com/p0", true),
+        CONTROLD(PROVIDER_CONTROLD, "https://freedns.controld.com/p2", true),
         MULLVAD(PROVIDER_MULLVAD, "https://adblock.doh.mullvad.net/dns-query", true),
         CLOUDFLARE(PROVIDER_CLOUDFLARE, "https://cloudflare-dns.com/dns-query", false),
         QUAD9(PROVIDER_QUAD9, "https://dns.quad9.net:5053/dns-query", false),
@@ -113,10 +113,12 @@ class DnsOverHttpsEngine {
             return false
         }
 
+        var conn: HttpURLConnection? = null
         return try {
-            val queryUrl = "${currentProvider.endpoint}?name=${cleanHost}&type=A"
+            val encodedHost = java.net.URLEncoder.encode(cleanHost, "UTF-8")
+            val queryUrl = "${currentProvider.endpoint}?name=${encodedHost}&type=A"
             val url = URL(queryUrl)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 1200
                 readTimeout = 1200
@@ -172,6 +174,8 @@ class DnsOverHttpsEngine {
             false
         } catch (e: Exception) {
             false
+        } finally {
+            runCatching { conn?.disconnect() }
         }
     }
 
@@ -186,10 +190,12 @@ class DnsOverHttpsEngine {
             return@withContext cached.addresses
         }
 
+        var conn: HttpURLConnection? = null
         try {
-            val queryUrl = "${currentProvider.endpoint}?name=${cleanHost}&type=A"
+            val encodedHost = java.net.URLEncoder.encode(cleanHost, "UTF-8")
+            val queryUrl = "${currentProvider.endpoint}?name=${encodedHost}&type=A"
             val url = URL(queryUrl)
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 2500
                 readTimeout = 2500
@@ -248,6 +254,8 @@ class DnsOverHttpsEngine {
             }
         } catch (e: Exception) {
             Log.w(TAG, "DoH lookup failed for $cleanHost, falling back to system DNS: ${e.message}")
+        } finally {
+            runCatching { conn?.disconnect() }
         }
 
         // Fallback to system DNS

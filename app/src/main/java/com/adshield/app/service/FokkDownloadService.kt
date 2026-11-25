@@ -52,7 +52,8 @@ class FokkDownloadService : Service() {
         @Volatile var isPaused: Boolean = false,
         @Volatile var isCancelled: Boolean = false,
         @Volatile var totalBytes: Long = -1L,
-        @Volatile var downloadedBytes: Long = 0L
+        @Volatile var downloadedBytes: Long = 0L,
+        val isLoopActive: java.util.concurrent.atomic.AtomicBoolean = java.util.concurrent.atomic.AtomicBoolean(false)
     )
 
     override fun onCreate() {
@@ -85,10 +86,14 @@ class FokkDownloadService : Service() {
                     task.isPaused = true
                     updateNotification(task, speedText = "Paused")
                 }
+                if (activeTasks.values.all { it.isPaused } && wakeLock?.isHeld == true) {
+                    runCatching { wakeLock?.release() }
+                }
             }
             ACTION_RESUME -> {
                 activeTasks[downloadId]?.let { task ->
                     task.isPaused = false
+                    if (wakeLock?.isHeld == false) runCatching { wakeLock?.acquire(2 * 60 * 60 * 1000L) }
                     executor.execute { runDownloadLoop(task) }
                 }
             }
@@ -114,14 +119,24 @@ class FokkDownloadService : Service() {
         userAgent: String?,
         cookies: String?
     ) {
+        val safeFileName = File(fileName).name
+            .replace("..", "_")
+            .ifBlank { "download_${System.currentTimeMillis()}" }
         val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (!downloadDir.exists()) downloadDir.mkdirs()
-        val targetFile = File(downloadDir, fileName)
+        val targetFile = File(downloadDir, safeFileName)
+        val safeDownloadId = when {
+            id > 0 -> id
+            else -> {
+                val h = url.hashCode()
+                if (h == 0 || h == Int.MIN_VALUE) 1 else kotlin.math.abs(h)
+            }
+        }
 
         val task = DownloadTask(
-            downloadId = if (id > 0) id else url.hashCode(),
+            downloadId = safeDownloadId,
             url = url,
-            fileName = fileName,
+            fileName = safeFileName,
             userAgent = userAgent,
             cookies = cookies,
             targetFile = targetFile,
@@ -152,6 +167,7 @@ class FokkDownloadService : Service() {
     }
 
     private fun runDownloadLoop(task: DownloadTask) {
+        if (!task.isLoopActive.compareAndSet(false, true)) return
         var connection: HttpURLConnection? = null
         var inputStream: InputStream? = null
         var outputStream: FileOutputStream? = null
@@ -238,6 +254,7 @@ class FokkDownloadService : Service() {
                 onDownloadFailed(task, e.message ?: "Network error")
             }
         } finally {
+            task.isLoopActive.set(false)
             runCatching { outputStream?.close() }
             runCatching { inputStream?.close() }
             runCatching { connection?.disconnect() }

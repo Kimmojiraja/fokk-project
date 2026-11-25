@@ -5,6 +5,9 @@
         <exclude domain="sharedpref" path="fokk_browser_prefs.xml" />
         <!-- History, open tabs, per-site shield exceptions, and saved-page metadata stay local. -->
         <exclude domain="sharedpref" path="fokk_browser_local.xml" />
+        <exclude domain="sharedpref" path="fokk_sovereign_vault_store.xml" />
+        <exclude domain="sharedpref" path="adshield_prefs.xml" />
+        <exclude domain="sharedpref" path="fokk_vpn_settings.xml" />
         <exclude domain="file" path="offline_pages/" />
         <exclude domain="root" path="app_webview/" />
         <exclude domain="root" path="app_webview_fokk_private/" />
@@ -13,6 +16,9 @@
         <!-- Do not transfer browsing records or site storage to another device. -->
         <exclude domain="sharedpref" path="fokk_browser_prefs.xml" />
         <exclude domain="sharedpref" path="fokk_browser_local.xml" />
+        <exclude domain="sharedpref" path="fokk_sovereign_vault_store.xml" />
+        <exclude domain="sharedpref" path="adshield_prefs.xml" />
+        <exclude domain="sharedpref" path="fokk_vpn_settings.xml" />
         <exclude domain="file" path="offline_pages/" />
         <exclude domain="root" path="app_webview/" />
         <exclude domain="root" path="app_webview_fokk_private/" />
