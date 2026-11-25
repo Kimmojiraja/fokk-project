@@ -9423,26 +9423,44 @@ open class MediaHubActivity : AppCompatActivity() {
                 val liveSummary = com.adshield.app.engine.FokkTunnelEngine.getLiveStatusSummary()
                 val aliveNodes = com.adshield.app.engine.FokkNodeProber.lastAliveCount
                 val totalNodes = com.adshield.app.engine.FokkNodeProber.lastTotalCount
+                val latMs = com.adshield.app.engine.FokkTunnelEngine.activeLatencyMs.takeIf { it > 0 }
+                    ?: com.adshield.app.engine.FokkNodeProber.bestLatencyMs
                 b.textVpnPowerLabel.text = if (isSmartCloak) "Smart-Cloak Active" else "Mesh Pro Protected"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#10B981"))
                 b.textVpnPowerSub.text = liveSummary
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
-                b.textVpnStatusPill.text = if (isSmartCloak) "SMART-CLOAK · FULL SPEED" else "FOKK MESH PRO ACTIVE"
+                b.textVpnStatusPill.text = if (isSmartCloak) "SMART-CLOAK · 0MS" else "DUAL-HOP ACTIVE"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#10B981"))
                 val nodeStat = if (!isSmartCloak && totalNodes > 0) " ($aliveNodes/$totalNodes live)" else ""
                 b.textVpnExitIp.text = "$liveSummary$nodeStat"
                 b.textVpnExitIp.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textMeshHopTelemetry.text = if (isSmartCloak) {
+                    "DEVICE  →  DoH + SNI CLOAK  →  WEB"
+                } else {
+                    val inHost = com.adshield.app.engine.FokkTunnelEngine.activeIngressNode?.country ?: "TLS"
+                    val outHost = com.adshield.app.engine.FokkTunnelEngine.activeEgressNode?.country ?: "EXIT"
+                    "DEVICE  →  $inHost (HOP 1)  →  $outHost (HOP 2)  →  WEB"
+                }
+                b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textMeshLatencyPill.text = if (latMs > 0) "${latMs}ms · Encrypted" else "Encrypted"
+                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isSmartCloak) "#10B981" else "#1E293B"))
+                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (!isSmartCloak) "#38BDF8" else "#1E293B"))
             } else {
-                b.textVpnPowerLabel.text = "Disconnected"
+                b.textVpnPowerLabel.text = "Mesh Standby"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#F8FAFC"))
-                b.textVpnPowerSub.text = "Tap to activate Fokk Smart-Cloak"
+                b.textVpnPowerSub.text = "Tap core to activate Smart-Cloak or Dual-Hop"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#94A3B8"))
-                b.textVpnStatusPill.text = "DIRECT CONNECTION"
+                b.textVpnStatusPill.text = "DIRECT"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#F43F5E"))
                 b.textVpnExitIp.text = "Direct (System DNS)"
                 b.textVpnExitIp.setTextColor(android.graphics.Color.parseColor("#F43F5E"))
+                b.textMeshHopTelemetry.text = "DEVICE  →  DIRECT  →  WEB"
+                b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#64748B"))
+                b.textMeshLatencyPill.text = "Unencrypted"
+                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
+                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor("#1E293B"))
             }
 
             val activeRegionCode = when (activeMode) {
@@ -9486,6 +9504,19 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetDialog.setOnDismissListener { vpnSheetRefreshCallback = null }
 
         refreshUi()
+
+        b.btnMeshQuickSmartCloak.setOnClickListener {
+            switchMode(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
+        }
+        b.btnMeshQuickDualHop.setOnClickListener {
+            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            if (isPro) {
+                switchMode(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
+            } else {
+                sheetDialog.dismiss()
+                showVpnProDialog()
+            }
+        }
 
         b.btnVpnPower.setOnClickListener {
             val current = com.adshield.app.engine.VpnEngine.getActiveMode(this)
@@ -11528,6 +11559,37 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Button Listeners
             sheetBinding.btnCloseSummary.setOnClickListener { sheetDialog.dismiss() }
+            sheetBinding.btnCleanPageNuisances.setOnClickListener {
+                val wv = activeWebView
+                if (wv == null) {
+                    Toast.makeText(this@MediaHubActivity, "No active webpage to clean", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                wv.evaluateJavascript(
+                    """(function(){
+                        var removed = 0;
+                        var re = /(cookie|consent|gdpr|newsletter|subscribe|paywall|signup|promo|popup|modal|banner|sticky-ad|floating-ad|taboola|outbrain)/i;
+                        document.querySelectorAll('div,section,aside,dialog').forEach(function(el){
+                            var st = window.getComputedStyle(el);
+                            var idc = (el.id || '') + ' ' + (el.className || '');
+                            if ((st.position === 'fixed' || st.position === 'sticky') && re.test(idc)) {
+                                el.style.setProperty('display', 'none', 'important');
+                                removed++;
+                            } else if (re.test(idc) && (st.zIndex && parseInt(st.zIndex, 10) > 999)) {
+                                el.style.setProperty('display', 'none', 'important');
+                                removed++;
+                            }
+                        });
+                        if (document.documentElement) document.documentElement.style.setProperty('overflow', 'auto', 'important');
+                        if (document.body) document.body.style.setProperty('overflow', 'auto', 'important');
+                        return removed;
+                    })();""".trimIndent()
+                ) { res ->
+                    val count = res?.trim()?.toIntOrNull() ?: 0
+                    val msg = if (count > 0) "Cleaned $count page nuisances & unlocked scroll" else "Scroll unlocked & page cleaned"
+                    Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
             sheetBinding.btnAiHistory.setOnClickListener { showAiHistorySheet() }
             sheetBinding.btnRefreshAiSummary.setOnClickListener {
                 sheetDialog.dismiss()
@@ -12797,8 +12859,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened)\b""").containsMatchIn(qLower)
+                val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
+                    Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
+                    Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
+                )
+
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val sources = if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
+                    val sources = if (isPureReasoningOrCreative) {
+                        emptyList()
+                    } else if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
                         FokkSearchAggregator.aggregate(
                             query = searchQuery,
                             pageTitle = anchorTitle,

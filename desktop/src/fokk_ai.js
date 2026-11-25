@@ -697,7 +697,7 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
     }
 
     const qLower = cleanQuery.toLowerCase();
-    const isNewsIntent = /\b(news|latest|today|yesterday|breaking|score|match|election|announced|update|stock|price|prime minister|president|ceo)\b/.test(qLower);
+    const isNewsIntent = /\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|stock|price|prime minister|president|ceo)\b/.test(qLower);
     const isGuideOrListIntent = !isNewsIntent && /\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b/.test(qLower);
 
     const isIndependentQuery = !pageTitle || pageTitle.trim().length === 0;
@@ -750,17 +750,33 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
 
         const tsLower = (src.timestamp || '').toLowerCase();
         const snipLower = (src.snippet || '').toLowerCase();
-        const currentYear = new Date().getFullYear();
-        const prevYear = currentYear - 1;
-        if (tsLower.includes(String(currentYear)) || snipLower.includes(String(currentYear)) || tsLower.includes('ago') || tsLower.includes('hour') || tsLower.includes('minute')) {
-            score += 25;
-        } else if (tsLower.includes(String(prevYear)) || snipLower.includes(String(prevYear))) {
-            score += 10;
+        let recencyBoost = 0;
+        let isFresh72h = false;
+        if (/\b(minute|minutes|min|hour|hours|hr|hrs|just now|today)\b/.test(tsLower)) {
+            recencyBoost = 110;
+            isFresh72h = true;
+        } else if (/\b([12]\s*days?\s*ago|yesterday)\b/.test(tsLower)) {
+            recencyBoost = 75;
+            isFresh72h = true;
+        } else if (src.timestamp) {
+            const parsedMs = Date.parse(src.timestamp);
+            if (!Number.isNaN(parsedMs)) {
+                const ageHours = (Date.now() - parsedMs) / 3600000;
+                if (ageHours >= -6 && ageHours <= 24) { recencyBoost = 110; isFresh72h = true; }
+                else if (ageHours <= 72) { recencyBoost = 75; isFresh72h = true; }
+                else if (ageHours <= 24 * 7) { recencyBoost = 35; }
+                else if (isNewsIntent && ageHours > 24 * 21) { recencyBoost = -60; }
+            }
         }
+        if (recencyBoost === 0) {
+            const currentYear = new Date().getFullYear();
+            if (tsLower.includes(String(currentYear)) || snipLower.includes(String(currentYear))) recencyBoost = 12;
+        }
+        score += recencyBoost;
 
         seenUrls.add(normUrl);
         seenDomainCounts[normDomain] = (seenDomainCounts[normDomain] || 0) + 1;
-        candidates.push({ src, score, hits });
+        candidates.push({ src, score, hits, isFresh72h });
     }
 
     if (isGuideOrListIntent) {
@@ -781,10 +797,11 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         }
     });
 
-    // STAGE 2: Escalate to quota-limited APIs (Tavily / GNews / NewsAPI / NewsData) ONLY if free sources fall short
+    // STAGE 2: Escalate to quota-limited APIs (Tavily / GNews / NewsAPI / NewsData) ONLY if free sources fall short or lack fresh news
     const strongFreeCount = candidates.filter(c => c.hits >= 1 || c.src.sourceType === 'ENCYCLOPEDIA').length;
+    const freshNewsCount = candidates.filter(c => c.isFresh72h && c.hits >= 1).length;
     const minNeeded = Math.min(maxResults, 3);
-    if (strongFreeCount < minNeeded) {
+    if (strongFreeCount < minNeeded || (isNewsIntent && freshNewsCount < 2)) {
         if (isNewsIntent) {
             // Rotate across one structured news API at a time instead of burning all 3 on one query
             const newsFetchers = [
@@ -1470,11 +1487,32 @@ class FokkAiService {
         const searchSubstantive = substantive.filter(w => !PROMPT_NOISE_WORDS.has(w));
         const isOpenDomainQuery = !isReferentialQuery && (substantive.length >= 2 || (substantive.length === 1 && cleanQuery.length > 5));
 
+        // Resolve conversational follow-up pronouns ("who directed it?", "tell me more") using recent history
+        let resolvedQuery = cleanQuery;
+        if (Array.isArray(conversationHistory) && conversationHistory.length > 0) {
+            const hasFollowUpPronoun = /\b(it|its|they|them|their|he|she|his|her|that|those|these|more|else|another|second|first|previous)\b/i.test(cleanQuery) || cleanQuery.split(/\s+/).length <= 5;
+            if (hasFollowUpPronoun && !isReferentialQuery) {
+                const lastTurn = conversationHistory[conversationHistory.length - 1];
+                const prevQ = (lastTurn && (lastTurn.question || lastTurn.user || lastTurn[0])) || '';
+                const prevAnchor = String(prevQ).replace(/[^a-zA-Z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !isFunctionalStopWord(w)).slice(0, 4).join(' ');
+                if (prevAnchor && !cleanQuery.toLowerCase().includes(prevAnchor.toLowerCase())) {
+                    resolvedQuery = `${prevAnchor} ${cleanQuery}`.trim();
+                }
+            }
+        }
+
         const searchQuery = isReferentialQuery
             ? (searchTopic ? `${searchTopic.slice(0, 85)} ${searchSubstantive.slice(0, 2).join(' ')}`.trim() : cleanQuery.slice(0, 120))
-            : (isOpenDomainQuery ? cleanQuery.slice(0, 120) : (searchTopic ? searchTopic.slice(0, 110) : cleanQuery.slice(0, 120)));
+            : (isOpenDomainQuery ? resolvedQuery.slice(0, 120) : (searchTopic ? searchTopic.slice(0, 110) : resolvedQuery.slice(0, 120)));
 
-        const sources = searchQuery
+        // Skip web search ONLY for pure math, translation, or text rewriting/grammar tasks
+        const needsLiveWeb = /\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened)\b/i.test(cleanQuery);
+        const isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
+            /\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar|summarize this text)\b/i.test(cleanQuery) ||
+            /^[\d\s+\-*/().^%=?]+$/.test(cleanQuery)
+        );
+
+        const sources = (searchQuery && !isPureReasoningOrCreative)
             ? await aggregateSources(searchQuery, isOpenDomainQuery ? '' : searchTopic, isOpenDomainQuery ? '' : pageHost, 6)
             : [];
 
@@ -1511,10 +1549,13 @@ class FokkAiService {
             pagePublished ? `Published Date: ${pagePublished}` : '',
             pageUrl ? `URL: ${pageUrl}` : '',
             cleanContext ? `\nPage Content:\n${cleanContext.slice(0, 7500)}` : '',
-            sources.length > 0 ? '\nLIVE WEB SOURCES (News, Journalism & Real-time Web):\n' + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.domain})${s.snippet ? ' — ' + s.snippet : ''}`).join('\n') : '',
+            sources.length > 0 ? '\nLIVE WEB SOURCES (News, Journalism & Real-time Web):\n' + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.domain})${s.timestamp ? ' [Published: ' + s.timestamp + ']' : ''}${s.snippet ? ' — ' + s.snippet : ''}`).join('\n') : '',
             '',
             'SYNTHESIS & QUALITY STANDARDS:',
+            "- FRESHNESS & RECENT UPDATES (CRITICAL): When asked for 'recent', 'latest', 'today', 'updates', 'scores', or 'news', ALWAYS check each source's `[Published: ...]` date against the LIVE TEMPORAL BASELINE above. Lead with the newest match, score, or development—NEVER lead with a weeks-old or month-old article if newer sources exist.",
             "- RECOMMENDATION, WATCHLIST & COMPARISON QUERIES (CRITICAL): When asked for best movies, web series, shows, apps, products, books, or tools, NEVER merely list article titles or links. Directly recommend 5 to 8 standout specific titles/items synthesized from the sources and verified knowledge. Group them cleanly under markdown subheadings (`### Top Picks`, `### Acclaimed Web Series`, `### Movies`) with each item formatted as `- **Title:** 1-2 crisp sentences covering premise, genre, tone, and why it stands out.`",
+            "- WEB FORENSICS & SMART LENSES: On long SEO/clickbait articles, strip fluff and lead immediately with **The Real Answer**. On product/shopping pages, extract **Real Pros, Real Cons, Hidden Catch, and Review Red Flags**. On Reddit/forum threads, synthesize **Top Consensus vs. Counter-Arguments**. For `X vs Y` comparisons, use a crisp Markdown table (`| Feature | X | Y |`) plus a clear verdict.",
+            sources.length > 0 ? "- INLINE CITATIONS: Cite live sources inline like `[1]` after supported facts. Never invent citations for unsupported claims." : "- NO FAKE CITATIONS: No live external sources were attached for this query—answer directly from reasoning/knowledge and NEVER output `[1]` or `[2]` citation brackets.",
             "- STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only attach cast or platform details explicitly confirmed in LIVE WEB SOURCES or completely certain from verified knowledge; if uncertain of an actor, describe the premise cleanly without inventing cast.",
             "- Directly answer what the user asked in the very first sentence. Be direct, authoritative, and concise.",
             "- Prioritize verified journalism and primary reporting for core factual grounding.",

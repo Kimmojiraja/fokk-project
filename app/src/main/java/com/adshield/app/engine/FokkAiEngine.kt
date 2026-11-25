@@ -509,6 +509,7 @@ object FokkAiEngine {
                         else -> "[Web]"
                     }
                     append("[${i + 1}] $typeTag ${s.title} (${s.domain})")
+                    if (s.timestamp.isNotBlank()) append(" [Published: ${s.timestamp}]")
                     if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
                     append("\n")
                 }
@@ -523,10 +524,13 @@ object FokkAiEngine {
             append("  * STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only cite cast or platform details confirmed in LIVE WEB SOURCES or completely certain from verified facts; if uncertain of an actor, describe the premise without inventing cast.\n")
             append("  * Include critic/audience consensus, awards, or platform availability where relevant.\n")
             append("- DIRECTNESS & CLARITY: Answer the user's question directly in the very first sentence. Never write filler preamble or placeholder tokens like '[name]'.\n")
-            append("- TECHNICAL / HOW-TO / EXPLANATIONS: Give clear, structured steps or intuitive plain-English explanations with concrete examples.\n")
-            append("- WEBPAGE SUMMARIES / AUTHORSHIP: Synthesize in fresh, incisive prose in your own words rather than copying raw sentences.\n")
-            append("- TOPIC COHERENCE: Maintain strict focus on the user's subject and conversation thread. Silently ignore off-topic search snippets.\n")
-            append("- INLINE CITATIONS: Cite live sources naturally inline like [1] or [2] immediately after a supported fact. Never dump standalone bracket rows like '[1] [2] [3]' on their own line.\n")
+            append("- FRESHNESS & RECENT UPDATES (CRITICAL): When asked for 'recent', 'latest', 'today', 'updates', 'scores', or 'news', ALWAYS check each source's `[Published: ...]` date against the device timestamp above. Lead with the newest match, score, or development—NEVER lead with a weeks-old or month-old article if newer sources exist.\n")
+            append("- WEB FORENSICS & SMART LENSES: On long SEO/clickbait articles, strip fluff and lead immediately with **The Real Answer**. On product/shopping pages, extract **Real Pros, Real Cons, Hidden Catch, and Review Red Flags**. On Reddit/forum threads, synthesize **Top Consensus vs. Counter-Arguments**. For `X vs Y` comparisons, use a crisp Markdown table (`| Feature | X | Y |`) with a clear verdict.\n")
+            if (externalSources.isEmpty()) {
+                append("- NO FAKE CITATIONS: No external web sources were attached for this query—answer directly from reasoning and NEVER invent `[1]` or `[2]` brackets.\n")
+            } else {
+                append("- INLINE CITATIONS: Cite live sources naturally inline like [1] or [2] immediately after a supported fact. Never dump standalone bracket rows like '[1] [2] [3]' on their own line.\n")
+            }
             append("- FORMAT: Use crisp markdown (`###` section headers, **bold key phrases**, clean bullet points). Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
         }
