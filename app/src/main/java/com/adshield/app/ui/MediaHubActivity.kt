@@ -4030,33 +4030,6 @@ open class MediaHubActivity : AppCompatActivity() {
         // Content filters are applied after navigation and only on supported, non-platform sites.
 
         webView.webViewClient = object : WebViewClient() {
-            override fun onRenderProcessGone(
-                view: WebView?,
-                detail: android.webkit.RenderProcessGoneDetail?
-            ): Boolean {
-                val crashedTab = tabs.firstOrNull { it.webView === view }
-                val restoreUrl = crashedTab?.url?.takeIf { it.isNotBlank() } ?: "file:///android_asset/fokk_start.html"
-                val wasPrivate = crashedTab?.isPrivate == true
-                if (view != null) {
-                    runCatching {
-                        binding.tabContainer.removeView(view)
-                        pageUrlsByWebView.remove(view)
-                        view.destroy()
-                    }
-                }
-                if (crashedTab != null) {
-                    val idx = tabs.indexOf(crashedTab)
-                    if (idx >= 0) {
-                        tabs.removeAt(idx)
-                        addNewTab(restoreUrl, isPrivate = wasPrivate)
-                    }
-                }
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@MediaHubActivity, "Page recovered after low-memory reset", Toast.LENGTH_SHORT).show()
-                }
-                return true
-            }
-
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val reqUrl = request?.url?.toString() ?: return false
                 return handleBrowserNavigation(view, reqUrl, request?.hasGesture() == true)
