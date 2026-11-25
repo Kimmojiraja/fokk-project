@@ -9859,23 +9859,48 @@ open class MediaHubActivity : AppCompatActivity() {
                         Toast.makeText(this, "Device-Wide Mesh is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
                         return@setOnCheckedChangeListener
                     }
-                    val prepareIntent = VpnService.prepare(this)
-                    if (prepareIntent != null) {
-                        onVpnPermissionResult = { granted ->
-                            if (granted) {
-                                com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                                refreshUi()
-                            } else {
+                    val proceedWithVpnPrepare: () -> Unit = {
+                        val prepareIntent = VpnService.prepare(this)
+                        if (prepareIntent != null) {
+                            onVpnPermissionResult = { granted ->
+                                if (granted) {
+                                    com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
+                                    refreshUi()
+                                } else {
+                                    b.switchEntireDevice.setOnCheckedChangeListener(null)
+                                    b.switchEntireDevice.isChecked = false
+                                    setupEntireDeviceSwitch()
+                                    Toast.makeText(this, "VPN permission required for device-wide Fokk Mesh", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            vpnPermissionLauncher.launch(prepareIntent)
+                        } else {
+                            com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
+                            refreshUi()
+                        }
+                    }
+
+                    if (!prefs.getBoolean("fokk_vpn_disclosure_accepted", false)) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Device-Wide Fokk Mesh Disclosure")
+                            .setMessage(
+                                "Fokk Browser uses Android's VpnService to establish a local encrypted tunnel on your device for DNS tracker blocking and optional Fokk Mesh privacy routing.\n\n" +
+                                "• Zero Logs: Fokk does not log, store, or sell your browsing traffic.\n" +
+                                "• User Control: You can turn off Device-Wide Mesh anytime."
+                            )
+                            .setCancelable(false)
+                            .setNegativeButton("Cancel") { _, _ ->
                                 b.switchEntireDevice.setOnCheckedChangeListener(null)
                                 b.switchEntireDevice.isChecked = false
                                 setupEntireDeviceSwitch()
-                                Toast.makeText(this, "VPN permission required for device-wide Fokk Mesh", Toast.LENGTH_SHORT).show()
                             }
-                        }
-                        vpnPermissionLauncher.launch(prepareIntent)
+                            .setPositiveButton("Agree & Continue") { _, _ ->
+                                prefs.edit().putBoolean("fokk_vpn_disclosure_accepted", true).apply()
+                                proceedWithVpnPrepare()
+                            }
+                            .show()
                     } else {
-                        com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                        refreshUi()
+                        proceedWithVpnPrepare()
                     }
                 } else {
                     com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)

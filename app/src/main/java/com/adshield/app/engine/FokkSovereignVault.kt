@@ -255,16 +255,85 @@ object FokkSovereignVault {
         if (combined.size < 13) return ""
         val iv = combined.copyOfRange(0, 12)
         val ciphertext = combined.copyOfRange(12, combined.size)
-        val key = deriveKey(context, masterKey)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-        val plainBytes = cipher.doFinal(ciphertext)
-        return String(plainBytes, StandardCharsets.UTF_8)
+        return try {
+            val key = deriveKey(context, masterKey)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
+            String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+        } catch (e: Exception) {
+            val legacyKey = "FokkShield_SovereignVault_" + context.packageName
+            if (masterKey != legacyKey) {
+                val fallback = deriveKey(context, legacyKey)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, fallback, GCMParameterSpec(128, iv))
+                String(cipher.doFinal(ciphertext), StandardCharsets.UTF_8)
+            } else {
+                throw e
+            }
+        }
     }
 
-    // Default internal encryption key derived from persistent installation anchor
+    private fun getOrCreateKeystoreSecret(): javax.crypto.SecretKey? {
+        return try {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val alias = "fokk_sovereign_vault_master_v2"
+            val existing = (ks.getEntry(alias, null) as? java.security.KeyStore.SecretKeyEntry)?.secretKey
+            if (existing != null) return existing
+            val gen = javax.crypto.KeyGenerator.getInstance(
+                android.security.keystore.KeyProperties.KEY_ALGORITHM_AES,
+                "AndroidKeyStore"
+            )
+            gen.init(
+                android.security.keystore.KeyGenParameterSpec.Builder(
+                    alias,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or
+                        android.security.keystore.KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+            )
+            gen.generateKey()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // Hardware-backed Android Keystore wrapped per-install master secret
     private fun getDefaultMasterKey(context: Context): String {
-        return "FokkShield_SovereignVault_" + context.packageName
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val wrapped = prefs.getString("vault_wrapped_master_v2", null)
+        val ksKey = getOrCreateKeystoreSecret()
+        if (ksKey != null) {
+            if (!wrapped.isNullOrBlank()) {
+                try {
+                    val raw = Base64.decode(wrapped, Base64.NO_WRAP)
+                    if (raw.size > 12) {
+                        val iv = raw.copyOfRange(0, 12)
+                        val enc = raw.copyOfRange(12, raw.size)
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(Cipher.DECRYPT_MODE, ksKey, GCMParameterSpec(128, iv))
+                        return Base64.encodeToString(cipher.doFinal(enc), Base64.NO_WRAP)
+                    }
+                } catch (_: Exception) {}
+            }
+            try {
+                val randomSecret = ByteArray(32).also { SecureRandom().nextBytes(it) }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.ENCRYPT_MODE, ksKey)
+                val enc = cipher.doFinal(randomSecret)
+                val combined = ByteBuffer.allocate(cipher.iv.size + enc.size).put(cipher.iv).put(enc).array()
+                prefs.edit().putString("vault_wrapped_master_v2", Base64.encodeToString(combined, Base64.NO_WRAP)).apply()
+                return Base64.encodeToString(randomSecret, Base64.NO_WRAP)
+            } catch (_: Exception) {}
+        }
+        val localSecret = prefs.getString("vault_local_master_v2", null)
+        if (!localSecret.isNullOrBlank()) return localSecret
+        val generated = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val encoded = Base64.encodeToString(generated, Base64.NO_WRAP)
+        prefs.edit().putString("vault_local_master_v2", encoded).apply()
+        return encoded
     }
 
     // =========================================================================
