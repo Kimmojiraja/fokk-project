@@ -37,16 +37,23 @@
     // Clean human-friendly Title extractor
     function extractArticleTitle() {
         let title = '';
-        const ogTitle = document.querySelector('meta[property="og:title"]')?.content ||
-                        document.querySelector('meta[name="twitter:title"]')?.content;
-        if (ogTitle && ogTitle.trim().length > 5) {
-            title = ogTitle.trim();
+        const host = window.location.hostname.replace(/^www\./i, '').toLowerCase();
+        if (host.includes('youtube.com') || host.includes('youtu.be')) {
+            // YouTube is an SPA: og:title is stale after playlist/video navigation, so prefer live DOM/document.title
+            const ytLive = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, #title h1')?.innerText?.trim();
+            title = (ytLive && ytLive.length > 2) ? ytLive : (document.title || '').replace(/^\(\d+\)\s*/, '').trim();
         } else {
-            const h1 = document.querySelector('article h1, main h1, h1');
-            if (h1 && h1.innerText && h1.innerText.trim().length > 5) {
-                title = h1.innerText.trim();
+            const ogTitle = document.querySelector('meta[property="og:title"]')?.content ||
+                            document.querySelector('meta[name="twitter:title"]')?.content;
+            if (ogTitle && ogTitle.trim().length > 5) {
+                title = ogTitle.trim();
             } else {
-                title = (document.title || '').trim();
+                const h1 = document.querySelector('article h1, main h1, h1');
+                if (h1 && h1.innerText && h1.innerText.trim().length > 5) {
+                    title = h1.innerText.trim();
+                } else {
+                    title = (document.title || '').trim();
+                }
             }
         }
 
@@ -508,20 +515,20 @@
             if (paragraphs.length > 0) return paragraphs;
         }
 
-        // 3. Adapter: YouTube (Mobile & Desktop video title, channel name, and full description)
+        // 3. Adapter: YouTube (Mobile & Desktop live video title, channel name, and description)
         if (pageType === 'youtube') {
-            const ytTitle = document.querySelector('.slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1.ytd-video-primary-info-renderer, #title h1, meta[name="title"]')?.content ||
-                            document.querySelector('.slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1')?.innerText ||
-                            (document.title || '').replace(/\s*-\s*YouTube$/i, '').trim();
+            const ytTitle = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1.ytd-video-primary-info-renderer, #title h1')?.innerText ||
+                            (document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/i, '').trim() ||
+                            document.querySelector('meta[name="title"]')?.content || '';
 
-            const ytChannel = document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name, #channel-name, ytd-channel-name a, meta[itemprop="name"]')?.content ||
-                              document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name a, #channel-name a')?.innerText || '';
+            const ytChannel = document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name a, ytd-channel-name #text a, #channel-name a, #owner #channel-name')?.innerText ||
+                              document.querySelector('meta[itemprop="name"]')?.content || '';
 
-            const ytDesc = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, meta[name="description"]')?.content ||
-                           document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description')?.innerText || '';
+            const ytDesc = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, #description')?.innerText ||
+                           document.querySelector('meta[name="description"]')?.content || '';
 
             const ytLines = [];
-            if (ytTitle.trim()) ytLines.push(ytTitle.trim());
+            if (ytTitle.trim()) ytLines.push(`Video Title: ${ytTitle.trim()}`);
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
             if (ytDesc.trim()) {
                 const cleanDesc = ytDesc.trim().replace(/\s+/g, ' ').slice(0, 1500);
