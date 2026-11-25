@@ -522,12 +522,14 @@ object FokkTunnelEngine {
         return null
     }
 
+    @Volatile private var edgeUnavailableUntil: Long = 0L
+
     private fun connectEdgeRelay(targetHost: String, targetPort: Int): Socket? {
+        if (System.currentTimeMillis() < edgeUnavailableUntil) return null
         val t0 = System.currentTimeMillis()
         val edgeCandidates = listOf(
             "edge-relay.fokkbrowser.workers.dev",
-            "fokk-edge.cloudflareworkers.com",
-            "104.21.75.123"
+            "fokk-edge.cloudflareworkers.com"
         )
         for (edgeHost in edgeCandidates) {
             var raw: Socket? = null
@@ -567,6 +569,7 @@ object FokkTunnelEngine {
                 runCatching { raw?.close() }
             }
         }
+        edgeUnavailableUntil = System.currentTimeMillis() + 180_000L
         return null
     }
 

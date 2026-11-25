@@ -2291,10 +2291,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FokkShield/1.0")
                 conn.connectTimeout = 3500
                 conn.readTimeout = 3500
-                if (conn.responseCode == 200) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    ""
+                try {
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else {
+                        ""
+                    }
+                } finally {
+                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 ""
@@ -2316,10 +2320,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FokkShield/1.0")
                 conn.connectTimeout = 8000
                 conn.readTimeout = 8000
-                if (conn.responseCode == 200) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    ""
+                try {
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else {
+                        ""
+                    }
+                } finally {
+                    conn.disconnect()
                 }
             } catch (e: Exception) {
                 ""
