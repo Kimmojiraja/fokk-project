@@ -283,6 +283,20 @@
             color: #0F172A !important;
         }
 
+        body.light-theme .home-live-sport-card {
+            background: #FFFFFF !important;
+            border: 1px solid #E2E8F0 !important;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+            color: #0F172A !important;
+        }
+        body.light-theme .home-live-sport-team,
+        body.light-theme .home-live-sport-score {
+            color: #0F172A !important;
+        }
+        body.light-theme .home-live-sport-league {
+            color: #64748B !important;
+        }
+
         body.light-theme .home-trending-meta {
             color: #64748B !important;
         }
@@ -734,6 +748,7 @@
         body.incognito-stealth-mode .shortcuts-bottom-section,
         body.incognito-stealth-mode .live-pulse-section,
         body.incognito-stealth-mode .home-trending-section,
+        body.incognito-stealth-mode .home-live-sports-section,
         body.incognito-stealth-mode .home-trending-scroll,
         body.incognito-stealth-mode #homeTrendingSection,
         body.incognito-stealth-mode .trending-pulse-section,
@@ -2792,6 +2807,74 @@
         }
 
         /* HOME SCREEN TRENDING ARTICLES TRACK (PROFESSIONAL SCROLLABLE STRIP - NO EMOJIS, NO HEAVY HEADINGS) */
+        .home-live-sports-section {
+            width: 100%;
+            max-width: 520px;
+            margin: 10px auto 4px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 0 4px;
+            box-sizing: border-box;
+        }
+        .home-live-sports-scroll {
+            display: flex;
+            gap: 10px;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+            padding: 2px 2px 4px 2px;
+        }
+        .home-live-sports-scroll::-webkit-scrollbar { display: none; }
+        .home-live-sport-card {
+            flex: 0 0 232px;
+            scroll-snap-align: start;
+            background: rgba(18, 24, 38, 0.90);
+            border: 1px solid rgba(52, 211, 153, 0.28);
+            border-radius: 14px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+        .home-live-sport-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 10.5px;
+            font-weight: 700;
+        }
+        .home-live-sport-badge { color: #34D399; }
+        .home-live-sport-league { color: #94A3B8; }
+        .home-live-sport-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .home-live-sport-logo {
+            width: 18px;
+            height: 18px;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+        .home-live-sport-team {
+            flex: 1;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #F1F5F9;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .home-live-sport-score {
+            font-size: 13px;
+            font-weight: 800;
+            color: #FFFFFF;
+        }
+
         .home-trending-section {
             width: 100%;
             max-width: 520px;
@@ -4838,6 +4921,11 @@
             </button>
         </div>
 
+        <!-- LIVE SPORTS CARDS (DISPLAYED BEFORE NEWS WHEN MATCHES ARE LIVE) -->
+        <div class="home-live-sports-section" id="homeLiveSportsSection" style="display:none;">
+            <div class="home-live-sports-scroll" id="homeLiveSportsScroll"></div>
+        </div>
+
         <!-- HOME TRENDING ARTICLES STRIP (SCROLLABLE, CLEAN, PROFESSIONAL, NO EMOJIS) -->
         <div class="home-trending-section" id="homeTrendingSection">
             <div class="home-trending-scroll" id="homeTrendingScroll">
@@ -6818,6 +6906,60 @@
         }
 
         // FULLSCREEN LIVE PULSE HUB HANDLERS
+        window.renderHomeLiveSports = function(items) {
+            const sec = document.getElementById('homeLiveSportsSection');
+            const scroll = document.getElementById('homeLiveSportsScroll');
+            if (!sec || !scroll) return;
+            if (!Array.isArray(items) || items.length === 0) {
+                sec.style.display = 'none';
+                scroll.innerHTML = '';
+                return;
+            }
+            scroll.innerHTML = '';
+            items.forEach(function(m) {
+                const card = document.createElement('div');
+                card.className = 'home-live-sport-card';
+                card.onclick = function(e) {
+                    if (e) e.stopPropagation();
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openLiveSports === 'function') {
+                        window.FokkShieldBridge.openLiveSports(m.leagueKey || '');
+                    } else if (window._fokkAction) {
+                        window._fokkAction('sports?league=' + encodeURIComponent(m.leagueKey || ''));
+                    }
+                };
+                const top = document.createElement('div');
+                top.className = 'home-live-sport-top';
+                top.innerHTML = '<span class="home-live-sport-badge">&#9679; LIVE ' + (m.status || '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
+                card.appendChild(top);
+
+                [
+                    { name: m.team0 || 'Home', logo: m.logo0 || '', score: m.score0 || '0' },
+                    { name: m.team1 || 'Away', logo: m.logo1 || '', score: m.score1 || '0' }
+                ].forEach(function(t) {
+                    const row = document.createElement('div');
+                    row.className = 'home-live-sport-row';
+                    if (t.logo) {
+                        const img = document.createElement('img');
+                        img.className = 'home-live-sport-logo';
+                        img.src = t.logo;
+                        img.onerror = function() { this.style.display = 'none'; };
+                        row.appendChild(img);
+                    }
+                    const nm = document.createElement('span');
+                    nm.className = 'home-live-sport-team';
+                    nm.textContent = t.name;
+                    const sc = document.createElement('span');
+                    sc.className = 'home-live-sport-score';
+                    sc.textContent = t.score;
+                    row.appendChild(nm);
+                    row.appendChild(sc);
+                    card.appendChild(row);
+                });
+                scroll.appendChild(card);
+            });
+            sec.style.display = 'flex';
+        };
+
         function openLivePulseHub() {
             if (navigator.vibrate) {
                 try { navigator.vibrate(20); } catch (e) {}
