@@ -1,15 +1,20 @@
 package com.adshield.app.engine
 
 import android.net.Uri
+import com.adshield.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Data class representing an externally corroborated intelligence source.
@@ -45,6 +50,32 @@ object FokkSearchAggregator {
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     private const val CONNECT_TIMEOUT_MS = 3500
     private const val READ_TIMEOUT_MS = 4500
+    private const val SEARCH_CACHE_TTL_MS = 5 * 60 * 1000L
+
+    private data class CachedSearchEntry(val results: List<CorroboratedSource>, val cachedAtMs: Long)
+
+    private val searchCache: MutableMap<String, CachedSearchEntry> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedSearchEntry>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedSearchEntry>?): Boolean = size > 60
+        }
+    )
+
+    private val providerCooldownUntil = ConcurrentHashMap<String, Long>()
+    private val gnewsCursor = AtomicInteger(0)
+
+    private fun isProviderReady(providerId: String): Boolean {
+        val until = providerCooldownUntil[providerId] ?: return true
+        return System.currentTimeMillis() >= until
+    }
+
+    private fun markProviderCooldown(providerId: String, httpCode: Int) {
+        val durationMs = when (httpCode) {
+            401, 402, 403, 432 -> 60 * 60 * 1000L // 1 hour on invalid/exhausted plan
+            429 -> 2 * 60 * 1000L // 2 minutes on transient rate limit
+            else -> 60 * 1000L
+        }
+        providerCooldownUntil[providerId] = System.currentTimeMillis() + durationMs
+    }
 
     private val BLOCKED_DOMAINS = setOf(
         "wn.com", "article.wn.com", "powerpopradio.com", "whopostedwhat.com",
@@ -58,7 +89,8 @@ object FokkSearchAggregator {
         "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",
         "dailycannon.com", "footballinsider247.com", "ghanasoccernet.com", "soccersouls.com",
         "fandom.com", "answers.com", "ask.com", "sportskeeda.com",
-        "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "tribuna.com"
+        "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "tribuna.com",
+        "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com", "tavily.com"
     )
 
     private val ACRONYM_MAP = mapOf(
@@ -296,6 +328,13 @@ object FokkSearchAggregator {
                 pageHost.contains("fokk") ||
                 pageTitle.startsWith("New Tab", ignoreCase = true)
 
+        val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|$maxResults"
+        searchCache[cacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.cachedAtMs <= SEARCH_CACHE_TTL_MS && entry.results.isNotEmpty()) {
+                return@withContext entry.results
+            }
+        }
+
         val searchVariants = extractSearchQueries(cleanQuery)
         val primaryQuery = searchVariants.firstOrNull() ?: cleanQuery
 
@@ -303,8 +342,6 @@ object FokkSearchAggregator {
             .split(Regex("[^a-z0-9]+"))
             .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
 
-        // If the query has independent topical terms (2+), evaluate relevance against the query
-        // rather than contaminating it with words from the active webpage!
         val isIndependentQuery = tokens.size >= 2
         val anchorText = if (isIndependentQuery || isInternalPage || pageTitle.isBlank()) {
             "$cleanQuery $primaryQuery"
@@ -318,15 +355,22 @@ object FokkSearchAggregator {
             .distinct()
             .take(14)
 
-        coroutineScope {
-            val googleNewsDeferreds = searchVariants.take(3).map { q ->
+        val finalResults = coroutineScope {
+            val qLower = cleanQuery.lowercase(Locale.ROOT)
+            val isNewsIntent = Regex("""\b(news|latest|today|yesterday|breaking|score|match|election|announced|update|released today|stock|price|prime minister|president|ceo)\b""")
+                .containsMatchIn(qLower)
+            val isGuideOrListIntent = !isNewsIntent && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
+                .containsMatchIn(qLower)
+
+            // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
+            val googleNewsDeferreds = searchVariants.take(2).map { q ->
                 async { fetchGoogleNews(q, max = 5) }
             }
             val bingNewsDeferreds = searchVariants.take(2).map { q ->
                 async { fetchBingNews(q, max = 5) }
             }
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(primaryQuery, max = 5) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(primaryQuery, max = 6) }
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
@@ -337,7 +381,7 @@ object FokkSearchAggregator {
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
 
-            val candidates = mutableListOf<Pair<CorroboratedSource, Int>>()
+            val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
             val domainCounts = mutableMapOf<String, Int>()
             val normalizedPageHost = if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT).removePrefix("www.")
@@ -353,6 +397,12 @@ object FokkSearchAggregator {
                 if (count >= 2) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                if (haystack.contains("products, competitors, financials") ||
+                    haystack.contains("employees, headquarters") ||
+                    haystack.contains("it department") ||
+                    haystack.contains("engineering department")
+                ) return
+
                 val keywordHits = topicKeywords.count { kw -> haystack.contains(kw) }
 
                 if (strictRelevance && topicKeywords.isNotEmpty() && src.sourceType != "NEWS") {
@@ -362,12 +412,13 @@ object FokkSearchAggregator {
 
                 var score = baseScore + (keywordHits * 10)
                 if (isReputableDomain(normDomain)) score += 35
-                if (src.sourceType == "NEWS") score += 25
+                if (src.sourceType == "NEWS") score += if (isGuideOrListIntent) 5 else 25
                 if (src.sourceType == "ENCYCLOPEDIA") score += 25
                 if (src.sourceType == "FACT_DB") score += 20
+                if (isGuideOrListIntent && src.sourceType == "WEB" && src.snippet.length > 60) {
+                    score += 35
+                }
 
-                // Verified recency bonus: exclusively for real news/journalism or timestamped reporting,
-                // never for unverified scraped web text (prevents SEO blogs citing future years from overtaking facts)
                 if (src.sourceType == "NEWS" || src.timestamp.isNotBlank()) {
                     if (src.timestamp.contains("ago") || src.timestamp.contains("hour") || src.timestamp.contains("minute") ||
                         haystack.contains("current") || haystack.contains("latest")) {
@@ -377,11 +428,21 @@ object FokkSearchAggregator {
 
                 seenUrls.add(normUrl)
                 domainCounts[normDomain] = count + 1
-                candidates.add(Pair(src, score))
+                candidates.add(Triple(src, score, keywordHits))
             }
 
-            googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 50, strictRelevance = true) }
-            bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
+            if (isGuideOrListIntent) {
+                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = false) }
+                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = false) }
+                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
+                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
+            } else {
+                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = true) }
+                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = true) }
+                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = false) }
+                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = false) }
+            }
+
             wikiResults.forEach { w ->
                 val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
                 val hasHit = topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
@@ -396,14 +457,262 @@ object FokkSearchAggregator {
                     evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
                 }
             }
-            ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = false) }
-            ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = false) }
 
-            candidates
+            // STAGE 2: Escalate to quota-limited APIs ONLY when Stage 1 free sources fall short
+            val strongFreeCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
+            val minNeeded = minOf(maxResults, 3)
+            if (strongFreeCount < minNeeded) {
+                if (isNewsIntent) {
+                    val newsSlots = listOf<suspend () -> List<CorroboratedSource>>(
+                        { fetchGNewsApi(primaryQuery, max = 3) },
+                        { fetchNewsApi(primaryQuery, max = 3) },
+                        { fetchNewsDataApi(primaryQuery, max = 3) }
+                    )
+                    val startIdx = ((System.currentTimeMillis() / 1000L) % newsSlots.size).toInt()
+                    var paidNews = runCatching { newsSlots[startIdx]() }.getOrDefault(emptyList())
+                    if (paidNews.isEmpty()) {
+                        paidNews = runCatching { newsSlots[(startIdx + 1) % newsSlots.size]() }.getOrDefault(emptyList())
+                    }
+                    paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
+                }
+
+                val afterNewsCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
+                val canUseTavily = BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank() &&
+                    isProviderReady("tavily") &&
+                    (isGuideOrListIntent || isIndependentQuery || isInternalPage || pageTitle.isBlank())
+                if (afterNewsCount < minNeeded && canUseTavily) {
+                    val tavilyResults = runCatching { fetchTavilySearch(cleanQuery, max = 4) }.getOrDefault(emptyList())
+                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 65, strictRelevance = false) }
+                }
+            }
+
+            val topRanked = candidates
                 .sortedByDescending { it.second }
                 .map { it.first }
                 .take(maxResults)
+
+            // Deep-enrich up to 3 top non-encyclopedia web results ONLY if snippet isn't already rich (e.g. from Tavily)
+            val indicesToEnrich = topRanked.mapIndexedNotNull { idx, src ->
+                val isDirectArticle = src.sourceType != "ENCYCLOPEDIA" &&
+                    src.sourceType != "FACT_DB" &&
+                    src.snippet.length < 240 &&
+                    !src.url.contains("news.google.com") &&
+                    !src.domain.contains("imdb.com")
+                if (isDirectArticle) idx else null
+            }.take(3)
+
+            if (indicesToEnrich.isEmpty()) {
+                topRanked
+            } else {
+                val enrichedMap = indicesToEnrich.map { idx ->
+                    idx to async { fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent) }
+                }.associate { (idx, def) ->
+                    idx to runCatching { def.await() }.getOrDefault("")
+                }
+
+                topRanked.mapIndexed { idx, src ->
+                    val excerpt = enrichedMap[idx].orEmpty()
+                    if (excerpt.length > src.snippet.length + 30) {
+                        src.copy(snippet = excerpt)
+                    } else {
+                        src
+                    }
+                }
+            }
         }
+
+        if (finalResults.isNotEmpty()) {
+            searchCache[cacheKey] = CachedSearchEntry(finalResults, System.currentTimeMillis())
+        }
+        finalResults
+    }
+
+    /**
+     * AI-native search retrieval via Tavily Search API (returns clean pre-parsed article content).
+     */
+    fun fetchTavilySearch(query: String, max: Int = 4): List<CorroboratedSource> {
+        val apiKey = BuildConfig.FOKK_AI_TAVILY_KEY.trim()
+        if (apiKey.isBlank() || !isProviderReady("tavily")) return emptyList()
+        val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
+        try {
+            val payload = JSONObject().apply {
+                put("api_key", apiKey)
+                put("query", query)
+                put("search_depth", "basic")
+                put("max_results", max)
+                put("include_answer", false)
+            }.toString().toByteArray(StandardCharsets.UTF_8)
+
+            conn = (URL("https://api.tavily.com/search").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                setFixedLengthStreamingMode(payload.size)
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+                doOutput = true
+            }
+            conn.outputStream.use { it.write(payload) }
+
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(jsonText).optJSONArray("results") ?: return results
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val title = cleanHtmlText(item.optString("title", ""))
+                    val targetUrl = item.optString("url", "").trim()
+                    val content = cleanHtmlText(item.optString("content", ""))
+                    val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
+                    if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
+                        results.add(
+                            CorroboratedSource(
+                                title = title,
+                                url = targetUrl,
+                                domain = domain,
+                                snippet = content.take(900),
+                                sourceType = if (isReputableDomain(domain) && !domain.contains("wikipedia")) "NEWS" else "WEB"
+                            )
+                        )
+                    }
+                }
+            } else if (code == 401 || code == 402 || code == 429 || code == 432) {
+                markProviderCooldown("tavily", code)
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+        return results
+    }
+
+    /**
+     * Fetches structured news articles via GNews API with automatic round-robin across configured keys.
+     */
+    fun fetchGNewsApi(query: String, max: Int = 3): List<CorroboratedSource> {
+        val keys = BuildConfig.FOKK_AI_GNEWS_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        if (keys.isEmpty()) return emptyList()
+        val start = Math.floorMod(gnewsCursor.getAndIncrement(), keys.size)
+        for (offset in keys.indices) {
+            val idx = (start + offset) % keys.size
+            val pid = "gnews_$idx"
+            if (!isProviderReady(pid)) continue
+            val apiKey = keys[idx]
+            var conn: HttpURLConnection? = null
+            try {
+                val urlStr = "https://gnews.io/api/v4/search?q=${Uri.encode(query)}&lang=en&max=$max&apikey=$apiKey"
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                }
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_OK) {
+                    val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val arr = JSONObject(jsonText).optJSONArray("articles") ?: return emptyList()
+                    val results = mutableListOf<CorroboratedSource>()
+                    for (i in 0 until arr.length()) {
+                        val a = arr.optJSONObject(i) ?: continue
+                        val title = cleanHtmlText(a.optString("title", ""))
+                        val targetUrl = a.optString("url", "").trim()
+                        val desc = cleanHtmlText(a.optString("description", ""))
+                        val pubAt = a.optString("publishedAt", "").take(10)
+                        val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
+                        if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
+                            results.add(CorroboratedSource(title, targetUrl, domain, desc, "NEWS", pubAt))
+                        }
+                    }
+                    return results
+                } else if (code == 401 || code == 403 || code == 429) {
+                    markProviderCooldown(pid, code)
+                }
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        return emptyList()
+    }
+
+    /**
+     * Fetches real-time news via NewsAPI.org.
+     */
+    fun fetchNewsApi(query: String, max: Int = 3): List<CorroboratedSource> {
+        val apiKey = BuildConfig.FOKK_AI_NEWSAPI_KEY.trim()
+        if (apiKey.isBlank() || !isProviderReady("newsapi")) return emptyList()
+        val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
+        try {
+            val urlStr = "https://newsapi.org/v2/everything?q=${Uri.encode(query)}&language=en&sortBy=relevancy&pageSize=$max&apiKey=$apiKey"
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(jsonText).optJSONArray("articles") ?: return results
+                for (i in 0 until arr.length()) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val title = cleanHtmlText(a.optString("title", ""))
+                    val targetUrl = a.optString("url", "").trim()
+                    val desc = cleanHtmlText(a.optString("description", ""))
+                    val pubAt = a.optString("publishedAt", "").take(10)
+                    val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
+                    if (title.isNotBlank() && !title.equals("[Removed]", true) && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
+                        results.add(CorroboratedSource(title, targetUrl, domain, desc, "NEWS", pubAt))
+                    }
+                }
+            } else if (code == 401 || code == 426 || code == 429) {
+                markProviderCooldown("newsapi", code)
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+        return results
+    }
+
+    /**
+     * Fetches latest news dispatches via NewsData.io.
+     */
+    fun fetchNewsDataApi(query: String, max: Int = 3): List<CorroboratedSource> {
+        val apiKey = BuildConfig.FOKK_AI_NEWSDATA_KEY.trim()
+        if (apiKey.isBlank() || !isProviderReady("newsdata")) return emptyList()
+        val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
+        try {
+            val urlStr = "https://newsdata.io/api/1/latest?q=${Uri.encode(query)}&language=en&apikey=$apiKey"
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(jsonText).optJSONArray("results") ?: return results
+                for (i in 0 until minOf(arr.length(), max)) {
+                    val a = arr.optJSONObject(i) ?: continue
+                    val title = cleanHtmlText(a.optString("title", ""))
+                    val targetUrl = a.optString("link", "").trim()
+                    val desc = cleanHtmlText(a.optString("description", ""))
+                    val pubAt = a.optString("pubDate", "").take(10)
+                    val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
+                    if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
+                        results.add(CorroboratedSource(title, targetUrl, domain, desc.take(350), "NEWS", pubAt))
+                    }
+                }
+            } else if (code == 401 || code == 403 || code == 429) {
+                markProviderCooldown("newsdata", code)
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+        return results
     }
 
     /**
@@ -438,11 +747,12 @@ object FokkSearchAggregator {
                     val pubDate = pubDateRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
                     val sourceName = sourceRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
 
-                    val targetUrl = if (rawLink.contains("url=")) {
-                        val parsed = runCatching { Uri.parse(rawLink) }.getOrNull()
-                        parsed?.getQueryParameter("url") ?: rawLink
+                    val unescapedLink = rawLink.replace("&amp;", "&").trim()
+                    val targetUrl = if (unescapedLink.contains("url=")) {
+                        val parsed = runCatching { Uri.parse(unescapedLink) }.getOrNull()
+                        parsed?.getQueryParameter("url") ?: unescapedLink
                     } else {
-                        rawLink
+                        unescapedLink
                     }
 
                     val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
@@ -610,16 +920,24 @@ object FokkSearchAggregator {
                         cleanPublisherName(cleanDomain)
                     }
 
-                    val cleanTitle = cleanHtmlText(rawTitle)
+                    val cleanTitleRaw = cleanHtmlText(rawTitle)
+                    // Strip trailing " - Publisher" from Google News title if present so it doesn't clutter or duplicate
+                    val cleanTitle = cleanTitleRaw.replace(Regex("""\s+[-–—]\s+[^-–—]{2,40}$"""), "").trim()
+                        .ifBlank { cleanTitleRaw }
+
                     if (cleanTitle.isNotBlank() && rawLink.isNotBlank()) {
                         val formattedDate = pubDate.take(16).trim()
                         val richSnippet = cleanGoogleNewsDescription(rawDesc)
-                        val snippet = when {
-                            richSnippet.isNotBlank() && richSnippet != cleanTitle -> {
-                                if (formattedDate.isNotBlank()) "$richSnippet ($formattedDate)" else richSnippet
-                            }
-                            formattedDate.isNotBlank() -> "$sourceName ($formattedDate)"
-                            else -> sourceName
+                        val normTitle = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        val normRich = richSnippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        val isDuplicateSnippet = richSnippet.isBlank() ||
+                            normRich == normTitle ||
+                            (normTitle.length >= 16 && normRich.startsWith(normTitle))
+
+                        val snippet = if (!isDuplicateSnippet) {
+                            richSnippet
+                        } else {
+                            ""
                         }
 
                         results.add(
@@ -644,39 +962,47 @@ object FokkSearchAggregator {
     }
 
     /**
-     * Scrapes web results from DuckDuckGo HTML version with spam filtering.
+     * Fetches real-time web search results via DuckDuckGo Lite (reliable, fast, low-block)
+     * with clean snippet extraction and spam domain filtering.
      */
-    fun fetchDuckDuckGoHtml(query: String, max: Int = 5): List<CorroboratedSource> {
+    fun fetchDuckDuckGoHtml(query: String, max: Int = 6): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
-            val encodedQuery = Uri.encode(query)
-            val searchUrl = "https://html.duckduckgo.com/html/?q=$encodedQuery"
+            val postData = ("q=" + Uri.encode(query)).toByteArray(StandardCharsets.UTF_8)
+            val searchUrl = "https://lite.duckduckgo.com/lite/"
             conn = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
                 setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
+                doOutput = true
             }
+            conn.outputStream.use { it.write(postData) }
 
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val html = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
 
-                val titleLinkRegex = Regex("""<h2[^>]*class="[^"]*result__title[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
-                val snippetRegex = Regex("""<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+                val linkRegex = Regex("""<a\b[^>]*class=['"]result-link['"][^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL)
+                val hrefRegex = Regex("""href=['"]([^'"]+)['"]""", RegexOption.IGNORE_CASE)
+                val snippetRegex = Regex("""<td\b[^>]*class=['"]result-snippet['"][^>]*>(.*?)</td>""", RegexOption.DOT_MATCHES_ALL)
 
-                val blocks = html.split(Regex("""<div[^>]*class="[^"]*web-result[^"]*"[^>]*>"""))
-                for (i in 1 until blocks.size) {
-                    val blockHtml = blocks[i]
-                    val titleLinkMatch = titleLinkRegex.find(blockHtml) ?: continue
-                    val rawHref = titleLinkMatch.groupValues[1]
-                    val rawTitle = titleLinkMatch.groupValues[2]
-                    val rawSnippet = snippetRegex.find(blockHtml)?.groupValues?.get(1).orEmpty()
+                val linkMatches = linkRegex.findAll(html).toList()
+                for (i in linkMatches.indices) {
+                    val match = linkMatches[i]
+                    val rawHref = hrefRegex.find(match.value)?.groupValues?.get(1)?.replace("&amp;", "&").orEmpty()
+                    val rawTitle = match.groupValues[1]
+
+                    val blockEnd = if (i + 1 < linkMatches.size) linkMatches[i + 1].range.first else minOf(html.length, match.range.last + 2500)
+                    val blockSlice = html.substring(match.range.last, blockEnd)
+                    val rawSnippet = snippetRegex.find(blockSlice)?.groupValues?.get(1).orEmpty()
 
                     val targetUrl = if (rawHref.contains("uddg=")) {
-                        val parsed = Uri.parse(if (rawHref.startsWith("http")) rawHref else "https:$rawHref")
-                        parsed.getQueryParameter("uddg") ?: rawHref
+                        val parsed = runCatching { Uri.parse(if (rawHref.startsWith("http")) rawHref else "https:$rawHref") }.getOrNull()
+                        parsed?.getQueryParameter("uddg") ?: rawHref
                     } else if (rawHref.startsWith("//")) {
                         "https:$rawHref"
                     } else {
@@ -711,6 +1037,91 @@ object FokkSearchAggregator {
             conn?.disconnect()
         }
         return results
+    }
+
+    /**
+     * Lightweight page excerpt extractor: pulls clean headings/list items (for guides & recommendations)
+     * and informative paragraphs from a top search result so the AI and fallback have concrete facts.
+     */
+    fun fetchReadableArticleExcerpt(url: String, preferListHeadings: Boolean = false): String {
+        if (!url.startsWith("http")) return ""
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                instanceFollowRedirects = true
+                connectTimeout = 2300
+                readTimeout = 2600
+            }
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return ""
+            val contentType = conn.contentType.orEmpty().lowercase(Locale.ROOT)
+            if (contentType.isNotBlank() && !contentType.contains("html") && !contentType.contains("text")) return ""
+
+            val rawHtml = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                val sb = StringBuilder()
+                val buf = CharArray(8192)
+                var total = 0
+                while (total < 140_000) {
+                    val n = reader.read(buf)
+                    if (n <= 0) break
+                    sb.append(buf, 0, n)
+                    total += n
+                }
+                sb.toString()
+            }
+            if (rawHtml.length < 400) return ""
+
+            val cleanedBody = rawHtml
+                .replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>.*?</\\1>"), " ")
+
+            val boilerplateHeading = Regex(
+                """(?i)^(?:by\s+[a-z\s.-]+|related|read more|also read|trending|popular|newsletter|subscribe|comments?|leave a reply|share|menu|navigation|table of contents|advertisement|more from|you may also like|sign up|log in|privacy|cookie|entertainment|lifestyle|movies|series|shows|reviews|features|tags|categories|latest|editorial|home)$"""
+            )
+
+            val parts = mutableListOf<String>()
+
+            if (preferListHeadings) {
+                val headingRegex = Regex("""(?is)<h[23][^>]*>(.*?)</h[23]>""")
+                for (m in headingRegex.findAll(cleanedBody)) {
+                    val hText = cleanHtmlText(m.groupValues[1])
+                    val wordCount = hText.split(Regex("\\s+")).filter { it.isNotBlank() }.size
+                    val looksLikeListItem = Regex("""^\d+[.)]\s+|\(\d{4}""").containsMatchIn(hText) || wordCount >= 2
+                    if (hText.length in 4..95 &&
+                        looksLikeListItem &&
+                        !boilerplateHeading.containsMatchIn(hText) &&
+                        !hText.contains("cookie", ignoreCase = true)
+                    ) {
+                        parts.add(hText)
+                        if (parts.size >= 10) break
+                    }
+                }
+            }
+
+            if (parts.size < 3) {
+                if (!preferListHeadings) parts.clear()
+                val pRegex = Regex("""(?is)<p[^>]*>(.*?)</p>""")
+                for (m in pRegex.findAll(cleanedBody)) {
+                    val pText = cleanHtmlText(m.groupValues[1])
+                    if (pText.length in 55..360 &&
+                        !pText.contains("cookie", ignoreCase = true) &&
+                        !pText.contains("subscribe", ignoreCase = true) &&
+                        !pText.contains("all rights reserved", ignoreCase = true)
+                    ) {
+                        parts.add(pText)
+                        if (parts.size >= 5) break
+                    }
+                }
+            }
+
+            val joined = if (parts.isEmpty()) "" else parts.distinct().joinToString(" | ").take(950)
+            if (joined.length < 55) "" else joined
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /**

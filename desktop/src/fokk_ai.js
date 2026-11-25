@@ -15,19 +15,81 @@ const path = require('path');
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const BUILTIN_FALLBACK_OR_KEY = 'c2stb3ItdjEtM2U1M2U2YmViZTc2M2ZiOGZjYzE3M2NmMjg0NzFjNjM5MDJjZGZjZWEyMGNlMjhmYmY1ODdiZWRiNDgzM2YwMw==';
 
-const FAILOVER_MODELS = [
-    'nvidia/nemotron-3.5-lightning:free',
-    'particle-ai/particle-1:free',
-    'inclusionai/ling-3.2-flash:free',
-    'nvidia/nemotron-3-ultra-550b-a55b:free',
+function loadRuntimeEnv() {
+    const out = {};
+    const candidates = [
+        path.join(__dirname, '..', '.env'),
+        path.join(__dirname, '..', '..', '.env')
+    ];
+    for (const p of candidates) {
+        try {
+            if (fs.existsSync(p)) {
+                const raw = fs.readFileSync(p, 'utf8');
+                for (const line of raw.split(/\r?\n/)) {
+                    const trimmed = line.trim();
+                    if (!trimmed || trimmed.startsWith('#')) continue;
+                    const eq = trimmed.indexOf('=');
+                    if (eq > 0) {
+                        const k = trimmed.slice(0, eq).trim();
+                        const v = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+                        if (k && v) out[k] = v;
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+    return out;
+}
+
+const RUNTIME_ENV = loadRuntimeEnv();
+function getEnvKey(name) {
+    return (process.env[name] || RUNTIME_ENV[name] || '').trim();
+}
+
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const RESPONSE_CACHE_TTL_MS = 5 * 60 * 1000;
+const searchCache = new Map();
+const providerCooldownUntil = new Map();
+let gnewsCursor = 0;
+
+function isProviderReady(id) {
+    const until = providerCooldownUntil.get(id);
+    return !until || Date.now() >= until;
+}
+function markProviderCooldown(id, code, errBody = '') {
+    let ms = 60 * 1000;
+    if (code === 401 || code === 402 || code === 403 || code === 432) ms = 60 * 60 * 1000;
+    else if (code === 429 && /free-models-per-day|daily/i.test(errBody)) ms = 15 * 60 * 1000;
+    else if (code === 429) ms = 90 * 1000;
+    providerCooldownUntil.set(id, Date.now() + ms);
+}
+
+const PAID_OPENROUTER_MODELS = [
+    'google/gemini-2.5-flash',
+    'google/gemini-2.0-flash-001',
+    'meta-llama/llama-3.3-70b-instruct',
     'google/gemma-4-31b-it:free',
-    'google/gemma-4-26b-a4b-it:free',
+    'openrouter/free'
+];
+
+const FAILOVER_MODELS = [
+    'google/gemma-4-31b-it:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'inclusionai/ling-3.2-flash:free',
     'openrouter/free'
 ];
 
 const GEMINI_MODELS = [
     'gemini-2.5-flash',
-    'gemini-2.0-flash'
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite'
+];
+
+const GROQ_MODELS = [
+    'openai/gpt-oss-120b',
+    'qwen/qwen3.8-27b',
+    'openai/gpt-oss-20b'
 ];
 
 const BLOCKED_DOMAINS = new Set([
@@ -37,7 +99,8 @@ const BLOCKED_DOMAINS = new Set([
     'ebay.com', 'amazon.com', 'aliexpress.com', 'walmart.com',
     'etsy.com', 'tiktok.com', 'facebook.com', 'instagram.com',
     'linkedin.com', 'youtube.com', 'youtu.be', 'fixthecourt.com',
-    'duckduckgo.com', 'bing.com', 'google.com', 'msn.com'
+    'duckduckgo.com', 'bing.com', 'google.com', 'msn.com',
+    'cbinsights.com', 'rocketreach.co', 'zoominfo.com', 'crunchbase.com', 'tavily.com'
 ]);
 
 const REPUTABLE_DOMAINS = new Set([
@@ -106,7 +169,9 @@ function sanitizeLlmOutput(raw) {
         .replace(/^(\*\*)?here('s| is) a thinking process:?(\*\*)?[\s\S]*?\n\n/i, '')
         .replace(/^we need (to )?answer as fokk ai[\s\S]*?(\n\n|$)/i, '')
         .replace(/^okay, let('s| us) analyze[\s\S]*?(\n\n|$)/i, '')
-        .replace(/^let's think step by step[\s\S]*?(\n\n|$)/i, '');
+        .replace(/^let's think step by step[\s\S]*?(\n\n|$)/i, '')
+        .replace(/【(\d+)(?:†[^】]*)?】/g, '[$1]')
+        .replace(/^\s*(?:\[\d+\]\s*){2,}$/gm, '');
     return stripEmojis(cleanDropCaps(s)).trim();
 }
 
@@ -189,33 +254,58 @@ function cleanPublisherName(domain) {
 
 function httpsRequest(urlStr, options = {}, body = null, timeoutMs = 12000) {
     return new Promise((resolve) => {
+        let settled = false;
+        let req = null;
+        const done = (result) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(hardTimer);
+            resolve(result);
+        };
+        const hardTimer = setTimeout(() => {
+            try { if (req) req.destroy(); } catch (_) {}
+            done({ status: 0, body: '' });
+        }, timeoutMs + 500);
+
         try {
             const parsed = new URL(urlStr);
-            const req = https.request({
+            const reqHeaders = {
+                'User-Agent': USER_AGENT,
+                ...(options.headers || {})
+            };
+            if (body && !reqHeaders['Content-Length'] && !reqHeaders['content-length']) {
+                reqHeaders['Content-Length'] = Buffer.byteLength(body, 'utf8');
+            }
+            req = https.request({
                 hostname: parsed.hostname,
                 port: parsed.port || 443,
                 path: parsed.pathname + parsed.search,
                 method: options.method || 'GET',
-                headers: {
-                    'User-Agent': USER_AGENT,
-                    ...(options.headers || {})
-                },
+                headers: reqHeaders,
                 timeout: timeoutMs
             }, (res) => {
                 let data = '';
                 res.setEncoding('utf8');
                 res.on('data', chunk => {
                     data += chunk;
-                    if (data.length > 500000) res.destroy();
+                    if (data.length > 250000) {
+                        const code = res.statusCode;
+                        try { res.destroy(); } catch (_) {}
+                        done({ status: code, body: data });
+                    }
                 });
-                res.on('end', () => resolve({ status: res.statusCode, body: data }));
+                res.on('end', () => done({ status: res.statusCode, body: data }));
+                res.on('close', () => done({ status: res.statusCode || 0, body: data }));
             });
-            req.on('timeout', () => { req.destroy(); resolve({ status: 0, body: '' }); });
-            req.on('error', () => resolve({ status: 0, body: '' }));
+            req.on('timeout', () => {
+                try { req.destroy(); } catch (_) {}
+                done({ status: 0, body: '' });
+            });
+            req.on('error', () => done({ status: 0, body: '' }));
             if (body) req.write(body);
             req.end();
         } catch (_) {
-            resolve({ status: 0, body: '' });
+            done({ status: 0, body: '' });
         }
     });
 }
@@ -239,15 +329,15 @@ async function fetchGoogleNews(query, max = 5) {
         try { domain = new URL(srcMatch ? srcMatch[1] : rawLink).hostname.replace(/^www\./, ''); } catch (_) {}
         if (!domain || isBlockedDomain(domain)) continue;
 
-        const cleanTitle = cleanHtmlText(rawTitle);
-        const sourceName = cleanHtmlText(srcMatch ? srcMatch[2] : '') || cleanPublisherName(domain);
+        const cleanTitleRaw = cleanHtmlText(rawTitle);
+        const cleanTitle = cleanTitleRaw.replace(/\s+[-–—]\s+[^-–—]{2,40}$/, '').trim() || cleanTitleRaw;
         const formattedDate = pubDate.slice(0, 16).trim();
         if (cleanTitle && rawLink) {
             results.push({
                 title: cleanTitle,
                 url: rawLink.trim(),
                 domain,
-                snippet: formattedDate ? `${sourceName} (${formattedDate})` : sourceName,
+                snippet: '',
                 sourceType: 'NEWS',
                 timestamp: formattedDate
             });
@@ -269,25 +359,34 @@ async function fetchBingNews(query, max = 5) {
     while ((m = itemRegex.exec(res.body)) !== null && results.length < max) {
         const block = m[1];
         const rawTitle = (block.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '';
-        const rawLink = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
+        const rawLinkRaw = (block.match(/<link>([\s\S]*?)<\/link>/i) || [])[1] || '';
         const rawDesc = (block.match(/<description>([\s\S]*?)<\/description>/i) || [])[1] || '';
         const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/i) || [])[1] || '';
         const srcMatch = block.match(/<News:Source>([\s\S]*?)<\/News:Source>/i);
 
+        const unescapedLink = rawLinkRaw.replace(/&amp;/g, '&').trim();
+        let targetUrl = unescapedLink;
+        try {
+            if (unescapedLink.includes('url=')) {
+                const u = new URL(unescapedLink);
+                targetUrl = u.searchParams.get('url') || unescapedLink;
+            }
+        } catch (_) {}
+
         let domain = '';
-        try { domain = new URL(rawLink).hostname.replace(/^www\./, ''); } catch (_) {}
+        try { domain = new URL(targetUrl).hostname.replace(/^www\./, ''); } catch (_) {}
         if (!domain || isBlockedDomain(domain)) continue;
 
         const cleanTitle = cleanHtmlText(rawTitle);
         const cleanDesc = cleanHtmlText(rawDesc);
         const sourceName = cleanHtmlText(srcMatch ? srcMatch[1] : '') || cleanPublisherName(domain);
         const formattedDate = pubDate.slice(0, 16).trim();
-        const snippet = cleanDesc || (formattedDate ? `${sourceName} (${formattedDate})` : sourceName);
+        const snippet = cleanDesc ? (sourceName ? `${cleanDesc} (${sourceName})` : cleanDesc) : '';
 
-        if (cleanTitle && rawLink) {
+        if (cleanTitle && targetUrl.startsWith('http')) {
             results.push({
                 title: cleanTitle,
-                url: rawLink.trim(),
+                url: targetUrl,
                 domain,
                 snippet,
                 sourceType: 'NEWS',
@@ -353,21 +452,33 @@ function extractSearchQueries(rawQuery) {
 
 async function fetchDuckDuckGoHtml(query, max = 6) {
     const results = [];
-    const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const res = await httpsRequest(url, {
-        headers: { 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9' }
-    }, null, 4500);
+    const postBody = `q=${encodeURIComponent(query)}`;
+    const res = await httpsRequest('https://lite.duckduckgo.com/lite/', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'Accept': 'text/html',
+            'Accept-Language': 'en-US,en;q=0.9'
+        }
+    }, postBody, 4500);
     if (res.status !== 200 || !res.body) return results;
 
-    const blockRegex = /<div[^>]*class="[^"]*web-result[^"]*"[^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi;
+    const linkRegex = /<a\b[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/gi;
+    const linkMatches = [];
     let m;
-    while ((m = blockRegex.exec(res.body)) !== null && results.length < max) {
-        const block = m[1];
-        const titleLink = block.match(/<h2[^>]*class="[^"]*result__title[^"]*"[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-        if (!titleLink) continue;
-        const rawHref = titleLink[1];
-        const cleanTitle = cleanHtmlText(titleLink[2]);
-        const snipMatch = block.match(/<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+    while ((m = linkRegex.exec(res.body)) !== null) {
+        linkMatches.push({ full: m[0], title: m[1], endIdx: m.index + m[0].length, startIdx: m.index });
+    }
+
+    for (let i = 0; i < linkMatches.length && results.length < max; i++) {
+        const cur = linkMatches[i];
+        const hrefMatch = cur.full.match(/href=['"]([^'"]+)['"]/i);
+        const rawHref = hrefMatch ? hrefMatch[1].replace(/&amp;/g, '&') : '';
+        const cleanTitle = cleanHtmlText(cur.title);
+
+        const nextStart = i + 1 < linkMatches.length ? linkMatches[i + 1].startIdx : Math.min(res.body.length, cur.endIdx + 2500);
+        const slice = res.body.slice(cur.endIdx, nextStart);
+        const snipMatch = slice.match(/<td\b[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/i);
         const cleanSnippet = cleanHtmlText(snipMatch ? snipMatch[1] : '');
 
         let targetUrl = rawHref;
@@ -396,6 +507,44 @@ async function fetchDuckDuckGoHtml(query, max = 6) {
     return results;
 }
 
+async function fetchReadableArticleExcerpt(url, preferListHeadings = false) {
+    if (!url || !url.startsWith('http')) return '';
+    const res = await httpsRequest(url, {
+        headers: { 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9' }
+    }, null, 2800);
+    if (res.status !== 200 || !res.body || res.body.length < 400) return '';
+
+    const cleaned = res.body.replace(/<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+    const boilerplate = /^(?:by\s+[a-z\s.-]+|related|read more|also read|trending|popular|newsletter|subscribe|comments?|leave a reply|share|menu|navigation|table of contents|advertisement|more from|you may also like|sign up|log in|privacy|cookie|entertainment|lifestyle|movies|series|shows|reviews|features|tags|categories|latest|editorial|home)$/i;
+    const parts = [];
+
+    if (preferListHeadings) {
+        const hRegex = /<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi;
+        let hm;
+        while ((hm = hRegex.exec(cleaned)) !== null && parts.length < 10) {
+            const hText = cleanHtmlText(hm[1]);
+            const wordCount = hText.split(/\s+/).filter(Boolean).length;
+            const looksLikeListItem = /^\d+[.)]\s+|\(\d{4}/.test(hText) || wordCount >= 2;
+            if (hText.length >= 4 && hText.length <= 95 && looksLikeListItem && !boilerplate.test(hText) && !/cookie/i.test(hText)) {
+                parts.push(hText);
+            }
+        }
+    }
+    if (parts.length < 3) {
+        if (!preferListHeadings) parts.length = 0;
+        const pRegex = /<p[^>]*>([\s\S]*?)<\/p>/gi;
+        let pm;
+        while ((pm = pRegex.exec(cleaned)) !== null && parts.length < 5) {
+            const pText = cleanHtmlText(pm[1]);
+            if (pText.length >= 55 && pText.length <= 360 && !/cookie|subscribe|all rights reserved/i.test(pText)) {
+                parts.push(pText);
+            }
+        }
+    }
+    const joined = parts.length > 0 ? Array.from(new Set(parts)).join(' | ').slice(0, 950) : '';
+    return joined.length < 55 ? '' : joined;
+}
+
 async function fetchWikipedia(query, max = 2) {
     const results = [];
     const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&utf8=&srlimit=${max}`;
@@ -420,9 +569,136 @@ async function fetchWikipedia(query, max = 2) {
     return results;
 }
 
+async function fetchTavilySearch(query, max = 4) {
+    const apiKey = getEnvKey('TAVILY_API_KEY');
+    if (!apiKey || !isProviderReady('tavily')) return [];
+    const res = await httpsRequest('https://api.tavily.com/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+    }, JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', max_results: max, include_answer: false }), 5000);
+    if (res.status !== 200 || !res.body) {
+        if (res.status) markProviderCooldown('tavily', res.status, res.body);
+        return [];
+    }
+    try {
+        const json = JSON.parse(res.body);
+        const results = [];
+        for (const item of (json.results || [])) {
+            const title = cleanHtmlText(item.title || '');
+            const url = (item.url || '').trim();
+            const content = cleanHtmlText(item.content || '');
+            let domain = '';
+            try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
+            if (title && url.startsWith('http') && domain && !isBlockedDomain(domain)) {
+                results.push({
+                    title,
+                    url,
+                    domain,
+                    snippet: content.slice(0, 900),
+                    sourceType: isReputableDomain(domain) && !domain.includes('wikipedia') ? 'NEWS' : 'WEB',
+                    timestamp: ''
+                });
+            }
+        }
+        return results;
+    } catch (_) {
+        return [];
+    }
+}
+
+async function fetchGNewsApi(query, max = 3) {
+    const keys = getEnvKey('GNEWS_API_KEY').split(',').map(k => k.trim()).filter(Boolean);
+    if (keys.length === 0) return [];
+    const start = (gnewsCursor++) % keys.length;
+    for (let i = 0; i < keys.length; i++) {
+        const idx = (start + i) % keys.length;
+        const pid = `gnews_${idx}`;
+        if (!isProviderReady(pid)) continue;
+        const url = `https://gnews.io/api/v4/search?q=${encodeURIComponent(query)}&lang=en&max=${max}&apikey=${encodeURIComponent(keys[idx])}`;
+        const res = await httpsRequest(url, {}, null, 4500);
+        if (res.status !== 200 || !res.body) {
+            if (res.status) markProviderCooldown(pid, res.status, res.body);
+            continue;
+        }
+        try {
+            const arr = JSON.parse(res.body).articles || [];
+            return arr.map(a => {
+                const title = cleanHtmlText(a.title || '');
+                const link = (a.url || '').trim();
+                const desc = cleanHtmlText(a.description || '');
+                let domain = '';
+                try { domain = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
+                if (!title || !link.startsWith('http') || !domain || isBlockedDomain(domain)) return null;
+                return { title, url: link, domain, snippet: desc, sourceType: 'NEWS', timestamp: (a.publishedAt || '').slice(0, 10) };
+            }).filter(Boolean);
+        } catch (_) {}
+    }
+    return [];
+}
+
+async function fetchNewsApi(query, max = 3) {
+    const apiKey = getEnvKey('NEWS_API_KEY');
+    if (!apiKey || !isProviderReady('newsapi')) return [];
+    const url = `https://newsapi.org/v2/everything?q=${encodeURIComponent(query)}&language=en&sortBy=relevancy&pageSize=${max}&apiKey=${encodeURIComponent(apiKey)}`;
+    const res = await httpsRequest(url, {}, null, 4500);
+    if (res.status !== 200 || !res.body) {
+        if (res.status) markProviderCooldown('newsapi', res.status, res.body);
+        return [];
+    }
+    try {
+        const arr = JSON.parse(res.body).articles || [];
+        return arr.map(a => {
+            const title = cleanHtmlText(a.title || '');
+            const link = (a.url || '').trim();
+            const desc = cleanHtmlText(a.description || '');
+            let domain = '';
+            try { domain = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
+            if (!title || title === '[Removed]' || !link.startsWith('http') || !domain || isBlockedDomain(domain)) return null;
+            return { title, url: link, domain, snippet: desc, sourceType: 'NEWS', timestamp: (a.publishedAt || '').slice(0, 10) };
+        }).filter(Boolean);
+    } catch (_) {
+        return [];
+    }
+}
+
+async function fetchNewsDataApi(query, max = 3) {
+    const apiKey = getEnvKey('NEWS_DATA_API_KEY');
+    if (!apiKey || !isProviderReady('newsdata')) return [];
+    const url = `https://newsdata.io/api/1/latest?q=${encodeURIComponent(query)}&language=en&apikey=${encodeURIComponent(apiKey)}`;
+    const res = await httpsRequest(url, {}, null, 4500);
+    if (res.status !== 200 || !res.body) {
+        if (res.status) markProviderCooldown('newsdata', res.status, res.body);
+        return [];
+    }
+    try {
+        const arr = JSON.parse(res.body).results || [];
+        return arr.slice(0, max).map(a => {
+            const title = cleanHtmlText(a.title || '');
+            const link = (a.link || '').trim();
+            const desc = cleanHtmlText(a.description || '');
+            let domain = '';
+            try { domain = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
+            if (!title || !link.startsWith('http') || !domain || isBlockedDomain(domain)) return null;
+            return { title, url: link, domain, snippet: desc.slice(0, 350), sourceType: 'NEWS', timestamp: (a.pubDate || '').slice(0, 10) };
+        }).filter(Boolean);
+    } catch (_) {
+        return [];
+    }
+}
+
 async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults = 6) {
     const cleanQuery = String(query || '').trim();
     if (!cleanQuery) return [];
+
+    const cacheKey = `${cleanQuery.toLowerCase()}|${(pageHost || '').toLowerCase()}|${maxResults}`;
+    const cached = searchCache.get(cacheKey);
+    if (cached && (Date.now() - cached.at <= SEARCH_CACHE_TTL_MS)) {
+        return cached.results;
+    }
+
+    const qLower = cleanQuery.toLowerCase();
+    const isNewsIntent = /\b(news|latest|today|yesterday|breaking|score|match|election|announced|update|stock|price|prime minister|president|ceo)\b/.test(qLower);
+    const isGuideOrListIntent = !isNewsIntent && /\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b/.test(qLower);
 
     const isIndependentQuery = !pageTitle || pageTitle.trim().length === 0;
     const anchorText = isIndependentQuery ? cleanQuery : `${pageTitle} ${cleanQuery}`;
@@ -433,11 +709,12 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
     const searchVariants = extractSearchQueries(cleanQuery);
     const primaryQuery = searchVariants[0] || cleanQuery;
 
+    // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
     const [newsRes, bingRes, ddgInstant, ddgRes, wikiRes] = await Promise.all([
         fetchGoogleNews(primaryQuery, 5).catch(() => []),
         fetchBingNews(primaryQuery, 5).catch(() => []),
         fetchDuckDuckGoInstant(cleanQuery).catch(() => []),
-        fetchDuckDuckGoHtml(primaryQuery, 5).catch(() => []),
+        fetchDuckDuckGoHtml(primaryQuery, 6).catch(() => []),
         fetchWikipedia(cleanQuery, 2).catch(() => [])
     ]);
 
@@ -455,17 +732,22 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         if ((seenDomainCounts[normDomain] || 0) >= 2) return;
 
         const haystack = `${src.title} ${src.snippet}`.toLowerCase();
+        if (haystack.includes('products, competitors, financials') ||
+            haystack.includes('employees, headquarters') ||
+            haystack.includes('it department') ||
+            haystack.includes('engineering department')
+        ) return;
+
         const hits = topicKeywords.filter(kw => haystack.includes(kw)).length;
-        if (strictRelevance && topicKeywords.length > 0) {
-            const minHits = topicKeywords.length >= 4 ? 1 : 1;
-            if (hits < minHits) return;
+        if (strictRelevance && topicKeywords.length > 0 && src.sourceType !== 'NEWS') {
+            if (hits < 1) return;
         }
 
         let score = baseScore + hits * 12;
         if (isReputableDomain(normDomain)) score += 35;
-        if (src.sourceType === 'NEWS') score += 25;
+        if (src.sourceType === 'NEWS') score += isGuideOrListIntent ? 5 : 25;
+        if (isGuideOrListIntent && src.sourceType === 'WEB' && (src.snippet || '').length > 60) score += 35;
 
-        // Dynamic recency bonus for live/current facts (adapts dynamically to any future year)
         const tsLower = (src.timestamp || '').toLowerCase();
         const snipLower = (src.snippet || '').toLowerCase();
         const currentYear = new Date().getFullYear();
@@ -478,24 +760,87 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
 
         seenUrls.add(normUrl);
         seenDomainCounts[normDomain] = (seenDomainCounts[normDomain] || 0) + 1;
-        candidates.push({ src, score });
+        candidates.push({ src, score, hits });
     }
 
-    newsRes.forEach(s => evaluateAndAdd(s, 45, true));
-    bingRes.forEach(s => evaluateAndAdd(s, 45, true));
-    ddgInstant.forEach(s => evaluateAndAdd(s, 30, false));
-    ddgRes.forEach(s => evaluateAndAdd(s, 20, true));
+    if (isGuideOrListIntent) {
+        ddgRes.forEach(s => evaluateAndAdd(s, 70, false));
+        ddgInstant.forEach(s => evaluateAndAdd(s, 45, false));
+        bingRes.forEach(s => evaluateAndAdd(s, 35, true));
+        newsRes.forEach(s => evaluateAndAdd(s, 25, true));
+    } else {
+        newsRes.forEach(s => evaluateAndAdd(s, 55, true));
+        bingRes.forEach(s => evaluateAndAdd(s, 52, true));
+        ddgInstant.forEach(s => evaluateAndAdd(s, 40, false));
+        ddgRes.forEach(s => evaluateAndAdd(s, 42, false));
+    }
     wikiRes.forEach(w => {
-        const titleLower = (w.title || '').toLowerCase();
-        if (topicKeywords.some(kw => titleLower.includes(kw))) {
-            evaluateAndAdd(w, 15, false);
+        const haystack = `${w.title} ${w.snippet}`.toLowerCase();
+        if (topicKeywords.some(kw => haystack.includes(kw))) {
+            evaluateAndAdd(w, 35, false);
         }
     });
 
-    return candidates
+    // STAGE 2: Escalate to quota-limited APIs (Tavily / GNews / NewsAPI / NewsData) ONLY if free sources fall short
+    const strongFreeCount = candidates.filter(c => c.hits >= 1 || c.src.sourceType === 'ENCYCLOPEDIA').length;
+    const minNeeded = Math.min(maxResults, 3);
+    if (strongFreeCount < minNeeded) {
+        if (isNewsIntent) {
+            // Rotate across one structured news API at a time instead of burning all 3 on one query
+            const newsFetchers = [
+                () => fetchGNewsApi(primaryQuery, 3),
+                () => fetchNewsApi(primaryQuery, 3),
+                () => fetchNewsDataApi(primaryQuery, 3)
+            ];
+            const startIdx = Math.floor(Date.now() / 1000) % newsFetchers.length;
+            let paidNews = await newsFetchers[startIdx]().catch(() => []);
+            if (paidNews.length === 0) {
+                paidNews = await newsFetchers[(startIdx + 1) % newsFetchers.length]().catch(() => []);
+            }
+            paidNews.forEach(s => evaluateAndAdd(s, 60, true));
+        }
+        const afterNewsCount = candidates.filter(c => c.hits >= 1 || c.src.sourceType === 'ENCYCLOPEDIA').length;
+        if (afterNewsCount < minNeeded && (isGuideOrListIntent || isIndependentQuery)) {
+            const tavilyRes = await fetchTavilySearch(cleanQuery, 4).catch(() => []);
+            tavilyRes.forEach(s => evaluateAndAdd(s, 65, false));
+        }
+    }
+
+    const topRanked = candidates
         .sort((a, b) => b.score - a.score)
         .map(c => c.src)
         .slice(0, maxResults);
+
+    const enrichIndices = [];
+    topRanked.forEach((src, idx) => {
+        if (enrichIndices.length < 3 &&
+            src.sourceType !== 'ENCYCLOPEDIA' &&
+            src.sourceType !== 'WIKI' &&
+            (src.snippet || '').length < 240 &&
+            !src.url.includes('news.google.com') &&
+            !src.domain.includes('imdb.com')
+        ) {
+            enrichIndices.push(idx);
+        }
+    });
+
+    if (enrichIndices.length > 0) {
+        const excerpts = await Promise.all(
+            enrichIndices.map(idx => fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent).catch(() => ''))
+        );
+        enrichIndices.forEach((idx, i) => {
+            if (excerpts[i] && excerpts[i].length > (topRanked[idx].snippet || '').length + 30) {
+                topRanked[idx].snippet = excerpts[i];
+            }
+        });
+    }
+
+    if (topRanked.length > 0) {
+        if (searchCache.size > 60) searchCache.delete(searchCache.keys().next().value);
+        searchCache.set(cacheKey, { results: topRanked, at: Date.now() });
+    }
+
+    return topRanked;
 }
 
 function classifyBullet(text) {
@@ -620,6 +965,10 @@ class FokkAiService {
         this.userDataPath = userDataPath || process.cwd();
         this.configFile = path.join(this.userDataPath, 'fokk_ai_config.json');
         this.customApiKey = '';
+        this.lastFailureReason = 'NONE';
+        this.lastUsedProviderLabel = '';
+        this.tier1Cursor = 0;
+        this.qaCache = new Map();
         this.loadConfig();
     }
 
@@ -655,6 +1004,10 @@ class FokkAiService {
         }
     }
 
+    hasCustomKey() {
+        return Boolean(this.customApiKey || (process.env.FOKK_AI_KEY && process.env.FOKK_AI_KEY.trim()));
+    }
+
     async callGeminiDirect(apiKey, systemPrompt, userQuery, history, model) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const contents = [];
@@ -667,7 +1020,7 @@ class FokkAiService {
         const payload = JSON.stringify({
             system_instruction: { parts: [{ text: systemPrompt }] },
             contents,
-            generationConfig: { temperature: 0.35, maxOutputTokens: 1400 }
+            generationConfig: { temperature: 0.25, maxOutputTokens: 2400 }
         });
 
         const res = await httpsRequest(endpoint, {
@@ -675,17 +1028,73 @@ class FokkAiService {
             headers: { 'Content-Type': 'application/json' }
         }, payload, 15000);
 
-        if (res.status !== 200 || !res.body) return '';
+        if (res.status !== 200 || !res.body) {
+            if (res.status === 400 || res.status === 401 || res.status === 403) {
+                this.lastFailureReason = 'AUTH_ERROR';
+                return { text: '', stop: true };
+            }
+            if (res.status === 429) this.lastFailureReason = 'RATE_LIMITED';
+            return { text: '', stop: false };
+        }
         try {
             const root = JSON.parse(res.body);
             const text = root?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-            return sanitizeLlmOutput(text);
+            const cleaned = sanitizeLlmOutput(text);
+            if (cleaned) this.lastFailureReason = 'NONE';
+            return { text: cleaned, stop: false };
         } catch (_) {
-            return '';
+            return { text: '', stop: false };
         }
     }
 
-    async callOpenRouter(apiKey, systemPrompt, userQuery, model, history, disableReasoning) {
+    buildMultiOrgPool() {
+        const slots = [];
+        const groqKeys = getEnvKey('GROQ_API_KEYS').split(',').map(k => k.trim()).filter(Boolean);
+        const githubKey = getEnvKey('GITHUB_MODELS_API_KEY');
+        const mistralKeys = getEnvKey('MISTRAL_API_KEYS').split(',').map(k => k.trim()).filter(Boolean);
+        const zhipuKey = getEnvKey('ZHIPU_API_KEY');
+        let orKey = getEnvKey('OPENROUTER_API_KEY');
+        if (!orKey) {
+            try { orKey = Buffer.from(BUILTIN_FALLBACK_OR_KEY, 'base64').toString('utf8').trim(); } catch (_) {}
+        }
+
+        // Tier 1: Interleaved across verified high-accuracy orgs for high-concurrency round-robin balancing
+        groqKeys.forEach((key, idx) => {
+            slots.push({ id: `groq_${idx}_120b`, label: 'Groq · GPT-OSS-120B', endpoint: 'https://api.groq.com/openai/v1/chat/completions', apiKey: key, model: 'openai/gpt-oss-120b', tier: 1 });
+        });
+        mistralKeys.forEach((key, idx) => {
+            slots.push({ id: `mistral_${idx}_14b`, label: 'Mistral · Ministral-14B', endpoint: 'https://api.mistral.ai/v1/chat/completions', apiKey: key, model: 'ministral-14b-latest', tier: 1 });
+        });
+        groqKeys.forEach((key, idx) => {
+            slots.push({ id: `groq_${idx}_qwen`, label: 'Groq · Qwen-3.8-27B', endpoint: 'https://api.groq.com/openai/v1/chat/completions', apiKey: key, model: 'qwen/qwen3.8-27b', tier: 1 });
+        });
+
+        // Tier 2: High-throughput fast & backup orgs
+        groqKeys.forEach((key, idx) => {
+            slots.push({ id: `groq_${idx}_20b`, label: 'Groq · GPT-OSS-20B', endpoint: 'https://api.groq.com/openai/v1/chat/completions', apiKey: key, model: 'openai/gpt-oss-20b', tier: 2 });
+        });
+        mistralKeys.forEach((key, idx) => {
+            slots.push({ id: `mistral_${idx}_8b`, label: 'Mistral · Ministral-8B', endpoint: 'https://api.mistral.ai/v1/chat/completions', apiKey: key, model: 'ministral-8b-latest', tier: 2 });
+        });
+        if (githubKey) {
+            slots.push({ id: 'gh_gpt41mini', label: 'GitHub · GPT-4.1-mini', endpoint: 'https://models.github.ai/inference/chat/completions', apiKey: githubKey, model: 'openai/gpt-4.1-mini', tier: 2 });
+            slots.push({ id: 'gh_gpt41', label: 'GitHub · GPT-4.1', endpoint: 'https://models.github.ai/inference/chat/completions', apiKey: githubKey, model: 'openai/gpt-4.1', tier: 2 });
+            slots.push({ id: 'gh_llama70b', label: 'GitHub · Llama-3.3-70B', endpoint: 'https://models.github.ai/inference/chat/completions', apiKey: githubKey, model: 'meta/llama-3.3-70b-instruct', tier: 2 });
+            slots.push({ id: 'gh_gpt4omini', label: 'GitHub · GPT-4o-mini', endpoint: 'https://models.github.ai/inference/chat/completions', apiKey: githubKey, model: 'openai/gpt-4o-mini', tier: 2 });
+        }
+        if (zhipuKey) {
+            slots.push({ id: 'zhipu_glm45', label: 'Zhipu · GLM-4.5-Flash', endpoint: 'https://open.bigmodel.cn/api/paas/v4/chat/completions', apiKey: zhipuKey, model: 'glm-4.5-flash', tier: 2 });
+        }
+        if (orKey) {
+            for (const m of FAILOVER_MODELS) {
+                const disableReas = m !== 'openrouter/free' && !m.startsWith('google/gemma');
+                slots.push({ id: `or_${m}`, label: `OpenRouter · ${m}`, endpoint: 'https://openrouter.ai/api/v1/chat/completions', apiKey: orKey, model: m, isOpenRouter: true, disableReasoning: disableReas, tier: 2 });
+            }
+        }
+        return slots;
+    }
+
+    async callOpenAiCompatible(endpoint, apiKey, systemPrompt, userQuery, model, history, disableReasoning, isOpenRouter = true) {
         const messages = [{ role: 'system', content: systemPrompt }];
         for (const [q, a] of (history || []).slice(-6)) {
             messages.push({ role: 'user', content: q });
@@ -695,52 +1104,128 @@ class FokkAiService {
 
         const bodyObj = {
             model,
-            max_tokens: 1400,
-            temperature: 0.35,
+            max_tokens: 2400,
+            temperature: 0.25,
             messages
         };
-        if (disableReasoning) bodyObj.reasoning = { enabled: false };
+        if (isOpenRouter && disableReasoning) bodyObj.reasoning = { enabled: false };
 
-        const headers = {
-            'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://fokk.app',
-            'X-Title': 'Fokk Browser AI'
-        };
+        const headers = { 'Content-Type': 'application/json' };
+        if (isOpenRouter) {
+            headers['HTTP-Referer'] = 'https://fokk.app';
+            headers['X-Title'] = 'Fokk Browser AI';
+        }
         if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
 
-        const res = await httpsRequest('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers
-        }, JSON.stringify(bodyObj), 16000);
+        const res = await httpsRequest(endpoint, { method: 'POST', headers }, JSON.stringify(bodyObj), 16000);
 
-        if (res.status !== 200 || !res.body) return '';
+        if (res.status !== 200 || !res.body) {
+            if (res.status === 401 || res.status === 403) this.lastFailureReason = 'AUTH_ERROR';
+            else if (res.status === 429) this.lastFailureReason = 'RATE_LIMITED';
+            return { text: '', code: res.status || 0, errBody: res.body || '' };
+        }
         try {
             const json = JSON.parse(res.body);
-            const text = (json?.choices?.[0]?.message?.content || '').trim();
-            if (!text || text === 'null') return '';
-            return sanitizeLlmOutput(text);
+            const msg = json?.choices?.[0]?.message || {};
+            const rawContent = (msg.content || '').trim();
+            const text = (rawContent && rawContent !== 'null') ? rawContent
+                : ((msg.reasoning && msg.reasoning !== 'null') ? msg.reasoning.trim() : (msg.reasoning_content || '').trim());
+            if (!text || text === 'null') return { text: '', code: 200, errBody: '' };
+            this.lastFailureReason = 'NONE';
+            return { text: sanitizeLlmOutput(text), code: 200, errBody: '' };
         } catch (_) {
-            return '';
+            return { text: '', code: 502, errBody: 'Non-JSON response' };
         }
     }
 
-    async queryInferencePipeline(systemPrompt, userQuery, history = []) {
-        const apiKey = this.resolveApiKey();
-        if (!apiKey) return '';
-
-        if (/^AIza/i.test(apiKey)) {
+    async querySingleProviderKey(key, systemPrompt, userQuery, history) {
+        if (/^AIza/i.test(key)) {
             for (const m of GEMINI_MODELS) {
-                const resp = await this.callGeminiDirect(apiKey, systemPrompt, userQuery, history, m);
-                if (resp) return resp;
+                const { text, stop } = await this.callGeminiDirect(key, systemPrompt, userQuery, history, m);
+                if (text) {
+                    this.lastUsedProviderLabel = `Google Gemini · ${m}`;
+                    return text;
+                }
+                if (stop) break;
             }
+            return '';
         }
+        if (/^gsk_/i.test(key)) {
+            for (const m of GROQ_MODELS) {
+                const { text, code } = await this.callOpenAiCompatible('https://api.groq.com/openai/v1/chat/completions', key, systemPrompt, userQuery, m, history, false, false);
+                if (text) {
+                    this.lastUsedProviderLabel = `Groq · ${m}`;
+                    return text;
+                }
+                if (code === 401 || code === 403) break;
+            }
+            return '';
+        }
+        if (/^github_pat_/i.test(key)) {
+            for (const m of ['openai/gpt-4.1-mini', 'openai/gpt-4.1', 'meta/llama-3.3-70b-instruct']) {
+                const { text, code } = await this.callOpenAiCompatible('https://models.github.ai/inference/chat/completions', key, systemPrompt, userQuery, m, history, false, false);
+                if (text) {
+                    this.lastUsedProviderLabel = `GitHub · ${m}`;
+                    return text;
+                }
+                if (code === 401 || code === 403) break;
+            }
+            return '';
+        }
+        const modelsToTry = Array.from(new Set([...PAID_OPENROUTER_MODELS, ...FAILOVER_MODELS]));
+        for (const model of modelsToTry) {
+            const disableReasoning = model !== 'openrouter/free' && !model.startsWith('google/gemma') && !model.startsWith('meta-llama/');
+            const { text, code, errBody } = await this.callOpenAiCompatible('https://openrouter.ai/api/v1/chat/completions', key, systemPrompt, userQuery, model, history, disableReasoning, true);
+            if (text) {
+                this.lastUsedProviderLabel = `OpenRouter · ${model}`;
+                return text;
+            }
+            if (code === 401 || code === 403) break;
+            if (code === 429 && /free-models-per-day/i.test(errBody)) break;
+        }
+        return '';
+    }
 
-        for (const model of FAILOVER_MODELS) {
-            const disableReasoning = model !== 'openrouter/free' && !model.startsWith('google/gemma');
-            const resp = await this.callOpenRouter(apiKey, systemPrompt, userQuery, model, history, disableReasoning);
+    async queryInferencePipeline(systemPrompt, userQuery, history = []) {
+        this.lastFailureReason = 'NONE';
+        const dedicated = (this.customApiKey || process.env.FOKK_AI_KEY || '').trim();
+        if (dedicated) {
+            const resp = await this.querySingleProviderKey(dedicated, systemPrompt, userQuery, history);
             if (resp) return resp;
         }
 
+        const allSlots = this.buildMultiOrgPool();
+        if (allSlots.length === 0) {
+            if (!dedicated) this.lastFailureReason = 'NO_KEY';
+            return '';
+        }
+
+        const tier1 = allSlots.filter(s => s.tier === 1);
+        const tier2 = allSlots.filter(s => s.tier !== 1);
+        const ordered = [];
+        if (tier1.length > 0) {
+            const start = (this.tier1Cursor++) % tier1.length;
+            for (let i = 0; i < tier1.length; i++) ordered.push(tier1[(start + i) % tier1.length]);
+        }
+        ordered.push(...tier2);
+
+        for (const slot of ordered) {
+            if (!isProviderReady(slot.id)) continue;
+            const { text, code, errBody } = await this.callOpenAiCompatible(
+                slot.endpoint, slot.apiKey, systemPrompt, userQuery, slot.model, history, slot.disableReasoning, slot.isOpenRouter
+            );
+            if (text) {
+                this.lastUsedProviderLabel = slot.label;
+                this.lastFailureReason = 'NONE';
+                return text;
+            }
+            if (code && code !== 200) {
+                markProviderCooldown(slot.id, code, errBody);
+                if (slot.isOpenRouter && code === 429 && /free-models-per-day|openrouter_free_tier_daily/i.test(errBody)) {
+                    for (const orSlot of ordered.filter(s => s.isOpenRouter)) markProviderCooldown(orSlot.id, 429, errBody);
+                }
+            }
+        }
         return '';
     }
 
@@ -953,13 +1438,44 @@ class FokkAiService {
         if (!cleanQuery) return { answer: '', followUps: [], sources: [] };
         const cleanContext = cleanDropCaps(pageContext);
 
-        // Advanced Semantic Intent Analysis: Disentangle substantive factual queries from referential page requests
+        const qaCacheKey = (!conversationHistory || conversationHistory.length === 0)
+            ? `${cleanQuery.toLowerCase()}|${(pageUrl || '').toLowerCase()}`
+            : '';
+        if (qaCacheKey) {
+            const cached = this.qaCache.get(qaCacheKey);
+            if (cached && (Date.now() - cached.at <= RESPONSE_CACHE_TTL_MS)) {
+                return cached.val;
+            }
+        }
+
+        // Advanced Semantic Intent Analysis: Disentangle page-referential queries from open-domain questions
+        const isReferentialQuery = Boolean(pageTitle) && /\b(this\s+(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(?:made|wrote|posted|published|sang|sings|created)\s+this|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|bullet\s+points?|fact[\s-]check)\b/i.test(cleanQuery);
+        const cleanTopicTitle = String(pageTitle || '')
+            .replace(/^\(\d+\)\s*/, '')
+            .replace(/\s*[-–|]\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia)\s*$/i, '')
+            .trim();
+        const searchTopic = cleanTopicTitle
+            .split('|')
+            .slice(0, 2)
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const PROMPT_NOISE_WORDS = new Set([
+            'concise', 'bullet', 'bullets', 'point', 'points', 'summary', 'summarize',
+            'overview', 'detail', 'details', 'explain', 'brief', 'short', 'line',
+            'lines', 'paragraph', 'paragraphs', 'key', 'takeaway', 'takeaways', 'tldr'
+        ]);
         const substantive = cleanQuery.toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !isFunctionalStopWord(w));
-        const isSubstantiveQuery = substantive.length >= 2 || (substantive.length === 1 && cleanQuery.length > 5);
-        const searchQuery = isSubstantiveQuery ? cleanQuery.slice(0, 120) : (pageTitle ? pageTitle.slice(0, 110) : cleanQuery.slice(0, 120));
+        const searchSubstantive = substantive.filter(w => !PROMPT_NOISE_WORDS.has(w));
+        const isOpenDomainQuery = !isReferentialQuery && (substantive.length >= 2 || (substantive.length === 1 && cleanQuery.length > 5));
+
+        const searchQuery = isReferentialQuery
+            ? (searchTopic ? `${searchTopic.slice(0, 85)} ${searchSubstantive.slice(0, 2).join(' ')}`.trim() : cleanQuery.slice(0, 120))
+            : (isOpenDomainQuery ? cleanQuery.slice(0, 120) : (searchTopic ? searchTopic.slice(0, 110) : cleanQuery.slice(0, 120)));
 
         const sources = searchQuery
-            ? await aggregateSources(searchQuery, isSubstantiveQuery ? '' : pageTitle, isSubstantiveQuery ? '' : pageHost, 6)
+            ? await aggregateSources(searchQuery, isOpenDomainQuery ? '' : searchTopic, isOpenDomainQuery ? '' : pageHost, 6)
             : [];
 
         const now = new Date();
@@ -986,9 +1502,9 @@ class FokkAiService {
             '',
             '2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:',
             '   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks an open-domain or general knowledge question (asking who an official is, asking about an external event, scientific or factual question while browsing an unrelated webpage), synthesize your answer directly and exclusively from the LIVE WEB SOURCES and modern knowledge. NEVER contaminate or hallucinate facts from the ACTIVE WEBPAGE CONTEXT into an unrelated open-domain question.',
-            '   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user specifically asks about the active webpage (summaries, author arguments, claims, page facts), ground your answer in the ACTIVE WEBPAGE CONTEXT and corroborate with external sources.',
+            '   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user specifically asks about the active webpage (summaries, author arguments, claims, page facts, "this song/video/page"), treat ACTIVE WEBPAGE CONTEXT (Title, Publisher/Channel, URL, and Page Content) as primary ground truth. Only use LIVE WEB SOURCES that clearly match the exact title, video, song, or entity in ACTIVE WEBPAGE CONTEXT—completely ignore any external source about a different song, video, channel, or unrelated topic.',
             '',
-            pageTitle && !isSubstantiveQuery ? 'ACTIVE WEBPAGE CONTEXT:' : (isSubstantiveQuery ? 'CONTEXT: The user is asking an open-domain web / knowledge question.' : ''),
+            pageTitle && !isOpenDomainQuery ? 'ACTIVE WEBPAGE CONTEXT:' : (isOpenDomainQuery ? 'CONTEXT: The user is asking an open-domain web / knowledge question.' : ''),
             pageTitle ? `Title: ${pageTitle}` : '',
             pageHost ? `Publisher / Site: ${cleanPublisherName(pageHost)} (${pageHost})` : '',
             pageAuthor ? `Author / Byline: ${pageAuthor}` : '',
@@ -997,17 +1513,18 @@ class FokkAiService {
             cleanContext ? `\nPage Content:\n${cleanContext.slice(0, 7500)}` : '',
             sources.length > 0 ? '\nLIVE WEB SOURCES (News, Journalism & Real-time Web):\n' + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.domain})${s.snippet ? ' — ' + s.snippet : ''}`).join('\n') : '',
             '',
-            'STYLE & SYNTHESIS STANDARDS:',
+            'SYNTHESIS & QUALITY STANDARDS:',
+            "- RECOMMENDATION, WATCHLIST & COMPARISON QUERIES (CRITICAL): When asked for best movies, web series, shows, apps, products, books, or tools, NEVER merely list article titles or links. Directly recommend 5 to 8 standout specific titles/items synthesized from the sources and verified knowledge. Group them cleanly under markdown subheadings (`### Top Picks`, `### Acclaimed Web Series`, `### Movies`) with each item formatted as `- **Title:** 1-2 crisp sentences covering premise, genre, tone, and why it stands out.`",
+            "- STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only attach cast or platform details explicitly confirmed in LIVE WEB SOURCES or completely certain from verified knowledge; if uncertain of an actor, describe the premise cleanly without inventing cast.",
             "- Directly answer what the user asked in the very first sentence. Be direct, authoritative, and concise.",
-            "- Prioritize verified journalism and primary reporting for core factual grounding, capturing eyewitness details and public discourse without mistaking social speculation for confirmed official policy.",
+            "- Prioritize verified journalism and primary reporting for core factual grounding.",
             "- Never dismiss a real-world query with 'there is no record' if live web sources describe the event or entity.",
             "- If the user asks 'what is this' or 'summarize', give a crisp, clear synthesis in your own words.",
             "- If the user asks 'who posted it' or 'who wrote this', clearly state the publisher/site, author/byline (if known), and what the piece is about.",
             "- Never cite internal browser pages as an external source for real-world topics.",
-            '- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.',
-            '- Cite external web sources naturally with [1], [2] only when actually drawing from them.',
-            '- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.',
-            '- Strictly ZERO emojis anywhere in your response.',
+            '- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points.',
+            '- Cite external web sources naturally inline with [1], [2]. Never dump standalone bracket rows.',
+            '- Keep the tone calm, intelligent, and concise. Strictly ZERO emojis anywhere in your response.',
             '- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |'
         ].filter(Boolean).join('\n');
 
@@ -1024,13 +1541,126 @@ class FokkAiService {
                 .slice(0, 3);
         }
         if (followUps.length === 0) {
-            followUps = [
-                'What are the key takeaways in 3 bullet points?',
-                'Are there any unsupported claims or missing perspectives here?'
-            ];
+            if (/\b(best|top|movie|movies|series|show|shows|watch|recommend)\b/i.test(cleanQuery)) {
+                followUps = [
+                    'Which of these are thrillers or crime dramas?',
+                    'What are the top rated comedy or family picks?'
+                ];
+            } else {
+                followUps = [
+                    'What are the key takeaways in 3 bullet points?',
+                    'Are there any unsupported claims or missing perspectives here?'
+                ];
+            }
         }
 
-        return { answer: answerText, followUps, sources };
+        const finalResult = { answer: answerText, followUps, sources };
+        if (qaCacheKey && raw && answerText) {
+            if (this.qaCache.size > 50) this.qaCache.delete(this.qaCache.keys().next().value);
+            this.qaCache.set(qaCacheKey, { val: finalResult, at: Date.now() });
+        }
+        return finalResult;
+    }
+
+    formatSmartLiveSourcesAnswer(qLower, orderedSources, allSources) {
+        const isRec = /\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?)\b/.test(qLower);
+        const truncateCleanly = (text, maxLen) => {
+            if (!text || text.length <= maxLen) return text || '';
+            const sub = text.slice(0, maxLen);
+            const lastSpace = sub.lastIndexOf(' ');
+            return (lastSpace > maxLen / 2 ? sub.slice(0, lastSpace) : sub).replace(/[,;:\-]+$/, '').trim() + '...';
+        };
+        const cleanFields = (src) => {
+            const rawTitle = cleanHtmlText(src.title || '');
+            const pub = cleanPublisherName(src.domain);
+            const cleanTitle = rawTitle.replace(/\s*[-–—|]\s*(Wikipedia|Wikidata|IMDb|GQ India|Lifestyle Asia.*)$/i, '').trim() || rawTitle;
+            let snippet = cleanHtmlText(src.snippet || '')
+                .replace(/\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)/g, '')
+                .replace(/\s*\(\d{4}-\d{2}-\d{2}\)/g, '')
+                .trim();
+            const normT = cleanTitle.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const normS = snippet.toLowerCase().replace(/[^a-z0-9]/g, '');
+            if ((normT.length >= 12 && normS.startsWith(normT)) || snippet.toLowerCase() === pub.toLowerCase() || snippet.startsWith('http')) {
+                snippet = '';
+            }
+            return { cleanTitle, snippet, pub };
+        };
+
+        const nonPickHeadings = /^(?:by\s+|entertainment|lifestyle|movies|series|shows|bollywood|hollywood|(?:the\s+)?(?:\d+\s+)?(?:best|top|new|upcoming|ott|watch|discover|read|related|featured|trending|reviews?|features?)\b)/i;
+        const picks = new Map();
+        if (isRec) {
+            orderedSources.forEach((src) => {
+                const { cleanTitle, snippet } = cleanFields(src);
+                const citeIdx = allSources.indexOf(src);
+                const cite = `[${(citeIdx >= 0 ? citeIdx : orderedSources.indexOf(src)) + 1}]`;
+                if (src.sourceType === 'ENCYCLOPEDIA' && snippet.length > 40) {
+                    const lead = snippet.split(/(?<=[.!?])\s+/).slice(0, 2).join(' ').trim();
+                    if (lead && !picks.has(cleanTitle)) picks.set(cleanTitle, `${lead} ${cite}`);
+                }
+                if (snippet.includes('|')) {
+                    for (const part of snippet.split('|')) {
+                        const item = part.trim().replace(/^\d+[.)]\s*/, '').replace(/[:.\-]+$/, '').trim();
+                        const wordCount = item.split(/\s+/).filter(Boolean).length;
+                        if (item.length >= 3 && item.length <= 68 && !/http/i.test(item) && !nonPickHeadings.test(item) && wordCount <= 8 && (/^\d+[.)]\s+|\(\d{4}/.test(part) || wordCount >= 2)) {
+                            if (!picks.has(item)) picks.set(item, `Featured pick via ${cleanPublisherName(src.domain)} ${cite}`);
+                        }
+                        if (picks.size >= 8) break;
+                    }
+                }
+                const listMatch = snippet.match(/(?:recommend[^:]*:|must watch[^:]*:|such as|including)\s+([A-Z][^.!?\n]{8,140})/);
+                if (listMatch) {
+                    const items = listMatch[1].replace(/\band more\b.*$/i, '').replace(/\s+and\s+/g, ', ').split(',')
+                        .map(x => x.trim().replace(/[.;]+$/, '')).filter(x => x.length >= 2 && x.length <= 48 && /^[A-Z]/.test(x) && !nonPickHeadings.test(x));
+                    for (const item of items) {
+                        if (!picks.has(item)) picks.set(item, `Recommended on platform ${cite}`);
+                        if (picks.size >= 8) break;
+                    }
+                }
+            });
+        }
+
+        const lines = [];
+        if (picks.size > 0) {
+            lines.push('### Top Picks Highlighted Across Live Sources');
+            for (const [t, note] of Array.from(picks.entries()).slice(0, 8)) {
+                lines.push(`- **${t}:** ${note}`);
+            }
+            lines.push('\n### Curated Guides & References');
+            orderedSources.slice(0, 4).forEach((src) => {
+                const citeIdx = allSources.indexOf(src);
+                const citeNum = (citeIdx >= 0 ? citeIdx : orderedSources.indexOf(src)) + 1;
+                const { cleanTitle, snippet, pub } = cleanFields(src);
+                const extra = snippet && !snippet.includes('|') && src.sourceType !== 'ENCYCLOPEDIA' ? ` — ${truncateCleanly(snippet, 180)}` : '';
+                lines.push(`- **${cleanTitle}** (${pub}) [${citeNum}]${extra}`);
+            });
+        } else {
+            const primary = orderedSources.find(s => (s.sourceType === 'ENCYCLOPEDIA' || s.sourceType === 'WIKI') && (s.snippet || '').length > 50);
+            if (primary) {
+                const citeIdx = allSources.indexOf(primary);
+                const citeNum = (citeIdx >= 0 ? citeIdx : orderedSources.indexOf(primary)) + 1;
+                const { cleanTitle, snippet } = cleanFields(primary);
+                const lead = snippet.split(/(?<=[.!?])\s+/).slice(0, 3).join(' ').trim();
+                if (lead) lines.push(`### ${cleanTitle}\n${lead} [${citeNum}]\n`);
+            }
+            const rest = orderedSources.filter(s => s !== primary).slice(0, 4);
+            if (rest.length > 0) {
+                lines.push('### Key Findings from Live Web');
+                rest.forEach(src => {
+                    const citeIdx = allSources.indexOf(src);
+                    const citeNum = (citeIdx >= 0 ? citeIdx : orderedSources.indexOf(src)) + 1;
+                    const { cleanTitle, snippet, pub } = cleanFields(src);
+                    const sum = snippet.includes('|') ? (snippet.split('|').find(p => p.trim().length > 40) || '').trim() : truncateCleanly(snippet, 220);
+                    lines.push(`- **${cleanTitle}** (${pub}) [${citeNum}]${sum ? ' — ' + sum : ''}`);
+                });
+            }
+        }
+
+        if (this.lastFailureReason === 'RATE_LIMITED') {
+            lines.push('\n> Built-in cloud AI quota is full. Showing extracted web intelligence — add a free Gemini or Groq key in AI Settings for full generative answers.');
+        } else if (this.lastFailureReason === 'AUTH_ERROR' || this.lastFailureReason === 'NO_KEY') {
+            lines.push('\n> Cloud AI key missing or invalid. Add a free Gemini or Groq key in AI Settings for full generative answers.');
+        }
+        return lines.join('\n');
     }
 
     buildOfflineAnswer(query, cleanContext, sources, pageTitle, pageHost, pageAuthor, pagePublished) {
@@ -1059,40 +1689,34 @@ class FokkAiService {
             return `**Assessment:** ${ev.verdict} (${ev.score}%)\n\n${ev.reason}\n\n- **Source:** ${ev.layer1}\n- **Framing:** ${ev.layer2}\n- **Corroboration:** ${ev.layer3}`;
         }
 
-        // Dynamic Multi-Source Relevance Scoring (Objective TF / Keyword Coverage)
         const queryWords = Array.from(new Set(qLower.split(/[^a-z0-9]+/).filter(w => w && !isFunctionalStopWord(w))));
-
         const scoredSentences = queryWords.length > 0
             ? sentences.map(s => {
                 const lowerS = s.toLowerCase();
-                const hits = queryWords.filter(w => lowerS.includes(w)).length;
-                return { s, hits };
+                return { s, hits: queryWords.filter(w => lowerS.includes(w)).length };
             }).filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits)
             : [];
 
         const scoredSources = queryWords.length > 0
             ? sources.map(src => {
                 const text = `${src.title} ${src.snippet}`.toLowerCase();
-                const hits = queryWords.filter(w => text.includes(w)).length;
-                return { src, hits };
-            }).sort((a, b) => b.hits - a.hits)
-            : sources.map(src => ({ src, hits: 0 }));
+                return { src, hits: queryWords.filter(w => text.includes(w)).length };
+            }).filter(x => x.hits > 0).sort((a, b) => b.hits - a.hits)
+            : [];
 
         const bestPageHits = scoredSentences[0] ? scoredSentences[0].hits : 0;
         const bestSourceHits = scoredSources[0] ? scoredSources[0].hits : 0;
-
-        // If external live sources match more query keywords than the active page context,
-        // or if page context has zero matches for the query, prioritize live web sources!
         const preferLiveSources = sources.length > 0 && (bestSourceHits > bestPageHits || bestPageHits === 0);
 
         if (preferLiveSources) {
-            return 'Based on live sources:\n\n' + scoredSources.slice(0, 3).map(x => `- **${x.src.title}** (${cleanPublisherName(x.src.domain)})${x.src.snippet ? ' — ' + x.src.snippet : ''}`).join('\n');
+            const ordered = scoredSources.length > 0 ? scoredSources.map(x => x.src) : sources;
+            return this.formatSmartLiveSourcesAnswer(qLower, ordered, sources);
         }
         if (scoredSentences.length > 0) {
             return `Based on **${publisher}**:\n\n` + scoredSentences.slice(0, 3).map(x => `- ${x.s.replace(/\.$/, '')}.`).join('\n');
         }
         if (sources.length > 0) {
-            return 'Based on live sources:\n\n' + sources.slice(0, 3).map(s => `- **${s.title}** (${cleanPublisherName(s.domain)})${s.snippet ? ' — ' + s.snippet : ''}`).join('\n');
+            return this.formatSmartLiveSourcesAnswer(qLower, sources, sources);
         }
         if (sentences.length > 0) {
             return `${pageTitle ? `**${pageTitle}** (*${publisher}*)\n\n` : ''}${sentences[0].replace(/\.$/, '')}.\n\n` +

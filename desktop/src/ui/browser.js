@@ -1564,6 +1564,64 @@ function fokkAiRenderSourcesRow(containerEl, sources) {
     });
 }
 
+async function fokkAiExtractLivePageContext(webview) {
+    if (!webview) return null;
+    try {
+        const script = await ipcRenderer.invoke('fokk-get-summarizer-script');
+        return await webview.executeJavaScript(`
+            (function() {
+                try {
+                    if (typeof window.generatePageSummary !== 'function') {
+                        ${script}
+                    }
+                    var sum = typeof window.generatePageSummary === 'function' ? window.generatePageSummary() : null;
+                    var host = window.location.hostname.replace(/^www\\./i, '');
+                    var href = window.location.href || '';
+                    var isYt = /(^|\\.)youtube\\.com$|(^|\\.)youtu\\.be$/i.test(host);
+                    var ctx = '';
+                    var liveTitle = '';
+                    var liveAuthor = '';
+
+                    if (isYt) {
+                        var h1El = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, #title h1 yt-formatted-string, h1.ytd-video-primary-info-renderer, #title h1');
+                        liveTitle = (h1El && h1El.innerText ? h1El.innerText : (document.title || '')).replace(/^\\(\\d+\\)\\s*/, '').replace(/\\s*[-–|]\\s*YouTube\\s*$/i, '').trim();
+                        var chEl = document.querySelector('#owner #channel-name a, ytd-channel-name a, #upload-info #channel-name');
+                        liveAuthor = (chEl && chEl.innerText ? chEl.innerText : '').trim();
+                        var descEl = document.querySelector('#description-inline-expander, ytd-text-inline-expander, #description');
+                        var descText = (descEl && descEl.innerText ? descEl.innerText : '').replace(/\\s+/g, ' ').trim().slice(0, 2500);
+                        var plEl = document.querySelector('ytd-playlist-panel-renderer #header-description h3, ytd-playlist-panel-renderer .title');
+                        var plText = (plEl && plEl.innerText ? plEl.innerText : '').trim();
+                        var parts = [];
+                        if (liveTitle) parts.push('Video Title: ' + liveTitle);
+                        if (liveAuthor) parts.push('Channel: ' + liveAuthor);
+                        if (plText) parts.push('Playlist: ' + plText);
+                        if (descText) parts.push('Description: ' + descText);
+                        ctx = parts.join('\\n');
+                    } else {
+                        var containers = document.querySelectorAll('article,[role="main"],main,.article-body,.post-content,.entry-content,[itemprop="articleBody"]');
+                        var root = null;
+                        for (var i = 0; i < containers.length; i++) {
+                            if (containers[i].querySelectorAll('p').length >= 2) { root = containers[i]; break; }
+                        }
+                        if (!root) root = document.body;
+                        var paras = Array.from(root.querySelectorAll('p, blockquote, h1, h2, [data-testid="tweetText"]'))
+                            .map(function(el) {
+                                return (el.innerText || '').replace(/\\s+/g, ' ').replace(/\\b([B-HJ-Z])\\s+([a-z]{2,})\\b/g, '$1$2').trim();
+                            })
+                            .filter(function(t) { return t.length > 20 && !t.includes('{'); });
+                        ctx = paras.slice(0, 80).join('\\n\\n').slice(0, 10000);
+                    }
+                    return { summary: sum, context: ctx, url: href, host: host, liveTitle: liveTitle, liveAuthor: liveAuthor };
+                } catch (e) {
+                    return { summary: null, context: '', url: window.location.href, host: window.location.hostname, liveTitle: '', liveAuthor: '' };
+                }
+            })();
+        `);
+    } catch (_) {
+        return null;
+    }
+}
+
 async function fokkAiAskQuestion(queryText) {
     const q = String(queryText || '').trim();
     if (!q) return;
@@ -1583,6 +1641,23 @@ async function fokkAiAskQuestion(queryText) {
     `;
     msgsEl.appendChild(turn);
     if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+
+    // Sync live webview URL/title/DOM if user navigated (e.g. YouTube SPA playlist switch) or context is empty
+    const active = typeof getActiveWebview === 'function' ? getActiveWebview() : null;
+    if (active) {
+        const liveUrl = active.getURL() || '';
+        const isHome = !liveUrl || liveUrl.includes('start.html') || liveUrl.startsWith('file://');
+        if (!isHome && (liveUrl !== fokkAiState.url || !fokkAiState.pageContext || /youtube\.com|youtu\.be/i.test(liveUrl))) {
+            const fresh = await fokkAiExtractLivePageContext(active);
+            if (fresh) {
+                fokkAiState.url = fresh.url || liveUrl;
+                fokkAiState.host = fresh.host || fokkAiState.host;
+                fokkAiState.title = fresh.liveTitle || active.getTitle() || (fresh.summary && fresh.summary.title) || fokkAiState.title;
+                if (fresh.liveAuthor) fokkAiState.author = fresh.liveAuthor;
+                if (fresh.context) fokkAiState.pageContext = fresh.context;
+            }
+        }
+    }
 
     const historySnapshot = fokkAiState.chatHistory.slice(-6);
     const res = await ipcRenderer.invoke('fokk-ai-ask', {
@@ -1723,31 +1798,9 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
     // Extract page summary + clean editorial context from active webview
     let summary = null;
     let pageContext = '';
+    let extracted = null;
     try {
-        const script = await ipcRenderer.invoke('fokk-get-summarizer-script');
-        const extracted = await active.executeJavaScript(`
-            (function() {
-                try {
-                    if (typeof window.generatePageSummary !== 'function') {
-                        ${script}
-                    }
-                    var sum = typeof window.generatePageSummary === 'function' ? window.generatePageSummary() : null;
-                    var containers = document.querySelectorAll('article,[role="main"],main,.article-body,.post-content,.entry-content,[itemprop="articleBody"]');
-                    var root = null;
-                    for (var i = 0; i < containers.length; i++) {
-                        if (containers[i].querySelectorAll('p').length >= 2) { root = containers[i]; break; }
-                    }
-                    if (!root) root = document.body;
-                    var paras = Array.from(root.querySelectorAll('p, blockquote, [data-testid="tweetText"]'))
-                        .map(function(el) {
-                            return (el.innerText || '').replace(/\\s+/g, ' ').replace(/\\b([B-HJ-Z])\\s+([a-z]{2,})\\b/g, '$1$2').trim();
-                        })
-                        .filter(function(t) { return t.length > 25 && !t.includes('{'); });
-                    var ctx = paras.slice(0, 80).join('\\n\\n').slice(0, 10000);
-                    return { summary: sum, context: ctx, url: window.location.href, host: window.location.hostname.replace(/^www\\./i, '') };
-                } catch (e) { return { summary: null, context: '', url: window.location.href, host: window.location.hostname }; }
-            })();
-        `);
+        extracted = await fokkAiExtractLivePageContext(active);
         summary = extracted && extracted.summary ? extracted.summary : null;
         pageContext = (extracted && extracted.context) || '';
     } catch (_) {}
@@ -1756,14 +1809,14 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
 
     let host = '';
     try { host = new URL(activeUrl).hostname.replace(/^www\./i, ''); } catch (_) {}
-    const title = (summary && summary.title) || active.getTitle() || 'Article Summary';
+    const title = (extracted && extracted.liveTitle) || active.getTitle() || (summary && summary.title) || 'Article Summary';
     const publisher = fokkAiCleanPublisher(host);
 
     fokkAiState.url = activeUrl;
     fokkAiState.title = title;
     fokkAiState.host = host;
     fokkAiState.publisher = publisher;
-    fokkAiState.author = (summary && (summary.author || (summary.provenance && summary.provenance.author))) || '';
+    fokkAiState.author = (extracted && extracted.liveAuthor) || (summary && (summary.author || (summary.provenance && summary.provenance.author))) || '';
     fokkAiState.published = (summary && (summary.published || (summary.provenance && summary.provenance.published))) || '';
     fokkAiState.pageContext = pageContext;
     fokkAiState.executiveSummary = (summary && (summary.executiveSummary || summary.summary)) || '';
