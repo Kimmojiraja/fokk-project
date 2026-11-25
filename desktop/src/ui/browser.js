@@ -1962,7 +1962,7 @@ if (btnFokkAiCleanPage) {
                 })();
             `);
             if (typeof showToast === 'function') {
-                showToast(removed > 0 ? \`Cleaned \${removed} page nuisances & unlocked scroll\` : 'Scroll unlocked & page cleaned');
+                showToast(removed > 0 ? `Cleaned ${removed} page nuisances & unlocked scroll` : 'Scroll unlocked & page cleaned');
             }
         } catch (_) {}
     };
