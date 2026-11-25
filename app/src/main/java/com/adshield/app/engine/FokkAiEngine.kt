@@ -328,7 +328,10 @@ object FokkAiEngine {
         s = s.replace("&nbsp;", " ")
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
-        return stripEmojis(cleanDropCaps(s)).trim()
+        var cleaned = stripEmojis(cleanDropCaps(s)).trim()
+        // Strip trailing horizontal rules (--- / ***) or orphan bold markers (**) left by truncated/split output
+        cleaned = cleaned.replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "").trim()
+        return cleaned
     }
 
     /**

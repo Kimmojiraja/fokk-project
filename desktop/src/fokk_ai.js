@@ -172,7 +172,8 @@ function sanitizeLlmOutput(raw) {
         .replace(/^let's think step by step[\s\S]*?(\n\n|$)/i, '')
         .replace(/【(\d+)(?:†[^】]*)?】/g, '[$1]')
         .replace(/^\s*(?:\[\d+\]\s*){2,}$/gm, '');
-    return stripEmojis(cleanDropCaps(s)).trim();
+    return stripEmojis(cleanDropCaps(s)).trim()
+        .replace(/(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$/g, '').trim();
 }
 
 function cleanHtmlText(raw) {

@@ -262,6 +262,10 @@ object FokkTunnelEngine {
             val sslFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
             val sslSocket = sslFactory.createSocket(raw, sniHost, node.port, true) as SSLSocket
             sslSocket.soTimeout = ioTimeoutMs
+            val modernProtocols = sslSocket.supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }
+            if (modernProtocols.isNotEmpty()) {
+                sslSocket.enabledProtocols = modernProtocols.toTypedArray()
+            }
             sslSocket.sslParameters = sslSocket.sslParameters.apply {
                 endpointIdentificationAlgorithm = "HTTPS"
             }

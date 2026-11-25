@@ -1756,11 +1756,54 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
     if (msgsEl) msgsEl.innerHTML = '';
     if (emptyEl) emptyEl.classList.remove('hidden');
 
-    fokkAiRenderPrompts(document.getElementById('fokkAiQuickStarters'), [
-        'Summarize this page in 3 concise bullet points',
-        'Who published this and what is the main takeaway?',
-        'Fact-check the key claims and note any missing context'
-    ], false);
+    const isHomePage = !active || !activeUrl || activeUrl.includes('start.html') || activeUrl.startsWith('file://');
+    let quickHost = '';
+    try { quickHost = new URL(activeUrl || '').hostname.replace(/^www\./i, '').toLowerCase(); } catch (_) {}
+    const quickTitle = String((active && active.getTitle && active.getTitle()) || '').toLowerCase();
+    const isMusic = quickHost.includes('spotify') || quickHost.includes('soundcloud') || quickHost.includes('music.youtube') ||
+        ((quickHost.includes('youtube') || quickHost.includes('youtu.be')) && /\b(song|lyrics|official\s+video|music\s+video|audio|mv|ost|remix|cover|album|singer|ft\.?)\b/i.test(quickTitle));
+    const isVideo = quickHost.includes('youtube') || quickHost.includes('youtu.be') || quickHost.includes('vimeo') || quickHost.includes('twitch');
+    const isSocialX = quickHost === 'x.com' || quickHost.endsWith('.x.com') || quickHost.includes('twitter.com') || quickHost.includes('threads.net');
+    const isForum = quickHost.includes('reddit.com') || quickHost.includes('news.ycombinator.com') || quickHost.includes('quora.com');
+    const isShopping = /amazon\.|flipkart\.|ebay\.|bestbuy\.|walmart\.|myntra\./i.test(quickHost) || /\/dp\/|\/product\//i.test(activeUrl || '');
+
+    const contextStarters = isHomePage ? [
+        'What is the biggest breaking news today?',
+        'Latest live sports scores and match results',
+        'Compare two products or topics in a table',
+        'Explain a complex topic simply'
+    ] : isMusic ? [
+        'What is this song about and who are the artists?',
+        'Explain the lyrics, meaning, and themes of this track',
+        'Summarize this video in 3 key takeaways',
+        'Is this video clickbait or does it match its title?'
+    ] : isVideo ? [
+        'Summarize this video in 3 key takeaways',
+        'Fact-check the main claims made in this video',
+        'Who is the creator and what is their main point?',
+        'What are viewers and critics saying about this?'
+    ] : isSocialX ? [
+        'Is this post real or fake/misleading? Fact-check it',
+        'What is the missing context behind this post?',
+        'Who posted this and what is their track record?',
+        'What are the main reactions and counter-arguments?'
+    ] : isForum ? [
+        'What is the top consensus in this thread?',
+        'Summarize the best advice and counter-arguments',
+        'Are the claims in this post actually verified?',
+        'Give me the TL;DR without scrolling'
+    ] : isShopping ? [
+        'What are the real pros, cons, and hidden catches?',
+        'Check independent reviews — is this worth buying?',
+        'Are there any red flags or common complaints?',
+        'Compare this with top alternatives'
+    ] : [
+        'Give me the real answer without SEO fluff',
+        'Fact-check the key claims and check for bias',
+        'Who published this and what is the missing context?',
+        'Summarize this page in 3 concise bullet points'
+    ];
+    fokkAiRenderPrompts(document.getElementById('fokkAiQuickStarters'), contextStarters, false);
 
     // Handle start page gracefully
     if (!active || !activeUrl || activeUrl.includes('start.html') || activeUrl.startsWith('file://')) {
