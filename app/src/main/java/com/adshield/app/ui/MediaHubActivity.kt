@@ -1766,7 +1766,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isGesturesEnabled = prefs.getBoolean(PREF_PULL_TO_REFRESH, true)
         val isFeed = isVerticalVideoFeedUrl(currentUrl) || customView != null
         val isStart = currentUrl.contains("fokk_start.html") || currentUrl.isBlank() || currentUrl == "about:blank"
-        val atTop = !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
+        val atTop = !isDualDeckMode && !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
         if (binding.swipeRefreshLayout.isEnabled != atTop) {
             binding.swipeRefreshLayout.isEnabled = atTop
         }
@@ -10512,6 +10512,8 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             val secondaryWebView = secondaryTab?.webView
 
+            binding.swipeRefreshLayout.isRefreshing = false
+            binding.swipeRefreshLayout.isEnabled = false
             binding.splitDivider.visibility = View.VISIBLE
             binding.tabContainerSecondary.visibility = View.VISIBLE
             binding.tabContainerSecondary.removeAllViews()
@@ -10594,15 +10596,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
+                        binding.swipeRefreshLayout.isEnabled = false
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val totalHeight = binding.mainContentLayout.height.toFloat()
-                        if (totalHeight > 200) {
+                        val containerH = binding.dualDeckContainer.height.toFloat()
+                        val dividerH = binding.splitDivider.height.toFloat()
+                        val availH = containerH - dividerH
+                        if (availH > 200f) {
                             val loc = IntArray(2)
-                            binding.mainContentLayout.getLocationOnScreen(loc)
-                            val relativeY = (event.rawY - loc[1]).coerceIn(totalHeight * 0.22f, totalHeight * 0.78f)
-                            val weightTop = relativeY / totalHeight
+                            binding.dualDeckContainer.getLocationOnScreen(loc)
+                            val relativeY = (event.rawY - loc[1] - (dividerH * 0.5f)).coerceIn(availH * 0.15f, availH * 0.85f)
+                            val weightTop = relativeY / availH
                             val weightBottom = 1.0f - weightTop
 
                             val pTop = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
@@ -10612,6 +10617,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 pBottom.weight = weightBottom
                                 binding.tabContainer.layoutParams = pTop
                                 binding.tabContainerSecondary.layoutParams = pBottom
+                                binding.dualDeckContainer.requestLayout()
                             }
                         }
                         true
@@ -10628,6 +10634,14 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.splitDivider.visibility = View.GONE
             binding.tabContainerSecondary.visibility = View.GONE
             binding.tabContainerSecondary.removeAllViews()
+            (binding.tabContainer.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.weight = 1.0f
+                binding.tabContainer.layoutParams = it
+            }
+            (binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams)?.let {
+                it.weight = 1.0f
+                binding.tabContainerSecondary.layoutParams = it
+            }
 
             val secondaryTab = tabs.getOrNull(secondaryTabIndex)
             val secondaryWebView = secondaryTab?.webView
@@ -10639,14 +10653,17 @@ open class MediaHubActivity : AppCompatActivity() {
             // Ensure the active tab's WebView is cleanly attached to primary tabContainer and visible
             val activeWv = activeTab?.webView
             if (activeWv != null) {
-                (activeWv.parent as? ViewGroup)?.removeView(activeWv)
                 activeWv.visibility = View.VISIBLE
-                activeWv.layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-                binding.tabContainer.removeAllViews()
-                binding.tabContainer.addView(activeWv)
+                if (activeWv.parent !== binding.tabContainer) {
+                    (activeWv.parent as? ViewGroup)?.removeView(activeWv)
+                    activeWv.layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    binding.tabContainer.removeAllViews()
+                    binding.tabContainer.addView(activeWv)
+                }
+                binding.swipeRefreshLayout.isEnabled = (activeWv.scrollY <= 0)
                 activeWv.requestLayout()
             }
 
