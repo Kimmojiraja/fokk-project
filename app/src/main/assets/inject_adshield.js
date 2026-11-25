@@ -993,22 +993,31 @@
     // guard is scoped to these tracked elements and is cleared before explicit
     // native pause controls run, so unrelated media and user controls still work.
     const fokkBackgroundMedia = new Set();
-    // Track playlist/queue items that begin after the browser has already been
-    // backgrounded, so a normal next-track transition does not end the session.
+    // Track active media elements (even if Chromium pauses them milliseconds before onPause fires)
     document.addEventListener('play', function(event) {
         const media = event.target;
-        if (window.__fokk_is_background && media instanceof HTMLMediaElement && !media.ended) {
-            fokkBackgroundMedia.add(media);
+        if (media instanceof HTMLMediaElement && !media.ended) {
+            media._fokkWasPlaying = true;
+            media._fokkUserPaused = false;
+            if (window.__fokk_is_background) {
+                fokkBackgroundMedia.add(media);
+            }
         }
     }, true);
 
     window.__fokk_beginBackgroundPlayback = function() {
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
-            // ONLY track media that was actively playing (!media.paused && !media.ended)
-            // NEVER resume media that the user explicitly paused!
-            if (!media.paused && !media.ended && media.currentTime > 0) {
+            // Track media that is playing OR was actively playing just before the background transition
+            // Never resume media that the user explicitly paused in foreground.
+            if (!media.ended && !media._fokkUserPaused && (!media.paused || (media._fokkWasPlaying && media.currentTime > 0))) {
                 fokkBackgroundMedia.add(media);
+                if (media.paused) {
+                    try {
+                        const p = media.play();
+                        if (p && typeof p.catch === 'function') p.catch(function() {});
+                    } catch (e) {}
+                }
             }
         });
         window.__fokk_is_background = true;
@@ -1019,11 +1028,12 @@
         HTMLMediaElement.prototype.pause = function() {
             if (!window.__fokk_is_background) {
                 this._fokkWasPlaying = false;
+                this._fokkUserPaused = true;
                 fokkBackgroundMedia.delete(this);
                 return originalPause.apply(this, arguments);
             }
             if (fokkBackgroundMedia.has(this) && !this.ended) {
-                // Background playback is active: suppress automatic suspension pauses from browser
+                // Background playback is active: suppress automatic suspension pauses from browser/site
                 return;
             }
             return originalPause.apply(this, arguments);
@@ -1033,12 +1043,18 @@
         let hasLiveMedia = false;
         window.__fokk_is_background = true;
         Array.from(fokkBackgroundMedia).forEach(function(media) {
-            if (media.ended || media.paused) {
+            if (media.ended || media._fokkUserPaused) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
             if (!media.isConnected) return;
+            if (media.paused) {
+                try {
+                    const p = media.play();
+                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                } catch (e) {}
+            }
         });
         return hasLiveMedia;
     };
@@ -1046,6 +1062,11 @@
         window.__fokk_is_background = false;
     };
     window.__fokk_endBackgroundPlayback = function() {
+        fokkBackgroundMedia.forEach(function(media) {
+            media._fokkUserPaused = true;
+            media._fokkWasPlaying = false;
+        });
+        fokkBackgroundMedia.clear();
         window.__fokk_returnToForeground();
     };
 

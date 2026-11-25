@@ -10,7 +10,10 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Structured evidence point tagged by factual nature.
@@ -60,34 +63,105 @@ data class FokkAiAnalysis(
     val aiSyntheticMarkers: String = ""
 )
 
+enum class InferenceFailureReason {
+    NONE,
+    NO_KEY,
+    RATE_LIMITED,
+    AUTH_ERROR,
+    NETWORK_ERROR
+}
+
+private data class AiEndpointSlot(
+    val id: String,
+    val label: String,
+    val endpoint: String,
+    val apiKey: String,
+    val model: String,
+    val isOpenRouter: Boolean = false,
+    val disableReasoning: Boolean = false,
+    val supportsVision: Boolean = false,
+    val tier: Int = 1
+)
+
+private data class CachedQaResponse(
+    val answer: String,
+    val followUps: List<String>,
+    val cachedAtMs: Long
+)
+
+private data class CachedPageAnalysis(
+    val analysis: FokkAiAnalysis,
+    val cachedAtMs: Long
+)
+
 /**
- * High-performance, multi-source AI inference engine for Fokk Browser.
- * Features verified fast multi-provider failover across Google Gemini and OpenRouter,
- * conversational multi-turn memory, clean structured synthesis, and smart offline fallback.
+ * High-performance, multi-org load-balanced AI inference engine for Fokk Browser.
+ * Features round-robin routing across Groq, GitHub Models, Mistral AI, Zhipu, OpenRouter, and Google Gemini,
+ * per-slot circuit breakers on 429/401, response caching for high browser traffic, and smart offline synthesis.
  */
 object FokkAiEngine {
 
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
-    private const val DEFAULT_READ_TIMEOUT = 16000
+    private const val DEFAULT_READ_TIMEOUT = 18000
+    private const val RESPONSE_CACHE_TTL_MS = 5 * 60 * 1000L
+    private const val ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000L
 
-    // Verified active, high-intelligence OpenRouter models ordered by reasoning depth, factual accuracy, and latency.
+    @Volatile
+    var lastInferenceFailureReason: InferenceFailureReason = InferenceFailureReason.NONE
+        private set
+
+    @Volatile
+    var lastUsedProviderLabel: String = ""
+        private set
+
+    private val slotCooldownUntil = ConcurrentHashMap<String, Long>()
+    private val tier1Cursor = AtomicInteger(0)
+
+    private val qaResponseCache: MutableMap<String, CachedQaResponse> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedQaResponse>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedQaResponse>?): Boolean = size > 50
+        }
+    )
+
+    private val analysisCache: MutableMap<String, CachedPageAnalysis> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, CachedPageAnalysis>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPageAnalysis>?): Boolean = size > 25
+        }
+    )
+
+    // High-intelligence OpenRouter models when using a custom/paid OpenRouter key
+    private val PAID_OPENROUTER_MODELS = listOf(
+        "google/gemini-2.5-flash",
+        "google/gemini-2.0-flash-001",
+        "meta-llama/llama-3.3-70b-instruct",
+        "google/gemma-4-31b-it:free",
+        "openrouter/free"
+    )
+
+    // Verified active free OpenRouter models ordered by synthesis quality and latency
     private val FAILOVER_MODELS = listOf(
-        "nvidia/nemotron-3.5-lightning:free",
+        "google/gemma-4-31b-it:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "nvidia/nemotron-3.5-super-vl:free",
-        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        "google/gemma-4-31b-it:free"
+        "nvidia/nemotron-3.5-lightning:free",
+        "inclusionai/ling-3.2-flash:free",
+        "openrouter/free"
     )
 
     private val VISION_MODELS = listOf(
         "nvidia/nemotron-3.5-super-vl:free",
-        "google/gemini-2.0-flash-exp:free",
-        "google/gemini-2.0-flash-lite-preview-02-05:free"
+        "google/gemini-2.0-flash-exp:free"
     )
 
     private val GEMINI_MODELS = listOf(
         "gemini-2.5-flash",
-        "gemini-2.0-flash"
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite"
+    )
+
+    private val GROQ_MODELS = listOf(
+        "openai/gpt-oss-120b",
+        "qwen/qwen3.8-27b",
+        "openai/gpt-oss-20b"
     )
 
     private const val BUILTIN_FALLBACK_OR_KEY = "c2stb3ItdjEtM2U1M2U2YmViZTc2M2ZiOGZjYzE3M2NmMjg0NzFjNjM5MDJjZGZjZWEyMGNlMjhmYmY1ODdiZWRiNDgzM2YwMw=="
@@ -102,7 +176,7 @@ object FokkAiEngine {
     )
 
     /**
-     * Resolves the active AI API key (custom user key, build configuration, or built-in fallback).
+     * Resolves the primary user/build API key if explicitly configured, else OpenRouter built-in fallback.
      */
     fun resolveApiKey(context: Context): String {
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
@@ -110,11 +184,114 @@ object FokkAiEngine {
         if (customKey.isNotBlank()) return customKey
 
         if (BuildConfig.FOKK_AI_KEY.isNotBlank()) return BuildConfig.FOKK_AI_KEY
+        if (BuildConfig.FOKK_AI_OPENROUTER_KEY.isNotBlank()) return BuildConfig.FOKK_AI_OPENROUTER_KEY
 
         return try {
             String(Base64.decode(BUILTIN_FALLBACK_OR_KEY, Base64.DEFAULT), StandardCharsets.UTF_8).trim()
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    /**
+     * Returns true if the user or build config supplied a dedicated key (not just built-in fallback).
+     */
+    fun hasCustomOrBuildKey(context: Context): Boolean {
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val customKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        return customKey.isNotBlank() ||
+            BuildConfig.FOKK_AI_KEY.isNotBlank() ||
+            BuildConfig.FOKK_AI_GROQ_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_GITHUB_KEY.isNotBlank() ||
+            BuildConfig.FOKK_AI_MISTRAL_KEYS.isNotBlank()
+    }
+
+    /**
+     * Persists or clears a user-provided API key (Gemini AIza..., Groq gsk_..., GitHub github_pat_..., or OpenRouter sk-or-...).
+     */
+    fun saveCustomApiKey(context: Context, rawKey: String) {
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        prefs.edit().putString("fokk_ai_api_key", rawKey.trim()).apply()
+        lastInferenceFailureReason = InferenceFailureReason.NONE
+        slotCooldownUntil.clear()
+    }
+
+    /**
+     * Builds the ordered multi-organization load-balanced inference pool from BuildConfig keys.
+     */
+    private fun buildMultiOrgPool(needVision: Boolean): List<AiEndpointSlot> {
+        val slots = mutableListOf<AiEndpointSlot>()
+
+        val groqKeys = BuildConfig.FOKK_AI_GROQ_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val githubKey = BuildConfig.FOKK_AI_GITHUB_KEY.trim()
+        val mistralKeys = BuildConfig.FOKK_AI_MISTRAL_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
+        val zhipuKey = BuildConfig.FOKK_AI_ZHIPU_KEY.trim()
+        val orKey = BuildConfig.FOKK_AI_OPENROUTER_KEY.trim().ifBlank {
+            runCatching {
+                String(Base64.decode(BUILTIN_FALLBACK_OR_KEY, Base64.DEFAULT), StandardCharsets.UTF_8).trim()
+            }.getOrDefault("")
+        }
+
+        // Tier 1: Interleaved across verified high-accuracy orgs for high-concurrency round-robin balancing
+        groqKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("groq_${idx}_120b", "Groq · GPT-OSS-120B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-120b", tier = 1))
+        }
+        mistralKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 1))
+        }
+        groqKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("groq_${idx}_qwen", "Groq · Qwen-3.8-27B", "https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", tier = 1))
+        }
+
+        // Tier 2: High-throughput fast & backup orgs
+        groqKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("groq_${idx}_20b", "Groq · GPT-OSS-20B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-20b", tier = 2))
+        }
+        mistralKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("mistral_${idx}_8b", "Mistral · Ministral-8B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-8b-latest", tier = 2))
+        }
+        if (githubKey.isNotBlank()) {
+            slots.add(AiEndpointSlot("gh_gpt41mini", "GitHub · GPT-4.1-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1-mini", supportsVision = true, tier = 2))
+            slots.add(AiEndpointSlot("gh_gpt41", "GitHub · GPT-4.1", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1", supportsVision = true, tier = 2))
+            slots.add(AiEndpointSlot("gh_llama70b", "GitHub · Llama-3.3-70B", "https://models.github.ai/inference/chat/completions", githubKey, "meta/llama-3.3-70b-instruct", tier = 2))
+            slots.add(AiEndpointSlot("gh_gpt4omini", "GitHub · GPT-4o-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4o-mini", supportsVision = true, tier = 2))
+        }
+        if (zhipuKey.isNotBlank()) {
+            slots.add(AiEndpointSlot("zhipu_glm45", "Zhipu · GLM-4.5-Flash", "https://open.bigmodel.cn/api/paas/v4/chat/completions", zhipuKey, "glm-4.5-flash", tier = 2))
+        }
+        if (orKey.isNotBlank()) {
+            val orModels = if (needVision) VISION_MODELS else FAILOVER_MODELS
+            orModels.forEach { m ->
+                val disableReas = m != "openrouter/free" && !m.startsWith("google/gemma")
+                slots.add(AiEndpointSlot("or_$m", "OpenRouter · $m", "https://openrouter.ai/api/v1/chat/completions", orKey, m, isOpenRouter = true, disableReasoning = disableReas, supportsVision = needVision, tier = 2))
+            }
+        }
+
+        return if (needVision) slots.filter { it.supportsVision } else slots
+    }
+
+    /**
+     * Returns a human-readable label for the currently active inference backend.
+     */
+    fun getActiveProviderLabel(context: Context): String {
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val customKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        if (customKey.isNotBlank()) {
+            return when {
+                customKey.startsWith("AIza", ignoreCase = true) -> "Custom · Google Gemini"
+                customKey.startsWith("gsk_", ignoreCase = true) -> "Custom · Groq Cloud"
+                customKey.startsWith("github_pat_", ignoreCase = true) -> "Custom · GitHub Models"
+                else -> "Custom · OpenRouter"
+            }
+        }
+        val pool = buildMultiOrgPool(needVision = false)
+        val activeOrgs = pool.map { it.label.substringBefore(" · ") }.distinct()
+        return if (activeOrgs.size > 1) {
+            "Multi-Org Pool (${activeOrgs.take(3).joinToString(" + ")})"
+        } else if (lastUsedProviderLabel.isNotBlank()) {
+            lastUsedProviderLabel
+        } else {
+            activeOrgs.firstOrNull() ?: "Offline Smart Extraction"
         }
     }
 
@@ -140,6 +317,8 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
+        // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
+        s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         // Strip any unescaped or leaked raw HTML tags, anchors, fonts, and entities
@@ -165,8 +344,15 @@ object FokkAiEngine {
         pageAuthor: String = "",
         pagePublished: String = ""
     ): FokkAiAnalysis = withContext(Dispatchers.IO) {
-        val apiKey = resolveApiKey(context)
         val cleanContext = cleanDropCaps(pageContext)
+        val analysisCacheKey = "${pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(600).hashCode()}|${externalSources.size}"
+        analysisCache[analysisCacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.cachedAtMs <= ANALYSIS_CACHE_TTL_MS) {
+                return@withContext entry.analysis
+            }
+        }
+
+        val apiKey = resolveApiKey(context)
 
         val systemPrompt = buildString {
             append("You are Fokk AI, a premium reading and verification assistant inside Fokk Browser.\n")
@@ -224,10 +410,20 @@ object FokkAiEngine {
             "Summarize and audit this page: '$pageTitle' on $pageHost."
         }
 
-        val rawAnswer = queryInferencePipeline(apiKey, systemPrompt, userQuery)
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val rawAnswer = queryInferencePipeline(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            userQuery = userQuery,
+            isCustomKey = hasCustomOrBuildKey(context),
+            explicitCustomKey = userCustomKey
+        )
 
         if (rawAnswer.isNotBlank()) {
-            parseAnalysisOutput(rawAnswer, externalSources, pageTitle, pageHost, cleanContext)
+            val parsed = parseAnalysisOutput(rawAnswer, externalSources, pageTitle, pageHost, cleanContext)
+            analysisCache[analysisCacheKey] = CachedPageAnalysis(parsed, System.currentTimeMillis())
+            parsed
         } else {
             synthesizeOfflineAnalysis(pageTitle, pageHost, cleanContext, externalSources, pageAuthor, pagePublished)
         }
@@ -251,6 +447,7 @@ object FokkAiEngine {
         attachedImageBase64: String? = null
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
+        val isCustomKey = hasCustomOrBuildKey(context)
         val cleanContext = cleanDropCaps(pageContext)
 
         val isInternalPage = pageTitle.equals("Fokk", ignoreCase = true) ||
@@ -261,23 +458,33 @@ object FokkAiEngine {
                 pageUrl.contains("fokk_about.html") ||
                 pageUrl.startsWith("file://")
 
+        val qaCacheKey = if (conversationHistory.isEmpty() && attachedImageBase64.isNullOrBlank()) {
+            "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${externalSources.size}"
+        } else ""
+        if (qaCacheKey.isNotEmpty()) {
+            qaResponseCache[qaCacheKey]?.let { cached ->
+                if (System.currentTimeMillis() - cached.cachedAtMs <= RESPONSE_CACHE_TTL_MS) {
+                    return@withContext Pair(cached.answer, cached.followUps)
+                }
+            }
+        }
+
         val now = java.util.Date()
         val fullDateTimeStr = java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a (z)", Locale.US).format(now)
 
         val systemPrompt = buildString {
-            append("You are Fokk AI, an advanced real-time AI research assistant built into Fokk Browser.\n")
+            append("You are Fokk AI, a flagship research, discovery, and synthesis assistant built into Fokk Browser.\n")
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
-            append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION (NON-NEGOTIABLE):\n")
-            append("   - NEVER fabricate, invent, or guess details, names, transfers, player positions, injury timelines, election outcomes, or future events.\n")
-            append("   - ONLY assert factual claims that are directly confirmed by the provided LIVE WEB SOURCES or verified consensus facts.\n")
-            append("   - If a specific detail (e.g. backup players, medical return date, transfer fee) is not confirmed in the sources, EXPLICITLY state that it is unconfirmed or not currently reported, rather than guessing plausible-sounding names or dates.\n")
-            append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold (e.g. NEVER claim an outfield defender is a goalkeeper or has played in goal).\n")
-            append("   - ZERO FUTURE SPECULATION: Never project, extrapolate, or invent future events or timelines beyond what is explicitly cited in official sources.\n")
-            append("   - CORRECTION & SCRUTINY: If the user challenges or questions a claim from a prior turn (e.g. 'He is not part of Arsenal isn't he?', 'Is that really true?'), critically re-examine all claims against the LIVE WEB SOURCES. NEVER blindly repeat prior assistant claims if they were unverified or erroneous. Acknowledge and rectify inaccuracies immediately, and provide only confirmed facts.\n\n")
+            append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
+            append("   - NEVER fabricate, invent, or guess unverified figures, player rosters, medical/injury dates, election outcomes, or future events.\n")
+            append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge.\n")
+            append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
+            append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold.\n")
+            append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
-            append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks an open-domain or general knowledge question (asking who an official is, asking about an external event, sports team, scientific or factual question while browsing an unrelated webpage), synthesize your answer directly and exclusively from the LIVE WEB SOURCES and verified knowledge. NEVER contaminate or hallucinate facts from the ACTIVE WEBPAGE CONTEXT into an unrelated open-domain question.\n")
-            append("   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user specifically asks about the active webpage (summaries, author arguments, claims, page facts), ground your answer in the ACTIVE WEBPAGE CONTEXT and corroborate with external sources.\n\n")
+            append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user asks about the current webpage (summaries, claims, author, facts, \"this song/video/page\"), treat ACTIVE WEBPAGE CONTEXT (Title, Site/Channel, URL, and Page Content) as primary ground truth. Only cite LIVE WEB SOURCES that clearly match the exact title, video, song, or entity in ACTIVE WEBPAGE CONTEXT—completely ignore any external source about a different song, video, channel, or unrelated topic.\n\n")
             if (!isInternalPage) {
                 append("ACTIVE WEBPAGE CONTEXT:\n")
                 if (pageTitle.isNotBlank()) append("Title: $pageTitle\n")
@@ -292,12 +499,13 @@ object FokkAiEngine {
                 append("CONTEXT: The user is asking an open-domain web / knowledge question.\n\n")
             }
             if (externalSources.isNotEmpty()) {
-                append("\nLIVE WEB SOURCES (News, Journalism & Real-time Web):\n")
+                append("\nLIVE WEB SOURCES (Real-time Web, Guides & Journalism):\n")
                 externalSources.forEachIndexed { i, s ->
                     val typeTag = when (s.sourceType) {
                         "NEWS" -> "[News]"
                         "SOCIAL" -> "[Social Media]"
-                        "WIKI" -> "[Reference]"
+                        "ENCYCLOPEDIA" -> "[Reference]"
+                        "FACT_DB" -> "[FactDB]"
                         else -> "[Web]"
                     }
                     append("[${i + 1}] $typeTag ${s.title} (${s.domain})")
@@ -305,30 +513,34 @@ object FokkAiEngine {
                     append("\n")
                 }
             }
-            append("\nSTYLE & SYNTHESIS STANDARDS:\n")
-            append("- Directly answer what the user asked in the very first sentence. Be precise, objective, and authoritative.\n")
-            append("- NEVER output placeholder tokens like '[name]', '[number]', '[insert name]', or bracketed placeholders.\n")
-            append("- Prioritize verified journalism, primary reporting, and official club/institution rosters for core factual grounding.\n")
-            append("- If information is incomplete or unverified, state the limits of confirmed knowledge honestly. Epistemic accuracy is strictly preferred over conjecture.\n")
-            append("- If the user asks 'what is this' or 'summarize', give a crisp, clear synthesis in your own words.\n")
-            append("- If the user asks 'who posted it' or 'who wrote this', clearly state the publisher/site, author/byline (if known), and who/what the piece is about.\n")
-            append("- Never cite internal browser pages as an external source for real-world topics.\n")
-            append("- Use clean, readable markdown: short paragraphs, **bold key phrases**, and concise bullet points only when helpful.\n")
-            append("- INLINE CITATIONS ONLY: Cite external web sources naturally in-line like [1] or [2] immediately following the statement they support (e.g. 'David Raya is the first-choice goalkeeper [1]'). NEVER dump a standalone list of brackets like '[1] [2] [3]' or '[1] [2] [3] [4] [5]' on a separate line at the end of your answer.\n")
-            append("- ROSTER INTEGRITY: Never confuse outfield defenders/midfielders with goalkeepers. Never claim a defender played in goal unless an official match record in the sources explicitly records it.\n")
-            append("- TOPIC & COHERENCE INTEGRITY (CRITICAL): Maintain strict topic coherence with the conversation. If the ongoing conversation is about a specific sports team, club, person, or organization (e.g., Arsenal FC, Kai Havertz), ONLY answer about that specific subject. NEVER list, summarize, or output bullet points about completely unrelated sports, leagues, or companies (e.g. MLS, NBA basketball, NFL) even if an external search snippet mentions them. If an external source is off-topic, silently ignore it completely.\n")
-            append("- CONVERSATIONAL CONTINUITY & FACT RETRIEVAL: Understand follow-up inquiries in the full context of prior turns. If the user asks 'what about other players' or 'I mean arsenal players', understand they are asking about other players of that specific club (e.g. Bukayo Saka, Martin Ødegaard, Declan Rice, William Saliba). Answer with verified factual knowledge about those players' contracts/salaries rather than claiming there is no information.\n")
-            append("- Keep the tone calm, intelligent, and concise. Avoid repeating previous answers.\n")
-            append("- Strictly ZERO emojis anywhere in your response.\n")
+            append("\nSYNTHESIS & QUALITY STANDARDS (MUST DELIVER TOP-TIER ANSWER QUALITY):\n")
+            append("- RECOMMENDATION, WATCHLIST & COMPARISON QUERIES (CRITICAL):\n")
+            append("  When asked for best movies, web series, shows, apps, products, books, places, or tools:\n")
+            append("  * NEVER merely list article headlines, publisher names, or link titles (e.g., never write '15 best movies on Hotstar - GQ India').\n")
+            append("  * DIRECTLY RECOMMEND 5 to 8 standout specific titles/items synthesized from the sources and verified knowledge.\n")
+            append("  * Organize recommendations cleanly under crisp markdown subheadings by category/genre/language (e.g., '### Top Indian Web Series', '### Acclaimed Movies', '### International Hits').\n")
+            append("  * Format each pick as: `- **Title:** 1-2 crisp sentences covering the premise, genre, tone, and why it is worth watching.`\n")
+            append("  * STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only cite cast or platform details confirmed in LIVE WEB SOURCES or completely certain from verified facts; if uncertain of an actor, describe the premise without inventing cast.\n")
+            append("  * Include critic/audience consensus, awards, or platform availability where relevant.\n")
+            append("- DIRECTNESS & CLARITY: Answer the user's question directly in the very first sentence. Never write filler preamble or placeholder tokens like '[name]'.\n")
+            append("- TECHNICAL / HOW-TO / EXPLANATIONS: Give clear, structured steps or intuitive plain-English explanations with concrete examples.\n")
+            append("- WEBPAGE SUMMARIES / AUTHORSHIP: Synthesize in fresh, incisive prose in your own words rather than copying raw sentences.\n")
+            append("- TOPIC COHERENCE: Maintain strict focus on the user's subject and conversation thread. Silently ignore off-topic search snippets.\n")
+            append("- INLINE CITATIONS: Cite live sources naturally inline like [1] or [2] immediately after a supported fact. Never dump standalone bracket rows like '[1] [2] [3]' on their own line.\n")
+            append("- FORMAT: Use crisp markdown (`###` section headers, **bold key phrases**, clean bullet points). Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
         }
 
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val rawAnswer = queryInferencePipeline(
             apiKey = apiKey,
             systemPrompt = systemPrompt,
             userQuery = userQuery,
             conversationHistory = conversationHistory,
-            attachedImageBase64 = attachedImageBase64
+            attachedImageBase64 = attachedImageBase64,
+            isCustomKey = isCustomKey,
+            explicitCustomKey = userCustomKey
         )
 
         val cleanAnswer = if (rawAnswer.isNotBlank()) {
@@ -341,7 +553,8 @@ object FokkAiEngine {
                 pageTitle = pageTitle,
                 pageHost = pageHost,
                 pageAuthor = pageAuthor,
-                pagePublished = pagePublished
+                pagePublished = pagePublished,
+                failureReason = lastInferenceFailureReason
             )
         }
 
@@ -356,12 +569,21 @@ object FokkAiEngine {
             buildContextualFollowUps(pageTitle, userQuery)
         }
 
+        if (qaCacheKey.isNotEmpty() && rawAnswer.isNotBlank() && answerText.isNotBlank()) {
+            qaResponseCache[qaCacheKey] = CachedQaResponse(answerText, followUps, System.currentTimeMillis())
+        }
+
         Pair(answerText, followUps)
     }
 
     private fun buildContextualFollowUps(pageTitle: String, lastQuery: String): List<String> {
         val qLower = lastQuery.lowercase(Locale.ROOT)
         val list = mutableListOf<String>()
+        if (Regex("""\b(best|top|movie|movies|series|show|shows|watch|recommend)\b""").containsMatchIn(qLower)) {
+            list.add("Which of these are thrillers or crime dramas?")
+            list.add("What are the top rated comedy or family picks?")
+            return list
+        }
         if (!qLower.contains("takeaway") && !qLower.contains("summary")) {
             list.add("What are the key takeaways in 3 bullet points?")
         }
@@ -374,48 +596,206 @@ object FokkAiEngine {
         return list.take(2)
     }
 
+    private fun isSlotReady(slotId: String): Boolean {
+        val until = slotCooldownUntil[slotId] ?: return true
+        return System.currentTimeMillis() >= until
+    }
+
+    private fun markSlotCooldown(slotId: String, httpCode: Int, errBody: String) {
+        val cooldownMs = when {
+            httpCode == 401 || httpCode == 402 || httpCode == 403 -> 60 * 60 * 1000L
+            httpCode == 429 && (errBody.contains("free-models-per-day", true) || errBody.contains("daily", true)) -> 15 * 60 * 1000L
+            httpCode == 429 -> 90 * 1000L
+            else -> 45 * 1000L
+        }
+        slotCooldownUntil[slotId] = System.currentTimeMillis() + cooldownMs
+    }
+
     /**
-     * Tries available API endpoints with fast failover.
+     * Tries user custom key first (if provided), then round-robin load balances across the multi-org pool
+     * (Groq, GitHub Models, Mistral AI, Zhipu, OpenRouter) with per-slot circuit breakers.
      */
     private fun queryInferencePipeline(
         apiKey: String,
         systemPrompt: String,
         userQuery: String,
         conversationHistory: List<Pair<String, String>> = emptyList(),
-        attachedImageBase64: String? = null
+        attachedImageBase64: String? = null,
+        isCustomKey: Boolean = false,
+        explicitCustomKey: String = ""
     ): String {
-        if (apiKey.isBlank()) return ""
+        lastInferenceFailureReason = InferenceFailureReason.NONE
 
-        // Direct Google Gemini API if user provided an AIza key
-        if (apiKey.startsWith("AIza", ignoreCase = true)) {
-            for (model in GEMINI_MODELS) {
-                val geminiResp = callGeminiDirectApi(apiKey, systemPrompt, userQuery, conversationHistory, model, attachedImageBase64)
-                if (geminiResp.isNotBlank()) return geminiResp
-            }
-        }
-
-        val modelsToTry = if (!attachedImageBase64.isNullOrBlank()) VISION_MODELS else FAILOVER_MODELS
-
-        // OpenRouter inference with verified fast models + future-proof free router fallback
-        for (model in modelsToTry) {
-            val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma")
-            val resp = callOpenRouterEndpoint(
-                apiKey = apiKey,
+        // 1. User-entered custom key (or explicit single BuildConfig.FOKK_AI_KEY)
+        val dedicatedKey = explicitCustomKey.trim().ifBlank { BuildConfig.FOKK_AI_KEY.trim() }
+        if (dedicatedKey.isNotBlank()) {
+            val singleResp = querySingleProviderKey(
+                key = dedicatedKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
-                model = model,
                 conversationHistory = conversationHistory,
-                disableReasoning = disableReasoning,
-                attachedImageBase64 = attachedImageBase64
+                attachedImageBase64 = attachedImageBase64,
+                isCustomKey = isCustomKey
             )
-            if (resp.isNotBlank()) return resp
+            if (singleResp.isNotBlank()) return singleResp
+        }
+
+        // 2. Multi-Org Load-Balanced Pool (Groq + GitHub Models + Mistral + Zhipu + OpenRouter)
+        val needVision = !attachedImageBase64.isNullOrBlank()
+        val allSlots = buildMultiOrgPool(needVision)
+        if (allSlots.isEmpty() && dedicatedKey.isBlank() && apiKey.isBlank()) {
+            lastInferenceFailureReason = InferenceFailureReason.NO_KEY
+            return ""
+        }
+
+        val tier1 = allSlots.filter { it.tier == 1 }
+        val tier2 = allSlots.filter { it.tier != 1 }
+
+        // Rotate Tier 1 starting slot round-robin so browser queries spread load across orgs
+        val orderedSlots = buildList {
+            if (tier1.isNotEmpty()) {
+                val start = Math.floorMod(tier1Cursor.getAndIncrement(), tier1.size)
+                for (i in tier1.indices) {
+                    add(tier1[(start + i) % tier1.size])
+                }
+            }
+            addAll(tier2)
+        }
+
+        for (slot in orderedSlots) {
+            if (!isSlotReady(slot.id)) continue
+            val (resp, code, errText) = callOpenAiCompatibleEndpoint(
+                endpoint = slot.endpoint,
+                apiKey = slot.apiKey,
+                systemPrompt = systemPrompt,
+                userQuery = userQuery,
+                model = slot.model,
+                conversationHistory = conversationHistory,
+                disableReasoning = slot.disableReasoning,
+                attachedImageBase64 = if (slot.supportsVision) attachedImageBase64 else null,
+                isOpenRouter = slot.isOpenRouter
+            )
+            if (resp.isNotBlank()) {
+                lastUsedProviderLabel = slot.label
+                lastInferenceFailureReason = InferenceFailureReason.NONE
+                return resp
+            }
+            if (code != HttpURLConnection.HTTP_OK) {
+                markSlotCooldown(slot.id, code, errText)
+                // If an entire OpenRouter key hit daily cap, put all OpenRouter slots on cooldown immediately
+                if (slot.isOpenRouter && code == 429 &&
+                    (errText.contains("free-models-per-day", true) || errText.contains("openrouter_free_tier_daily", true))
+                ) {
+                    orderedSlots.filter { it.isOpenRouter }.forEach { markSlotCooldown(it.id, 429, errText) }
+                }
+            }
         }
 
         return ""
     }
 
+    private fun querySingleProviderKey(
+        key: String,
+        systemPrompt: String,
+        userQuery: String,
+        conversationHistory: List<Pair<String, String>>,
+        attachedImageBase64: String?,
+        isCustomKey: Boolean
+    ): String {
+        if (key.startsWith("AIza", ignoreCase = true)) {
+            for (model in GEMINI_MODELS) {
+                val (resp, shouldStop) = callGeminiDirectApi(
+                    apiKey = key,
+                    systemPrompt = systemPrompt,
+                    userQuery = userQuery,
+                    conversationHistory = conversationHistory,
+                    model = model,
+                    attachedImageBase64 = attachedImageBase64
+                )
+                if (resp.isNotBlank()) {
+                    lastUsedProviderLabel = "Google Gemini · $model"
+                    return resp
+                }
+                if (shouldStop) break
+            }
+            return ""
+        }
+
+        if (key.startsWith("gsk_", ignoreCase = true)) {
+            for (model in GROQ_MODELS) {
+                val (resp, code, _) = callOpenAiCompatibleEndpoint(
+                    endpoint = "https://api.groq.com/openai/v1/chat/completions",
+                    apiKey = key,
+                    systemPrompt = systemPrompt,
+                    userQuery = userQuery,
+                    model = model,
+                    conversationHistory = conversationHistory,
+                    disableReasoning = false,
+                    attachedImageBase64 = null,
+                    isOpenRouter = false
+                )
+                if (resp.isNotBlank()) {
+                    lastUsedProviderLabel = "Groq · $model"
+                    return resp
+                }
+                if (code == 401 || code == 403) break
+            }
+            return ""
+        }
+
+        if (key.startsWith("github_pat_", ignoreCase = true)) {
+            for (model in listOf("openai/gpt-4.1-mini", "openai/gpt-4.1", "meta/llama-3.3-70b-instruct")) {
+                val (resp, code, _) = callOpenAiCompatibleEndpoint(
+                    endpoint = "https://models.github.ai/inference/chat/completions",
+                    apiKey = key,
+                    systemPrompt = systemPrompt,
+                    userQuery = userQuery,
+                    model = model,
+                    conversationHistory = conversationHistory,
+                    disableReasoning = false,
+                    attachedImageBase64 = attachedImageBase64,
+                    isOpenRouter = false
+                )
+                if (resp.isNotBlank()) {
+                    lastUsedProviderLabel = "GitHub · $model"
+                    return resp
+                }
+                if (code == 401 || code == 403) break
+            }
+            return ""
+        }
+
+        val modelsToTry = when {
+            !attachedImageBase64.isNullOrBlank() -> VISION_MODELS
+            isCustomKey -> PAID_OPENROUTER_MODELS + FAILOVER_MODELS
+            else -> FAILOVER_MODELS
+        }.distinct()
+
+        for (model in modelsToTry) {
+            val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma") && !model.startsWith("meta-llama/")
+            val (resp, code, errText) = callOpenAiCompatibleEndpoint(
+                endpoint = "https://openrouter.ai/api/v1/chat/completions",
+                apiKey = key,
+                systemPrompt = systemPrompt,
+                userQuery = userQuery,
+                model = model,
+                conversationHistory = conversationHistory,
+                disableReasoning = disableReasoning,
+                attachedImageBase64 = attachedImageBase64,
+                isOpenRouter = true
+            )
+            if (resp.isNotBlank()) {
+                lastUsedProviderLabel = "OpenRouter · $model"
+                return resp
+            }
+            if (code == 401 || code == 403) break
+            if (code == 429 && errText.contains("free-models-per-day", true)) break
+        }
+        return ""
+    }
+
     /**
-     * Direct call to Google Gemini API.
+     * Direct call to Google Gemini API. Returns (text, shouldAbortLoop).
      */
     private fun callGeminiDirectApi(
         apiKey: String,
@@ -424,12 +804,11 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         model: String = "gemini-2.5-flash",
         attachedImageBase64: String? = null
-    ): String {
+    ): Pair<String, Boolean> {
         return try {
             val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
             val contents = JSONArray()
 
-            // Add recent conversation turns
             conversationHistory.takeLast(6).forEach { (q, a) ->
                 contents.put(JSONObject().apply {
                     put("role", "user")
@@ -462,14 +841,16 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("maxOutputTokens", 1400)
+                    put("temperature", 0.25)
+                    put("maxOutputTokens", 2400)
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                setFixedLengthStreamingMode(body.size)
                 connectTimeout = DEFAULT_CONNECT_TIMEOUT
                 readTimeout = DEFAULT_READ_TIMEOUT
                 doOutput = true
@@ -477,41 +858,58 @@ object FokkAiEngine {
 
             try {
                 conn.outputStream.use { it.write(body) }
-
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_OK) {
                     val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
                     val root = JSONObject(resp)
-                    val candidates = root.optJSONArray("candidates") ?: return ""
-                    if (candidates.length() == 0) return ""
-                    val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
-                    if (parts.length() == 0) return ""
+                    val candidates = root.optJSONArray("candidates") ?: return Pair("", false)
+                    if (candidates.length() == 0) return Pair("", false)
+                    val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return Pair("", false)
+                    if (parts.length() == 0) return Pair("", false)
                     val text = parts.getJSONObject(0).optString("text", "")
-                    sanitizeLlmOutput(text)
+                    val cleaned = sanitizeLlmOutput(text)
+                    if (cleaned.isNotBlank()) {
+                        lastInferenceFailureReason = InferenceFailureReason.NONE
+                    }
+                    Pair(cleaned, false)
                 } else {
-                    ""
+                    when (code) {
+                        400, 401, 403 -> {
+                            lastInferenceFailureReason = InferenceFailureReason.AUTH_ERROR
+                            Pair("", true)
+                        }
+                        429 -> {
+                            lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED
+                            Pair("", false)
+                        }
+                        else -> Pair("", false)
+                    }
                 }
             } finally {
                 conn.disconnect()
             }
         } catch (_: Exception) {
-            ""
+            lastInferenceFailureReason = InferenceFailureReason.NETWORK_ERROR
+            Pair("", false)
         }
     }
 
     /**
-     * Queries OpenRouter chat completions endpoint with multi-turn messages.
+     * Unified OpenAI-compatible inference client (Groq, GitHub Models, Mistral, Zhipu, OpenRouter).
+     * Returns Triple(text, httpCode, errorText).
      */
-    private fun callOpenRouterEndpoint(
+    private fun callOpenAiCompatibleEndpoint(
+        endpoint: String,
         apiKey: String,
         systemPrompt: String,
         userQuery: String,
         model: String,
         conversationHistory: List<Pair<String, String>> = emptyList(),
         disableReasoning: Boolean = true,
-        attachedImageBase64: String? = null
-    ): String {
+        attachedImageBase64: String? = null,
+        isOpenRouter: Boolean = true
+    ): Triple<String, Int, String> {
         return try {
-            val endpoint = "https://openrouter.ai/api/v1/chat/completions"
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -551,9 +949,9 @@ object FokkAiEngine {
 
             val body = JSONObject().apply {
                 put("model", model)
-                put("max_tokens", 1400)
-                put("temperature", 0.1)
-                if (disableReasoning) {
+                put("max_tokens", 2400)
+                put("temperature", 0.25)
+                if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
                 }
                 put("messages", messages)
@@ -562,11 +960,15 @@ object FokkAiEngine {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
                 if (apiKey.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
-                setRequestProperty("HTTP-Referer", "https://fokk.app")
-                setRequestProperty("X-Title", "Fokk Browser AI")
+                if (isOpenRouter) {
+                    setRequestProperty("HTTP-Referer", "https://fokk.app")
+                    setRequestProperty("X-Title", "Fokk Browser AI")
+                }
+                setFixedLengthStreamingMode(body.size)
                 connectTimeout = DEFAULT_CONNECT_TIMEOUT
                 readTimeout = DEFAULT_READ_TIMEOUT
                 doOutput = true
@@ -574,33 +976,43 @@ object FokkAiEngine {
 
             try {
                 conn.outputStream.use { it.write(body) }
-
-                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val code = conn.responseCode
+                if (code == HttpURLConnection.HTTP_OK) {
                     val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                    val json = JSONObject(resp)
-                    val choices = json.optJSONArray("choices") ?: return ""
-                    if (choices.length() == 0) return ""
-                    val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
+                    val json = runCatching { JSONObject(resp) }.getOrNull() ?: return Triple("", 502, "Non-JSON response")
+                    val choices = json.optJSONArray("choices") ?: return Triple("", code, "")
+                    if (choices.length() == 0) return Triple("", code, "")
+                    val message = choices.getJSONObject(0).optJSONObject("message") ?: return Triple("", code, "")
 
                     val rawContent = message.optString("content", "").trim()
-                    val text = if (rawContent.isNotBlank() && rawContent != "null") {
-                        rawContent
-                    } else {
-                        message.optString("reasoning", "").trim()
+                    val text = when {
+                        rawContent.isNotBlank() && rawContent != "null" -> rawContent
+                        message.optString("reasoning", "").trim().let { it.isNotBlank() && it != "null" } ->
+                            message.optString("reasoning", "").trim()
+                        else -> message.optString("reasoning_content", "").trim()
                     }
                     if (text.isBlank() || text == "null") {
-                        ""
+                        Triple("", code, "")
                     } else {
-                        sanitizeLlmOutput(text)
+                        lastInferenceFailureReason = InferenceFailureReason.NONE
+                        Triple(sanitizeLlmOutput(text), code, "")
                     }
                 } else {
-                    ""
+                    val errText = runCatching {
+                        conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                    when (code) {
+                        401, 403 -> lastInferenceFailureReason = InferenceFailureReason.AUTH_ERROR
+                        429 -> lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED
+                    }
+                    Triple("", code, errText)
                 }
             } finally {
                 conn.disconnect()
             }
         } catch (_: Exception) {
-            ""
+            lastInferenceFailureReason = InferenceFailureReason.NETWORK_ERROR
+            Triple("", 0, "")
         }
     }
 
@@ -1079,15 +1491,23 @@ object FokkAiEngine {
             - Strictly ZERO emojis. No preamble.
             """.trimIndent()
         }
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val userQuery = "Title: $pageTitle ($pageHost)\n\nContent:\n$cleanCtx"
-        val raw = queryInferencePipeline(apiKey, systemPrompt, userQuery)
+        val raw = queryInferencePipeline(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            userQuery = userQuery,
+            isCustomKey = hasCustomOrBuildKey(context),
+            explicitCustomKey = userCustomKey
+        )
         if (raw.isNotBlank()) {
             sanitizeLlmOutput(raw)
         } else {
             if (isEli5) {
-                "In simple terms: $pageTitle covers key developments reported by ${FokkSearchAggregator.cleanPublisherName(pageHost)}. Try again when connected to load the full simplified breakdown."
+                "In simple terms: $pageTitle covers key developments reported by ${FokkSearchAggregator.cleanPublisherName(pageHost)}. Connect an AI key in AI Options (+) or try again shortly for the full simplified breakdown."
             } else {
-                "Deep analysis requires live AI connectivity. Re-tap Deep once your connection stabilizes."
+                "Deep analysis requires live AI connectivity. Connect an AI key in AI Options (+) or re-tap Deep once connectivity stabilizes."
             }
         }
     }
@@ -1156,8 +1576,9 @@ object FokkAiEngine {
     }
 
     /**
-     * Intent-aware offline synthesis so even completely offline Ask AI gives tailored,
-     * non-repetitive answers to different questions ("who posted it", "what is this", numbers, etc.).
+     * Intent-aware smart synthesis when cloud LLMs are offline or rate-limited.
+     * Deduplicates scraped titles/dates, extracts structured recommendations and entity summaries,
+     * and clearly surfaces connectivity/quota notes rather than mimicking raw link dumps.
      */
     fun buildOfflineForensicSynthesis(
         query: String,
@@ -1166,7 +1587,8 @@ object FokkAiEngine {
         pageTitle: String = "",
         pageHost: String = "",
         pageAuthor: String = "",
-        pagePublished: String = ""
+        pagePublished: String = "",
+        failureReason: InferenceFailureReason = lastInferenceFailureReason
     ): String {
         val cleanContext = cleanDropCaps(pageContext)
         val qLower = query.lowercase(Locale.ROOT).trim()
@@ -1230,7 +1652,6 @@ object FokkAiEngine {
                 sb.append("- **Corroboration:** ${assessment.layer3}\n")
             }
             else -> {
-                // Dynamic Multi-Source Relevance Scoring (Objective TF / Keyword Coverage)
                 val queryWords = qLower.split(Regex("[^a-z0-9]+"))
                     .filter { it.isNotBlank() && !FokkSearchAggregator.isFunctionalStopWord(it) }
 
@@ -1256,64 +1677,197 @@ object FokkAiEngine {
 
                 val bestPageHits = scoredSentences.firstOrNull()?.second ?: 0
                 val bestSourceHits = scoredSources.firstOrNull()?.second ?: 0
-
-                // If external live sources match more query keywords than the active page context,
-                // or if page context has zero matches for the query, prioritize live web sources!
                 val preferLiveSources = sources.isNotEmpty() && (bestSourceHits > bestPageHits || bestPageHits == 0)
 
-                if (preferLiveSources) {
-                    sb.append("Based on live sources:\n\n")
-                    scoredSources.map { it.first }.take(3).forEachIndexed { i, src ->
-                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
-                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
-                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
-                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
-                        if (cleanSnippet.isNotBlank() &&
-                            !cleanSnippet.equals(cleanTitle, ignoreCase = true) &&
-                            !cleanSnippet.equals(pub, ignoreCase = true) &&
-                            !cleanSnippet.startsWith("http") &&
-                            !cleanSnippet.contains("<") &&
-                            !cleanSnippet.contains("&")
-                        ) {
-                            sb.append(": $cleanSnippet")
+                when {
+                    preferLiveSources -> {
+                        val ordered = scoredSources.map { it.first }.ifEmpty { sources }
+                        sb.append(formatSmartLiveSourcesAnswer(qLower, ordered, sources, failureReason))
+                    }
+                    scoredSentences.isNotEmpty() -> {
+                        sb.append("Based on **$publisher**:\n\n")
+                        scoredSentences.map { it.first }.take(3).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
+                    }
+                    sources.isNotEmpty() -> {
+                        sb.append(formatSmartLiveSourcesAnswer(qLower, sources, sources, failureReason))
+                    }
+                    sentences.isNotEmpty() -> {
+                        if (pageTitle.isNotBlank()) {
+                            sb.append("**$pageTitle** (*$publisher*)\n\n")
                         }
-                        sb.append("\n")
+                        sb.append(sentences.first().trimEnd('.')).append(".\n\n")
+                        sentences.drop(1).take(2).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
                     }
-                } else if (scoredSentences.isNotEmpty()) {
-                    sb.append("Based on **$publisher**:\n\n")
-                    scoredSentences.map { it.first }.take(3).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
-                } else if (sources.isNotEmpty()) {
-                    sb.append("Based on live sources:\n\n")
-                    sources.take(3).forEachIndexed { i, src ->
-                        val cleanTitle = FokkSearchAggregator.cleanHtmlText(src.title)
-                        val cleanSnippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
-                        val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
-                        sb.append("- **$cleanTitle** ($pub) [${i + 1}]")
-                        if (cleanSnippet.isNotBlank() &&
-                            !cleanSnippet.equals(cleanTitle, ignoreCase = true) &&
-                            !cleanSnippet.equals(pub, ignoreCase = true) &&
-                            !cleanSnippet.startsWith("http") &&
-                            !cleanSnippet.contains("<") &&
-                            !cleanSnippet.contains("&")
-                        ) {
-                            sb.append(": $cleanSnippet")
-                        }
-                        sb.append("\n")
+                    else -> {
+                        sb.append("Could not reach live AI servers right now and there isn't enough page text to answer that.")
                     }
-                } else if (sentences.isNotEmpty()) {
-                    if (pageTitle.isNotBlank()) {
-                        sb.append("**$pageTitle** (*$publisher*)\n\n")
-                    }
-                    sb.append(sentences.first().trimEnd('.')).append(".\n\n")
-                    sentences.drop(1).take(2).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
-                } else {
-                    sb.append("I couldn't reach live AI servers right now and there isn't enough text on this page to answer that fully. Try again in a moment.")
                 }
             }
         }
 
         val followUps = buildContextualFollowUps(pageTitle, query)
         sb.append("\nSUGGESTED_FOLLOWUPS: ").append(followUps.joinToString(" | "))
+        return sb.toString()
+    }
+
+    /**
+     * Converts raw aggregated web sources into clean, deduplicated, readable synthesis when
+     * cloud LLM inference is unavailable or rate-limited.
+     */
+    private fun formatSmartLiveSourcesAnswer(
+        qLower: String,
+        orderedSources: List<CorroboratedSource>,
+        allSources: List<CorroboratedSource>,
+        failureReason: InferenceFailureReason
+    ): String {
+        val sb = StringBuilder()
+        val isRecommendationQuery = Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?)\b""")
+            .containsMatchIn(qLower)
+
+        fun truncateCleanly(text: String, maxLen: Int): String {
+            if (text.length <= maxLen) return text
+            val sub = text.substring(0, maxLen)
+            val lastSpace = sub.lastIndexOf(' ')
+            return (if (lastSpace > maxLen / 2) sub.substring(0, lastSpace) else sub).trimEnd(',', ';', ':', '-') + "..."
+        }
+
+        // Helper to clean RSS dates, site suffixes, and duplicated title prefixes from snippets
+        fun cleanSourceFields(src: CorroboratedSource): Triple<String, String, String> {
+            val rawTitle = FokkSearchAggregator.cleanHtmlText(src.title)
+            val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
+            val cleanTitle = rawTitle
+                .replace(Regex("""\s*[-–—|]\s*(Wikipedia|Wikidata|IMDb|GQ India|Lifestyle Asia.*)$""", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .ifBlank { rawTitle }
+
+            var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")
+                .replace(Regex("""\s*\(\d{4}-\d{2}-\d{2}\)"""), "")
+                .trim()
+
+            // Remove duplicated title prefix inside snippet
+            val normT = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+            val normS = snippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+            if (normT.length >= 12 && normS.startsWith(normT)) {
+                snippet = ""
+            } else if (snippet.equals(pub, ignoreCase = true) || snippet.startsWith("http")) {
+                snippet = ""
+            }
+            return Triple(cleanTitle, snippet, pub)
+        }
+
+        val extractedPicks = linkedMapOf<String, String>() // Title -> optional short note
+        val nonPickHeadings = Regex("""(?i)^(?:by\s+|entertainment|lifestyle|movies|series|shows|bollywood|hollywood|(?:the\s+)?(?:\d+\s+)?(?:best|top|new|upcoming|ott|watch|discover|read|related|featured|trending|reviews?|features?)\b)""")
+
+        if (isRecommendationQuery) {
+            orderedSources.forEach { src ->
+                val (cleanTitle, cleanSnippet, _) = cleanSourceFields(src)
+                val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                val cite = "[$citeNum]"
+
+                // 1. Extract encyclopedic featured entity (e.g. Aarya (TV series))
+                if (src.sourceType == "ENCYCLOPEDIA" && cleanSnippet.length > 40) {
+                    val firstTwoSentences = cleanSnippet.split(Regex("(?<=[.!?])\\s+"))
+                        .take(2).joinToString(" ").trim()
+                    if (firstTwoSentences.isNotBlank()) {
+                        extractedPicks.putIfAbsent(cleanTitle, "$firstTwoSentences $cite")
+                    }
+                }
+
+                // 2. Extract pipe-delimited list headings from deep page excerpts
+                if (cleanSnippet.contains("|")) {
+                    val parts = cleanSnippet.split("|").map { it.trim() }
+                    for (part in parts) {
+                        val cleanItem = part.replace(Regex("""^\d+[.)]\s*"""), "").trimEnd(':', '.', '-').trim()
+                        val wordCount = cleanItem.split(Regex("\\s+")).filter { it.isNotBlank() }.size
+                        if (cleanItem.length in 3..68 &&
+                            wordCount <= 8 &&
+                            !cleanItem.contains("http", ignoreCase = true) &&
+                            !nonPickHeadings.containsMatchIn(cleanItem) &&
+                            (Regex("""^\d+[.)]\s+|\(\d{4}""").containsMatchIn(part) || wordCount >= 2)
+                        ) {
+                            extractedPicks.putIfAbsent(cleanItem, "Featured pick via ${FokkSearchAggregator.cleanPublisherName(src.domain)} $cite")
+                        }
+                        if (extractedPicks.size >= 8) break
+                    }
+                }
+
+                // 3. Extract inline comma-separated title lists (e.g. "recommend ...: X, Y, Z" or "must watch: A, B")
+                val listMatch = Regex("""(?:recommend[^:]*:|must watch[^:]*:|such as|including)\s+([A-Z][^.!?\n]{8,140})""").find(cleanSnippet)
+                if (listMatch != null) {
+                    val rawItems = listMatch.groupValues[1]
+                        .replace(Regex("""\band more\b.*$""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""\s+and\s+"""), ", ")
+                        .split(",")
+                        .map { it.trim().trimEnd('.', ';') }
+                        .filter { it.length in 2..48 && it.firstOrNull()?.isUpperCase() == true && !nonPickHeadings.containsMatchIn(it) }
+                    for (item in rawItems) {
+                        extractedPicks.putIfAbsent(item, "Recommended on platform $cite")
+                        if (extractedPicks.size >= 8) break
+                    }
+                }
+            }
+        }
+
+        if (extractedPicks.isNotEmpty()) {
+            sb.append("### Top Picks Highlighted Across Live Sources\n")
+            extractedPicks.entries.take(8).forEach { (title, note) ->
+                sb.append("- **$title:** $note\n")
+            }
+            sb.append("\n### Curated Guides & References\n")
+            orderedSources.take(4).forEach { src ->
+                val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                sb.append("- **$cleanTitle** ($pub) [$citeNum]")
+                if (cleanSnippet.isNotBlank() && !cleanSnippet.contains("|") && src.sourceType != "ENCYCLOPEDIA") {
+                    sb.append(" — ${truncateCleanly(cleanSnippet, 180)}")
+                }
+                sb.append("\n")
+            }
+        } else {
+            // Non-recommendation or prose-heavy sources: lead with encyclopedic/fact summary first
+            val primarySummary = orderedSources.firstOrNull {
+                (it.sourceType == "ENCYCLOPEDIA" || it.sourceType == "FACT_DB") && it.snippet.length > 50
+            }
+            if (primarySummary != null) {
+                val citeNum = (allSources.indexOf(primarySummary).takeIf { it >= 0 } ?: orderedSources.indexOf(primarySummary)) + 1
+                val (t, s, _) = cleanSourceFields(primarySummary)
+                val leadSentences = s.split(Regex("(?<=[.!?])\\s+")).take(3).joinToString(" ").trim()
+                if (leadSentences.isNotBlank()) {
+                    sb.append("### $t\n$leadSentences [$citeNum]\n\n")
+                }
+            }
+
+            val remaining = orderedSources.filter { it != primarySummary }.take(4)
+            if (remaining.isNotEmpty()) {
+                sb.append("### Key Findings from Live Web\n")
+                remaining.forEach { src ->
+                    val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                    val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                    val summaryLine = if (cleanSnippet.contains("|")) {
+                        cleanSnippet.split("|").firstOrNull { it.length > 40 }?.trim().orEmpty()
+                    } else {
+                        truncateCleanly(cleanSnippet, 220)
+                    }
+                    sb.append("- **$cleanTitle** ($pub) [$citeNum]")
+                    if (summaryLine.isNotBlank()) {
+                        sb.append(" — $summaryLine")
+                    }
+                    sb.append("\n")
+                }
+            }
+        }
+
+        when (failureReason) {
+            InferenceFailureReason.RATE_LIMITED -> {
+                sb.append("\n> Built-in cloud AI quota is currently full. Showing extracted web intelligence — tap **AI Key (+)** below to connect a free Google Gemini or Groq key for full AI synthesis.")
+            }
+            InferenceFailureReason.AUTH_ERROR, InferenceFailureReason.NO_KEY -> {
+                sb.append("\n> Cloud AI key is missing or invalid. Add a free Google Gemini or Groq key via **(+)** to enable full generative answers.")
+            }
+            else -> {}
+        }
+
         return sb.toString()
     }
 

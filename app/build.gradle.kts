@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -5,14 +6,60 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Inject Fokk AI API key from CI secret or local.properties (never hard-coded in source)
-val fokkAiKey: String = System.getenv("FOKK_AI_KEY") ?: run {
-    val localProps = Properties()
+// Inject multi-org Fokk AI & Search API keys from CI secrets, FOKK_AI_BUNDLE, local.properties, or gitignored .env
+val mergedKeyProps: Map<String, String> = run {
+    val map = mutableMapOf<String, String>()
+    fun parseEnvLines(raw: String) {
+        raw.lines().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEach
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                val k = trimmed.substring(0, eq).trim()
+                val v = trimmed.substring(eq + 1).trim().trim('"')
+                if (k.isNotEmpty() && v.isNotEmpty()) map[k] = v
+            }
+        }
+    }
+
+    listOf(rootProject.file(".env"), rootProject.file("desktop/.env")).forEach { envFile ->
+        if (envFile.exists()) {
+            parseEnvLines(envFile.readText(Charsets.UTF_8))
+        }
+    }
+
     val localFile = rootProject.file("local.properties")
     if (localFile.exists()) {
-        localFile.inputStream().use { stream -> localProps.load(stream) }
+        val p = Properties()
+        localFile.inputStream().use { p.load(it) }
+        p.stringPropertyNames().forEach { k ->
+            val v = p.getProperty(k)?.trim().orEmpty()
+            if (v.isNotEmpty()) map[k] = v
+        }
     }
-    localProps.getProperty("FOKK_AI_KEY") ?: ""
+
+    val bundleRaw = System.getenv("FOKK_AI_BUNDLE")?.trim().orEmpty()
+    if (bundleRaw.isNotEmpty()) {
+        val decoded = runCatching {
+            String(Base64.getDecoder().decode(bundleRaw), Charsets.UTF_8)
+        }.getOrNull()
+        if (!decoded.isNullOrBlank() && decoded.contains("=")) {
+            parseEnvLines(decoded)
+        } else {
+            parseEnvLines(bundleRaw)
+        }
+    }
+    map
+}
+
+fun resolveKey(vararg names: String): String {
+    for (n in names) {
+        val envVal = System.getenv(n)?.trim()
+        if (!envVal.isNullOrEmpty()) return envVal.replace("\\", "\\\\").replace("\"", "\\\"")
+        val propVal = mergedKeyProps[n]?.trim()
+        if (!propVal.isNullOrEmpty()) return propVal.replace("\\", "\\\\").replace("\"", "\\\"")
+    }
+    return ""
 }
 
 android {
@@ -27,7 +74,17 @@ android {
         versionName = "3.2.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "FOKK_AI_KEY", "\"$fokkAiKey\"")
+        buildConfigField("String", "FOKK_AI_KEY", "\"${resolveKey("FOKK_AI_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_GROQ_KEYS", "\"${resolveKey("FOKK_AI_GROQ_KEYS", "GROQ_API_KEYS")}\"")
+        buildConfigField("String", "FOKK_AI_GITHUB_KEY", "\"${resolveKey("FOKK_AI_GITHUB_KEY", "GITHUB_MODELS_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"${resolveKey("FOKK_AI_MISTRAL_KEYS", "MISTRAL_API_KEYS")}\"")
+        buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveKey("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveKey("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_TAVILY_KEY", "\"${resolveKey("FOKK_AI_TAVILY_KEY", "TAVILY_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_GNEWS_KEYS", "\"${resolveKey("FOKK_AI_GNEWS_KEYS", "GNEWS_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_NEWSAPI_KEY", "\"${resolveKey("FOKK_AI_NEWSAPI_KEY", "NEWS_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_NEWSDATA_KEY", "\"${resolveKey("FOKK_AI_NEWSDATA_KEY", "NEWS_DATA_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_CURRENTS_KEY", "\"${resolveKey("FOKK_AI_CURRENTS_KEY", "CURRENTS_API_KEY")}\"")
     }
 
     signingConfigs {

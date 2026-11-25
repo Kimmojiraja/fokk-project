@@ -11017,9 +11017,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isAiTabsCollapsed) expandAiHeader() else collapseAiHeader()
             }
 
-            fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView) {
+            var isAiProgrammaticScroll = false
+            var userScrolledUpDuringStream = false
+
+            fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView, trackChatUserScroll: Boolean = false) {
                 nsv.setOnScrollChangeListener(androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    if (isAiProgrammaticScroll) return@OnScrollChangeListener
                     val dy = scrollY - oldScrollY
+                    if (trackChatUserScroll) {
+                        val child = nsv.getChildAt(0)
+                        val distanceFromBottom = if (child != null) child.bottom - (scrollY + nsv.height) else 0
+                        if (dy < -6) {
+                            userScrolledUpDuringStream = true
+                        } else if (distanceFromBottom < (36 * density).toInt()) {
+                            userScrolledUpDuringStream = false
+                        }
+                    }
                     if (dy > 14 && scrollY > 70) {
                         collapseAiHeader()
                     } else if (dy < -14 || scrollY <= 20) {
@@ -11029,7 +11042,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             attachAutoCollapseListener(sheetBinding.layoutAiSummarySection)
-            attachAutoCollapseListener(sheetBinding.scrollAiChatResponses)
+            attachAutoCollapseListener(sheetBinding.scrollAiChatResponses, trackChatUserScroll = true)
             attachAutoCollapseListener(sheetBinding.layoutAiRealityAuditSection)
 
             // Clean 3-tab switching (Summary / Ask AI / Truth & Bias)
@@ -11883,14 +11896,23 @@ open class MediaHubActivity : AppCompatActivity() {
             // Multi-turn Conversation History for Ask AI
             val chatHistory = mutableListOf<Pair<String, String>>()
 
-            // Helper: smooth scroll Ask AI only if user hasn't scrolled far up
-            fun scrollChatToBottomIfNearEnd() {
+            // Helper: scroll Ask AI cleanly without fighting user upward scroll or stacking smoothScroll animations
+            fun scrollChatToBottomIfNearEnd(smooth: Boolean = false) {
+                if (userScrolledUpDuringStream) return
                 sheetBinding.scrollAiChatResponses.post {
+                    if (userScrolledUpDuringStream) return@post
                     val sv = sheetBinding.scrollAiChatResponses
                     val child = sv.getChildAt(0) ?: return@post
-                    val distanceFromBottom = child.bottom - (sv.scrollY + sv.height)
-                    if (distanceFromBottom < (220 * density).toInt()) {
-                        sv.smoothScrollTo(0, child.bottom)
+                    val targetY = maxOf(0, child.bottom - sv.height)
+                    val distanceFromBottom = targetY - sv.scrollY
+                    if (distanceFromBottom < (240 * density).toInt()) {
+                        isAiProgrammaticScroll = true
+                        if (smooth) {
+                            sv.smoothScrollTo(0, targetY)
+                        } else {
+                            sv.scrollTo(0, targetY)
+                        }
+                        sv.post { isAiProgrammaticScroll = false }
                     }
                 }
             }
@@ -12275,6 +12297,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 container.addView(actionRow)
 
+                // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
+                if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
+                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
+                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
+                ) {
+                    val keyBannerBtn = TextView(this@MediaHubActivity).apply {
+                        text = "Connect Free Gemini / Groq Key for Full AI Synthesis"
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        background = ContextCompat.getDrawable(
+                            this@MediaHubActivity,
+                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                        )
+                        setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (10 * density).toInt() }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { showAiApiKeyConfigDialog() }
+                    }
+                    container.addView(keyBannerBtn)
+                }
+
                 // 4. Clean Sources Row (only quality domains)
                 val sourcesContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -12454,14 +12502,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         aTv.text = formatMarkdownToSpanned(streamedBuilder.toString())
 
                         if (!isDone) {
-                            scrollChatToBottomIfNearEnd()
-                            streamHandler.postDelayed(streamRunnable, 22L)
+                            scrollChatToBottomIfNearEnd(smooth = false)
+                            streamHandler.postDelayed(streamRunnable, 24L)
                         } else {
                             aTv.text = buildInteractiveSpanned(cleanAnswerText)
                             actionRow.visibility = View.VISIBLE
                             if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                             if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
-                            scrollChatToBottomIfNearEnd()
+                            scrollChatToBottomIfNearEnd(smooth = true)
                         }
                     }
                     activeStreamHandlers.add(Pair(streamHandler, streamRunnable))
@@ -12593,30 +12641,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
 
+                userScrolledUpDuringStream = false
                 sheetBinding.scrollAiChatResponses.post {
                     val child = sheetBinding.scrollAiChatResponses.getChildAt(0)
-                    if (child != null) sheetBinding.scrollAiChatResponses.smoothScrollTo(0, child.bottom)
+                    if (child != null) {
+                        isAiProgrammaticScroll = true
+                        sheetBinding.scrollAiChatResponses.smoothScrollTo(0, maxOf(0, child.bottom - sheetBinding.scrollAiChatResponses.height))
+                        sheetBinding.scrollAiChatResponses.post { isAiProgrammaticScroll = false }
+                    }
                 }
 
                 // Precision Intent Routing: Distinguish page-referential queries from open-domain questions
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
-                val isReferentialQuery = qLower.contains("this page") ||
-                        qLower.contains("this article") ||
-                        qLower.contains("this post") ||
-                        qLower.contains("this video") ||
-                        qLower.contains("summarize") ||
-                        qLower.contains("summary") ||
-                        qLower.contains("takeaway") ||
-                        qLower.contains("key point") ||
-                        qLower.contains("bullet point") ||
-                        qLower.contains("who wrote") ||
-                        qLower.contains("who published") ||
-                        qLower.contains("main point") ||
-                        qLower.contains("explain this") ||
-                        qLower.contains("what is this") ||
-                        qLower.contains("fact-check") ||
-                        qLower.contains("fact check")
+                val isReferentialQuery = Regex(
+                    """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|fact[\s-]check)\b"""
+                ).containsMatchIn(qLower)
 
                 // Multimodal vision & document text extraction
                 val base64Img = if (attachedBmp != null) {
@@ -12738,13 +12778,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
 
                 // Formulate search query: never search literal meta-prompts like "summarize this page"!
+                val cleanPageTopic = title
+                    .replace(Regex("""^\(\d+\)\s*"""), "")
+                    .replace(Regex("""\s*[-–|]\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia)\s*$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                val searchTopic = cleanPageTopic
+                    .split("|")
+                    .take(2)
+                    .joinToString(" ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
                 val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
                     isReferentialQuery -> {
-                        val topic = if (title.isNotBlank()) title.take(90) else resolvedQuery.take(120)
-                        Triple(topic, title, sourceHost)
+                        val topic = if (searchTopic.isNotBlank()) searchTopic.take(85) else resolvedQuery.take(120)
+                        Triple(topic, searchTopic, sourceHost)
                     }
-                    else -> Triple(resolvedQuery.take(120), if (isReferentialQuery) title else "", if (isReferentialQuery) sourceHost else "")
+                    else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -12947,6 +12997,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                     aiDocPickerLauncher.launch("*/*")
+                }
+
+                // Option 5: AI Engine & API Key
+                optBinding.textOptAiProviderStatus.text = "Active: ${FokkAiEngine.getActiveProviderLabel(this@MediaHubActivity)}"
+                optBinding.btnOptAiApiKey.setOnClickListener {
+                    optDialog.dismiss()
+                    showAiApiKeyConfigDialog()
                 }
 
                 optDialog.show()
@@ -13268,11 +13325,53 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showAiQuotaExceededDialog() {
         AlertDialog.Builder(this)
             .setTitle("Fokk AI Free Tier Limit")
-            .setMessage("You have reached your 5 free AI queries for today. Upgrade to Fokk Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own OpenRouter API key in Settings.")
+            .setMessage("You have reached your 5 free AI queries for today. Upgrade to Fokk Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own Google Gemini, Groq, or OpenRouter API key.")
             .setPositiveButton("Upgrade to Pro") { _, _ ->
                 showVpnProDialog()
             }
+            .setNeutralButton("Add AI Key") { _, _ ->
+                showAiApiKeyConfigDialog()
+            }
             .setNegativeButton("OK", null)
+            .show()
+    }
+
+    private fun showAiApiKeyConfigDialog() {
+        val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val infoTv = TextView(this).apply {
+            text = "Current Engine: $providerLabel\n\nPaste a free Google Gemini (AIza...), Groq (gsk_...), or OpenRouter (sk-or-...) key for unlimited fast synthesis:"
+            textSize = 13f
+            setPadding(0, 0, 0, (12 * resources.displayMetrics.density).toInt())
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "AIza... or gsk_... or sk-or-..."
+            setText(currentCustomKey)
+            isSingleLine = true
+            textSize = 13.5f
+        }
+        container.addView(infoTv)
+        container.addView(input)
+
+        AlertDialog.Builder(this)
+            .setTitle("Fokk AI Engine & API Key")
+            .setView(container)
+            .setPositiveButton("Save Key") { _, _ ->
+                val entered = input.text.toString().trim()
+                FokkAiEngine.saveCustomApiKey(this, entered)
+                val newProvider = FokkAiEngine.getActiveProviderLabel(this)
+                Toast.makeText(this, "AI Engine updated: $newProvider", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Reset Default") { _, _ ->
+                FokkAiEngine.saveCustomApiKey(this, "")
+                Toast.makeText(this, "Reset to built-in Fokk AI tier", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -13305,6 +13404,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val hColor = if (isLight) "#1E293B" else "#F8FAFC"
         val accentColor = if (isLight) "#0284C7" else "#38BDF8"
         val codeColor = if (isLight) "#047857" else "#38BDF8"
+        val mutedColor = if (isLight) "#64748B" else "#94A3B8"
 
         // Strip any raw unescaped HTML tags that could have leaked from feeds/scraped sources
         val sanitized = markdown
@@ -13323,6 +13423,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
             .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
+            .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<br><i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
@@ -14216,8 +14317,14 @@ open class MediaHubActivity : AppCompatActivity() {
             // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
-                    var m = document.querySelector('video, audio');
-                    return !!(m && !m.paused && !m.ended && m.currentTime > 0);
+                    var list = document.querySelectorAll('video, audio');
+                    for (var i = 0; i < list.length; i++) {
+                        var m = list[i];
+                        if (!m.ended && !m._fokkUserPaused && m.currentTime > 0 && (!m.paused || m._fokkWasPlaying)) {
+                            return true;
+                        }
+                    }
+                    return false;
                 })();""".trimIndent()
             ) { result ->
                 if (result == "true") {

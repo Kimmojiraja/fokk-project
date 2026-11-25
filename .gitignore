@@ -11,6 +11,9 @@ signing.properties
 build/
 app/build/
 local.properties
+.env
+*.env
+desktop/fokk_ai_config.json
 /.idea/
 .DS_Store
 /captures/
