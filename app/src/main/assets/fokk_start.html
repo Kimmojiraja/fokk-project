@@ -296,6 +296,18 @@
         body.light-theme .home-live-sport-league {
             color: #64748B !important;
         }
+        body.light-theme .quick-engine-strip {
+            border-bottom-color: #E2E8F0 !important;
+            background: #F8FAFC !important;
+        }
+        body.light-theme .quick-engine-label {
+            color: #64748B !important;
+        }
+        body.light-theme .quick-engine-pill {
+            background: #FFFFFF !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
 
         body.light-theme .home-trending-meta {
             color: #64748B !important;
@@ -2807,6 +2819,49 @@
         }
 
         /* HOME SCREEN TRENDING ARTICLES TRACK (PROFESSIONAL SCROLLABLE STRIP - NO EMOJIS, NO HEAVY HEADINGS) */
+        .quick-engine-strip {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 8px 12px 10px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            background: rgba(15, 23, 42, 0.45);
+        }
+        .quick-engine-label {
+            font-size: 10.5px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            color: #94A3B8;
+            text-transform: uppercase;
+        }
+        .quick-engine-row {
+            display: flex;
+            gap: 7px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .quick-engine-row::-webkit-scrollbar { display: none; }
+        .quick-engine-pill {
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 10px;
+            border-radius: 999px;
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            color: #F1F5F9;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .quick-engine-pill svg {
+            width: 14px;
+            height: 14px;
+            flex-shrink: 0;
+        }
+
         .home-live-sports-section {
             width: 100%;
             max-width: 520px;
@@ -5601,6 +5656,7 @@
             x: `<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#000000"/><path fill="#FFFFFF" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`,
             reddit: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#FF4500"/><path fill="#FFFFFF" d="M16.5 11a1.5 1.5 0 0 0-1.44 1.09 7.4 7.4 0 0 0-3.06-.65V8.53l1.83.41a1.2 1.2 0 1 0 .28-.9l-2.45-.55a.3.3 0 0 0-.35.23L10.8 11.4a7.4 7.4 0 0 0-3.24.68A1.5 1.5 0 1 0 6 13.5a3.8 3.8 0 0 0 0 .58c0 2.21 2.69 4 6 4s6-1.79 6-4a3.8 3.8 0 0 0 0-.58 1.5 1.5 0 0 0-1.5-2.5zm-6.75 2a.75.75 0 1 1-.75-.75.75.75 0 0 1 .75.75zm4.5 2.25a3.3 3.3 0 0 1-4.5 0 .25.25 0 0 1 .35-.35 2.8 2.8 0 0 0 3.8 0 .25.25 0 0 1 .35.35zm.75-1.5a.75.75 0 1 1 .75-.75.75.75 0 0 1-.75.75z"/></svg>`,
             wikipedia: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#FFFFFF"/><path fill="#111111" d="M12.09 2.91C6.98 2.91 2.84 7.05 2.84 12.16c0 5.11 4.14 9.25 9.25 9.25 5.11 0 9.25-4.14 9.25-9.25 0-5.11-4.14-9.25-9.25-9.25zm5.54 12.88h-1.28l-1.39-4.74-1.39 4.74h-1.28l-2.09-7.22h1.44l1.32 4.96 1.34-4.96h1.36l1.34 4.96 1.32-4.96h1.44l-2.13 7.22z"/></svg>`,
+            perplexity: `<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0F172A"/><path stroke="#22D3EE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M12 3v18M5 8l7 4 7-4M5 16l7-4 7 4M7 4v16M17 4v16"/></svg>`,
             spotify: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#1DB954"/><path fill="#FFFFFF" d="M17.43 15.35a.73.73 0 0 1-1 .24c-2.75-1.68-6.22-2.06-10.3-1.13a.73.73 0 1 1-.33-1.42c4.47-1.02 8.31-.59 11.39 1.3a.73.73 0 0 1 .24 1.01zm1.37-3.05a.91.91 0 0 1-1.25.3c-3.15-1.94-7.95-2.5-11.68-1.37a.91.91 0 1 1-.53-1.74c4.27-1.29 9.56-.67 13.16 1.55a.91.91 0 0 1 .3 1.26zm.12-3.18c-3.78-2.24-10.02-2.45-13.63-1.35a1.09 1.09 0 0 1-.64-2.09c4.17-1.27 11.08-1.02 15.43 1.57a1.09 1.09 0 0 1-1.16 1.87z"/></svg>`,
             github: `<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#181717"/><path fill="#FFFFFF" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>`,
             netflix: `<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#000000"/><path fill="#E50914" d="M5.398 21.328V2.672h3.336v14.412L15.266 2.672h3.336v18.656h-3.336V6.916L8.734 21.328z"/></svg>`,
@@ -5635,13 +5691,28 @@
                 name: 'Yahoo',
                 url: 'https://search.yahoo.com/search?p=',
                 icon: brandSvgs.yahoo
+            },
+            perplexity: {
+                name: 'Perplexity AI',
+                url: 'https://www.perplexity.ai/search?q=',
+                icon: brandSvgs.perplexity
+            },
+            wikipedia: {
+                name: 'Wikipedia',
+                url: 'https://en.m.wikipedia.org/wiki/Special:Search?search=',
+                icon: brandSvgs.wikipedia
+            },
+            youtube: {
+                name: 'YouTube',
+                url: 'https://m.youtube.com/results?search_query=',
+                icon: brandSvgs.youtube
             }
         };
 
         let currentActiveEngine = localStorage.getItem('fokk_search_engine') || 'bing';
         if (currentActiveEngine === 'fokk') currentActiveEngine = 'bing';
 
-        const quickEngines = ['bing', 'google', 'duckduckgo', 'yahoo', 'ecosia'];
+        const quickEngines = ['google', 'bing', 'duckduckgo', 'perplexity', 'wikipedia', 'youtube', 'yahoo', 'ecosia'];
 
         function renderEngineDropdown() {
             const popover = document.getElementById('engineDropdownPopover');
@@ -5841,15 +5912,48 @@
             }, 120);
         }
 
+        function searchWithOneTimeEngine(engineKey, queryText) {
+            const eng = searchEngines[engineKey] || searchEngines[currentActiveEngine] || searchEngines.bing;
+            const targetUrl = eng.url + encodeURIComponent(queryText);
+            hideSuggestions();
+            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
+                try { window.FokkShieldBridge.openUrl(targetUrl); return; } catch(e) {}
+            }
+            window.location.href = targetUrl;
+        }
+
         function renderSuggestions(items, query) {
             const dropdown = document.getElementById('searchSuggestionsDropdown');
             if (!dropdown) return;
-            if (!items || items.length === 0) {
+            const qTrim = (query || '').trim();
+            if ((!items || items.length === 0) && !qTrim) {
                 hideSuggestions();
                 return;
             }
             dropdown.innerHTML = '';
-            const maxItems = items.slice(0, 6);
+
+            if (qTrim) {
+                const strip = document.createElement('div');
+                strip.className = 'quick-engine-strip';
+                strip.innerHTML = '<span class="quick-engine-label">This time search with</span><div class="quick-engine-row"></div>';
+                const row = strip.querySelector('.quick-engine-row');
+                ['perplexity', 'google', 'duckduckgo', 'wikipedia', 'youtube', 'bing'].forEach(key => {
+                    const eng = searchEngines[key];
+                    if (!eng) return;
+                    const pill = document.createElement('div');
+                    pill.className = 'quick-engine-pill';
+                    pill.innerHTML = eng.icon + '<span>' + escapeHtml(eng.name.replace('Microsoft ', '').replace(' AI', '')) + '</span>';
+                    pill.onmousedown = (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        searchWithOneTimeEngine(key, qTrim);
+                    };
+                    row.appendChild(pill);
+                });
+                dropdown.appendChild(strip);
+            }
+
+            const maxItems = (items || []).slice(0, 6);
             maxItems.forEach(item => {
                 const text = typeof item === 'string' ? item : (item.phrase || item.title || item.url || '');
                 if (!text) return;
