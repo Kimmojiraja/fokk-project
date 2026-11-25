@@ -11651,13 +11651,63 @@ open class MediaHubActivity : AppCompatActivity() {
             makeSectionCollapsible(sheetBinding.textQuestionsLabel, sheetBinding.layoutFollowUpQuestions)
             makeSectionCollapsible(sheetBinding.textAiCorroborationStatus, sheetBinding.scrollAiSources)
 
-            // Populate Ask AI Welcome Quick Prompts
+            // Populate Ask AI Welcome Quick Prompts (Platform & Content Aware)
             sheetBinding.layoutChatQuickPrompts.removeAllViews()
-            val quickStarters = listOf(
-                "Summarize this page in 3 concise bullet points",
-                "Who published this and what is the main takeaway?",
-                "Fact-check the key claims and note any missing context"
-            )
+            val hLower = sourceHost.lowercase(Locale.ROOT)
+            val uLower = activeUrl.lowercase(Locale.ROOT)
+            val tLower = title.lowercase(Locale.ROOT)
+            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+            val isMusicPage = hLower.contains("spotify") || hLower.contains("soundcloud") || hLower.contains("music.youtube") ||
+                ((hLower.contains("youtube") || hLower.contains("youtu.be")) && Regex("""\b(song|lyrics|official\s+video|music\s+video|audio|mv|ost|remix|cover|album|singer|featu?ring|ft\.?)\b""").containsMatchIn(tLower))
+            val isVideoPage = hLower.contains("youtube") || hLower.contains("youtu.be") || hLower.contains("vimeo") || hLower.contains("twitch")
+            val isSocialX = hLower == "x.com" || hLower.endsWith(".x.com") || hLower.contains("twitter.com") || hLower.contains("threads.net")
+            val isForumPage = hLower.contains("reddit.com") || hLower.contains("news.ycombinator.com") || hLower.contains("quora.com")
+            val isShoppingPage = hLower.contains("amazon.") || hLower.contains("flipkart.") || hLower.contains("ebay.") || hLower.contains("bestbuy.") || hLower.contains("walmart.") || hLower.contains("myntra.") || uLower.contains("/dp/") || uLower.contains("/product/")
+
+            val quickStarters = when {
+                isHomeOrEmpty -> listOf(
+                    "What is the biggest breaking news today?",
+                    "Latest live sports scores and match results",
+                    "Compare two products or topics in a table",
+                    "Explain a complex topic simply"
+                )
+                isMusicPage -> listOf(
+                    "What is this song about and who are the artists?",
+                    "Explain the lyrics, meaning, and themes of this track",
+                    "Summarize this video in 3 key takeaways",
+                    "Is this video clickbait or does it match its title?"
+                )
+                isVideoPage -> listOf(
+                    "Summarize this video in 3 key takeaways",
+                    "Fact-check the main claims made in this video",
+                    "Who is the creator and what is their main point?",
+                    "What are viewers and critics saying about this?"
+                )
+                isSocialX -> listOf(
+                    "Is this post real or fake/misleading? Fact-check it",
+                    "What is the missing context behind this post?",
+                    "Who posted this and what is their track record?",
+                    "What are the main reactions and counter-arguments?"
+                )
+                isForumPage -> listOf(
+                    "What is the top consensus in this thread?",
+                    "Summarize the best advice and counter-arguments",
+                    "Are the claims in this post actually verified?",
+                    "Give me the TL;DR without scrolling"
+                )
+                isShoppingPage -> listOf(
+                    "What are the real pros, cons, and hidden catches?",
+                    "Check independent reviews — is this worth buying?",
+                    "Are there any red flags or common complaints?",
+                    "Compare this with top alternatives"
+                )
+                else -> listOf(
+                    "Give me the real answer without SEO fluff",
+                    "Fact-check the key claims and check for bias",
+                    "Who published this and what is the missing context?",
+                    "Summarize this page in 3 concise bullet points"
+                )
+            }
             quickStarters.forEach { starter ->
                 renderPromptCard(starter, sheetBinding.layoutChatQuickPrompts, switchToChat = false)
             }
@@ -11666,16 +11716,22 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnCloseSummary.setOnClickListener { sheetDialog.dismiss() }
             sheetBinding.btnAiMoreMenu.setOnClickListener { anchor ->
                 val popup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
-                popup.menu.add(0, 1, 0, "Clean Page Nuisances")
-                popup.menu.add(0, 2, 1, "Save Summary")
-                popup.menu.add(0, 3, 2, "Refresh Analysis")
-                popup.menu.add(0, 4, 3, "AI History")
+                popup.menu.add(0, 5, 0, "Ask AI")
+                popup.menu.add(0, 6, 1, "Page Summary")
+                popup.menu.add(0, 7, 2, "Truth & Bias")
+                popup.menu.add(0, 1, 3, "Clean Page Nuisances")
+                popup.menu.add(0, 2, 4, "Save Summary")
+                popup.menu.add(0, 3, 5, "Refresh Analysis")
+                popup.menu.add(0, 4, 6, "AI History")
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> sheetBinding.btnCleanPageNuisances.performClick()
                         2 -> sheetBinding.btnSaveSummary.performClick()
                         3 -> sheetBinding.btnRefreshAiSummary.performClick()
                         4 -> sheetBinding.btnAiHistory.performClick()
+                        5 -> switchAiMode(1)
+                        6 -> switchAiMode(0)
+                        7 -> switchAiMode(2)
                     }
                     true
                 }
@@ -11773,11 +11829,13 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnTabAiAudit.setOnClickListener { switchAiMode(2) }
             sheetBinding.tabAiAuditContainer.setOnClickListener { switchAiMode(2) }
 
+            // Unified single-page Ask AI experience (hide 3-tab bar; Summary & Truth & Bias remain accessible in ⋮ menu)
+            sheetBinding.layoutAiTabsContainer.visibility = View.GONE
             val autoOpenChat = lastChatSessionLeftForSource?.sessionKey == sessionKey && chatSession.turns.isNotEmpty()
             if (autoOpenChat) {
                 lastChatSessionLeftForSource = null
             }
-            switchAiMode(if (autoOpenChat) 1 else initialTab)
+            switchAiMode(if (initialTab == 2) 2 else 1)
 
             // Render Visual Context & Entities photo gallery in Truth & Bias
             fun renderVisualEvidenceGallery(items: List<VisualEvidenceItem>) {

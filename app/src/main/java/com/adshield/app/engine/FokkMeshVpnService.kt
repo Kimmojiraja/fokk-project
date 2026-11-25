@@ -199,6 +199,38 @@ class FokkMeshVpnService : VpnService() {
     ) {
         var sock: DatagramSocket? = null
         try {
+            // Device-Wide Ad & Tracker DNS Firewall: block known ad/tracker domains in <1ms with NXDOMAIN
+            val qname = parseDnsQueryName(dnsQuery)
+            if (qname.isNotEmpty() && com.adshield.app.model.BlocklistEngine.isDomainBlocked(qname)) {
+                val nxResp = buildNxDomainResponse(dnsQuery)
+                if (nxResp != null && isRunning.get()) {
+                    val totalLen = 20 + 8 + nxResp.size
+                    val pkt = ByteArray(totalLen)
+                    pkt[0] = 0x45.toByte()
+                    pkt[2] = ((totalLen ushr 8) and 0xFF).toByte()
+                    pkt[3] = (totalLen and 0xFF).toByte()
+                    pkt[4] = 0x00; pkt[5] = 0x01
+                    pkt[6] = 0x40; pkt[7] = 0x00
+                    pkt[8] = 64.toByte()
+                    pkt[9] = 17.toByte()
+                    System.arraycopy(dnsServerIp, 0, pkt, 12, 4)
+                    System.arraycopy(clientIp, 0, pkt, 16, 4)
+                    val checksum = computeIpv4Checksum(pkt, 0, 20)
+                    pkt[10] = ((checksum ushr 8) and 0xFF).toByte()
+                    pkt[11] = (checksum and 0xFF).toByte()
+                    val udpTotal = 8 + nxResp.size
+                    pkt[20] = ((serverPort ushr 8) and 0xFF).toByte()
+                    pkt[21] = (serverPort and 0xFF).toByte()
+                    pkt[22] = ((clientPort ushr 8) and 0xFF).toByte()
+                    pkt[23] = (clientPort and 0xFF).toByte()
+                    pkt[24] = ((udpTotal ushr 8) and 0xFF).toByte()
+                    pkt[25] = (udpTotal and 0xFF).toByte()
+                    System.arraycopy(nxResp, 0, pkt, 28, nxResp.size)
+                    synchronized(outLock) { if (isRunning.get()) outStream.write(pkt) }
+                }
+                return
+            }
+
             sock = DatagramSocket()
             if (!protect(sock)) {
                 sock.close()
@@ -265,6 +297,35 @@ class FokkMeshVpnService : VpnService() {
         } finally {
             runCatching { sock?.close() }
         }
+    }
+
+    private fun parseDnsQueryName(dnsQuery: ByteArray): String {
+        if (dnsQuery.size <= 13) return ""
+        val sb = StringBuilder()
+        var idx = 12
+        while (idx < dnsQuery.size) {
+            val len = dnsQuery[idx].toInt() and 0xFF
+            if (len == 0) break
+            if ((len and 0xC0) == 0xC0 || idx + 1 + len > dnsQuery.size) break
+            if (sb.isNotEmpty()) sb.append('.')
+            for (i in 1..len) {
+                sb.append((dnsQuery[idx + i].toInt() and 0xFF).toChar())
+            }
+            idx += 1 + len
+        }
+        return sb.toString().lowercase(java.util.Locale.ROOT)
+    }
+
+    private fun buildNxDomainResponse(dnsQuery: ByteArray): ByteArray? {
+        if (dnsQuery.size < 12) return null
+        val resp = dnsQuery.copyOf()
+        // QR=1 (Response), RD preserved, RA=1, RCODE=3 (NXDOMAIN)
+        resp[2] = ((dnsQuery[2].toInt() and 0x01) or 0x81).toByte()
+        resp[3] = 0x83.toByte()
+        resp[6] = 0; resp[7] = 0 // ANCOUNT = 0
+        resp[8] = 0; resp[9] = 0 // NSCOUNT = 0
+        resp[10] = 0; resp[11] = 0 // ARCOUNT = 0
+        return resp
     }
 
     private fun computeIpv4Checksum(buf: ByteArray, offset: Int, length: Int): Int {
