@@ -1876,13 +1876,16 @@ open class MediaHubActivity : AppCompatActivity() {
                lower.contains("facebook.com/watch/")
     }
 
+    @Volatile
+    private var innerHtmlScrollActive = false
+
     private fun syncRefreshLayoutWithActiveScroll() {
         val wv = activeWebView
         val currentUrl = wv?.url.orEmpty()
         val isGesturesEnabled = prefs.getBoolean(PREF_PULL_TO_REFRESH, true)
         val isFeed = isVerticalVideoFeedUrl(currentUrl) || customView != null
         val isStart = currentUrl.contains("fokk_start.html") || currentUrl.isBlank() || currentUrl == "about:blank"
-        val atTop = !isDualDeckMode && !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
+        val atTop = !innerHtmlScrollActive && !isDualDeckMode && !isFeed && !isStart && isGesturesEnabled && (wv?.scrollY ?: 0) <= 0 && (wv?.canScrollVertically(-1) != true)
         if (binding.swipeRefreshLayout.isEnabled != atTop) {
             binding.swipeRefreshLayout.isEnabled = atTop
         }
@@ -1890,16 +1893,18 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun setupRefreshControl() {
         binding.swipeRefreshLayout.setColorSchemeColors(Color.parseColor("#00E5FF"))
+        binding.swipeRefreshLayout.setDistanceToTriggerSync((140 * resources.displayMetrics.density).toInt())
         binding.swipeRefreshLayout.setOnRefreshListener {
             val wv = activeWebView
             val currentUrl = wv?.url.orEmpty()
-            if (wv != null && currentUrl.isNotBlank() && !currentUrl.contains("fokk_start.html") && !isVerticalVideoFeedUrl(currentUrl)) {
+            if (!innerHtmlScrollActive && wv != null && currentUrl.isNotBlank() && !currentUrl.contains("fokk_start.html") && !isVerticalVideoFeedUrl(currentUrl)) {
                 wv.reload()
             } else {
                 binding.swipeRefreshLayout.isRefreshing = false
             }
         }
         binding.swipeRefreshLayout.setOnChildScrollUpCallback { _, _ ->
+            if (innerHtmlScrollActive) return@setOnChildScrollUpCallback true
             val wv = activeWebView ?: return@setOnChildScrollUpCallback false
             val currentUrl = wv.url.orEmpty()
             if (!prefs.getBoolean(PREF_PULL_TO_REFRESH, true) ||
@@ -2637,6 +2642,14 @@ open class MediaHubActivity : AppCompatActivity() {
         fun startWebSpeechRecognition() {
             activity.runOnUiThread {
                 activity.startWebSpeechRecognition(sourceWebView ?: activity.activeWebView)
+            }
+        }
+
+        @JavascriptInterface
+        fun setInnerScrollActive(active: Boolean) {
+            activity.innerHtmlScrollActive = active
+            activity.runOnUiThread {
+                activity.syncRefreshLayoutWithActiveScroll()
             }
         }
 
@@ -17011,7 +17024,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     ) { result ->
                         if (result == "false") {
                             backgroundNoMediaTicks += 1
-                            if (backgroundNoMediaTicks >= 3) {
+                            // Allow ~12s grace period for playlist track transitions / buffering
+                            if (backgroundNoMediaTicks >= 8) {
                                 backgroundPlaybackArmed = false
                                 isMediaPlaying = false
                                 hasActiveVideo = false
@@ -17027,6 +17041,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             backgroundNoMediaTicks = 0
                         }
+                    }
+                    activeWebView?.let { wv ->
+                        wv.onResume()
+                        wv.resumeTimers()
                     }
                     mainHandler.postDelayed(this, 1_500L)
                 }
@@ -17087,11 +17105,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // Run before the framework pauses the Activity/WebView on a lock-screen
-        // transition. onStop alone is too late for many web players.
+        isActivityResumed = false
         armWebMediaForBackground()
         super.onPause()
-        isActivityResumed = false
         activeTab?.let { cur -> captureActiveTabThumbnail(cur) }
         persistSession()
         updateGhostModeNotification()
@@ -17101,7 +17117,8 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
-            armWebMediaForBackground()
+            activeWebView?.onResume()
+            activeWebView?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
@@ -17120,6 +17137,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
         if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
             armWebMediaForBackground()
+            activeWebView?.onResume()
+            activeWebView?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
