@@ -55,18 +55,26 @@ jobs:
         continue-on-error: true
         working-directory: desktop
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN"
+            TARGET_REPO="fokk-labs/fokknox"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            TARGET_REPO="${{ github.repository }}"
+          fi
           VERSION=$(node -p "require('./package.json').version")
           TAG="desktop-v$VERSION"
-          echo "Targeting release tag: $TAG"
-          NOTES="Fokk Browser Desktop v$VERSION multi-platform release with uBlock Origin adblocker, browsing history, downloads manager, custom profile, shortcut tiles, and cohesive themes."
-          gh release view "$TAG" || gh release create "$TAG" \
-            --title "Fokk Desktop v$VERSION (Linux, Windows, macOS)" \
+          echo "Targeting release tag: $TAG on $TARGET_REPO"
+          NOTES="FokkNox Browser Desktop v$VERSION multi-platform release."
+          gh release view "$TAG" -R "$TARGET_REPO" || gh release create "$TAG" -R "$TARGET_REPO" \
+            --title "FokkNox Desktop v$VERSION (Linux, Windows, macOS)" \
             --notes "$NOTES" \
             --prerelease=false || true
 
-          gh release upload "$TAG" dist/*.deb dist/*.AppImage --clobber || true
+          gh release upload "$TAG" dist/*.deb dist/*.AppImage -R "$TARGET_REPO" --clobber || true
 
   build-windows:
     name: Build Windows (Zip & Portable)
@@ -108,17 +116,25 @@ jobs:
         continue-on-error: true
         working-directory: desktop
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN"
+            TARGET_REPO="fokk-labs/fokknox"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            TARGET_REPO="${{ github.repository }}"
+          fi
           VERSION=$(node -p "require('./package.json').version")
           TAG="desktop-v$VERSION"
-          echo "Targeting release tag: $TAG"
-          gh release view "$TAG" || gh release create "$TAG" \
-            --title "Fokk Desktop v$VERSION (Linux, Windows, macOS)" \
-            --notes "Fokk Browser Desktop v$VERSION multi-platform release." \
+          echo "Targeting release tag: $TAG on $TARGET_REPO"
+          gh release view "$TAG" -R "$TARGET_REPO" || gh release create "$TAG" -R "$TARGET_REPO" \
+            --title "FokkNox Desktop v$VERSION (Linux, Windows, macOS)" \
+            --notes "FokkNox Browser Desktop v$VERSION multi-platform release." \
             --prerelease=false || true
 
-          gh release upload "$TAG" dist/*-win.zip dist/*.exe --clobber || true
+          gh release upload "$TAG" dist/*-win.zip dist/*.exe -R "$TARGET_REPO" --clobber || true
 
   build-macos:
     name: Build macOS (Zip)
@@ -155,14 +171,22 @@ jobs:
         continue-on-error: true
         working-directory: desktop
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN"
+            TARGET_REPO="fokk-labs/fokknox"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            TARGET_REPO="${{ github.repository }}"
+          fi
           VERSION=$(node -p "require('./package.json').version")
           TAG="desktop-v$VERSION"
-          echo "Targeting release tag: $TAG"
-          gh release view "$TAG" || gh release create "$TAG" \
-            --title "Fokk Desktop v$VERSION (Linux, Windows, macOS)" \
-            --notes "Fokk Browser Desktop v$VERSION multi-platform release." \
+          echo "Targeting release tag: $TAG on $TARGET_REPO"
+          gh release view "$TAG" -R "$TARGET_REPO" || gh release create "$TAG" -R "$TARGET_REPO" \
+            --title "FokkNox Desktop v$VERSION (Linux, Windows, macOS)" \
+            --notes "FokkNox Browser Desktop v$VERSION multi-platform release." \
             --prerelease=false || true
 
-          gh release upload "$TAG" dist/*-mac.zip --clobber || true
+          gh release upload "$TAG" dist/*-mac.zip -R "$TARGET_REPO" --clobber || true

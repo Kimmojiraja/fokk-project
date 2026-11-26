@@ -19,8 +19,8 @@ import kotlin.concurrent.thread
 
 object AppUpdateManager {
 
-    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/version.json"
-    private const val GITHUB_RELEASE_API = "https://api.github.com/repos/Kimmojiraja/fokk-project/releases?per_page=1"
+    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokknox/main/version.json"
+    private const val GITHUB_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=1"
 
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
         val currentCode = getCurrentVersionCode(activity)
@@ -129,7 +129,7 @@ object AppUpdateManager {
 
     fun openReleasesPage(activity: Activity) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Kimmojiraja/fokk-project/releases")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokknox/releases")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             activity.startActivity(intent)
@@ -141,7 +141,7 @@ object AppUpdateManager {
     private fun showUpdateDialog(activity: Activity, newVersion: String, notes: String, downloadUrl: String) {
         if (activity.isFinishing || activity.isDestroyed) return
         AlertDialog.Builder(activity)
-            .setTitle("Update Available: FokkShield v$newVersion")
+            .setTitle("Update Available: FokkNox v$newVersion")
             .setMessage("$notes\n\nWould you like to download and install this update now?")
             .setPositiveButton("Update Now") { _, _ ->
                 checkInstallPermissionAndDownload(activity, downloadUrl, newVersion)

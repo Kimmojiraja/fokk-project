@@ -98,7 +98,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            isDebuggable = false
             signingConfig = signingConfigs.getByName("permanentDebug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

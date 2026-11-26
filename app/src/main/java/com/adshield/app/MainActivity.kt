@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Fokk Shield Support & License")
             .setMessage("Version: 2.4.2\nLicense: Apache License 2.0\nArchitecture: Android WebView browser with local Rust/EasyList website filters\nSupported OS: Android 10, 11, 12, 13, 14, 15\n\nFor bug reports, pull requests, or feature inquiries, visit our official repository or contact the project maintainers.")
             .setPositiveButton("GitHub Repository") { _, _ ->
-                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Kimmojiraja/fokk-project"))
+                val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokknox"))
                 try {
                     startActivity(browserIntent)
                 } catch (e: Exception) {
@@ -150,18 +150,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showFokkProDialog() {
         AlertDialog.Builder(this)
-            .setTitle("Fokk Pro â€” \$4.99 / month")
+            .setTitle("Fokk Pro — \$4.99 / month")
             .setMessage(
                 "Fokk Pro includes:\n\n" +
-                "â€¢ Browser privacy proxy routing\n" +
-                "â€¢ Advanced shield rules (blocklist+)\n" +
-                "â€¢ Priority updates & early access\n" +
-                "â€¢ Supports independent development\n\n" +
+                "• Browser privacy proxy routing\n" +
+                "• Advanced shield rules (blocklist+)\n" +
+                "• Priority updates & early access\n" +
+                "• Supports independent development\n\n" +
                 "Activate with your FOKK-PRO license key in Settings, or subscribe via GitHub Sponsors."
             )
             .setPositiveButton("GitHub Sponsors") { _, _ ->
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/Kimmojiraja")))
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokknox")))
                 } catch (e: Exception) {
                     Toast.makeText(this, "Unable to launch browser", Toast.LENGTH_SHORT).show()
                 }

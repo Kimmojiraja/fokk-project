@@ -42,7 +42,7 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
+      - name: Build Release APK (R8 Obfuscated)
         env:
           FOKK_AI_KEY: ${{ secrets.FOKK_AI_KEY }}
           FOKK_AI_BUNDLE: ${{ secrets.FOKK_AI_BUNDLE }}
@@ -58,7 +58,7 @@ jobs:
           FOKK_AI_CURRENTS_KEY: ${{ secrets.FOKK_AI_CURRENTS_KEY }}
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
 
       - name: Log Build Failure
         if: failure()
@@ -78,18 +78,26 @@ jobs:
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
             -f body="$(echo -e '### Build Failure\n```\nCompiler Errors:\n'"$ERRS"'\n\nLog Tail:\n'"$TAIL"'\n```')" || true
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: AdShield-App
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 
       - name: Create or Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.ref_name == 'main'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN"
+            TARGET_REPO="fokk-labs/fokknox"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            TARGET_REPO="${{ github.repository }}"
+          fi
           VERSION=$(grep versionName app/build.gradle.kts | head -n 1 | awk -F'"' '{print $2}')
           TAG="v$VERSION"
           IS_MAIN=false
@@ -98,27 +106,27 @@ jobs:
             IS_MAIN=true
             EXTRA_FLAG="--latest"
           fi
-          echo "Deploying release $TAG (branch=${{ github.ref_name }}, is_main=$IS_MAIN)"
+          echo "Deploying release $TAG to $TARGET_REPO (branch=${{ github.ref_name }}, is_main=$IS_MAIN)"
 
           deploy_release() {
-            if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release view "$TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
               echo "Release $TAG exists — uploading updated APK and syncing metadata..."
-              gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
+              gh release upload "$TAG" app/build/outputs/apk/release/*.apk -R "$TARGET_REPO" --clobber
               if [ "$IS_MAIN" = "true" ]; then
-                gh release edit "$TAG" \
-                  --title "Fokk Shield Android $TAG" \
+                gh release edit "$TAG" -R "$TARGET_REPO" \
+                  --title "FokkNox Android $TAG" \
                   --notes-file version.json \
                   --prerelease=false \
                   --latest
               else
-                gh release edit "$TAG" \
-                  --title "Fokk Shield Android $TAG" \
+                gh release edit "$TAG" -R "$TARGET_REPO" \
+                  --title "FokkNox Android $TAG" \
                   --notes-file version.json
               fi
             else
               echo "Creating new release $TAG..."
-              gh release create "$TAG" app/build/outputs/apk/debug/*.apk \
-                --title "Fokk Shield Android $TAG" \
+              gh release create "$TAG" app/build/outputs/apk/release/*.apk -R "$TARGET_REPO" \
+                --title "FokkNox Android $TAG" \
                 --notes-file version.json \
                 $EXTRA_FLAG
             fi
