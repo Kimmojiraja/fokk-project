@@ -2096,7 +2096,9 @@
     if (!window.location.hostname.includes('youtube.com')) {
         const host = window.location.hostname;
         if (!host.includes('twitter.com') && !host.includes('x.com') && !host.includes('instagram.com') && !host.includes('reddit.com') && !host.includes('yahoo.com') && !host.includes('yimg.com')) {
-            setInterval(runUniversalVideoAdSkipper, 200);
+            setInterval(function() {
+                if (document.querySelector('video')) runUniversalVideoAdSkipper();
+            }, 600);
             document.addEventListener('timeupdate', runUniversalVideoAdSkipper, { capture: true, passive: true });
             document.addEventListener('loadeddata', runUniversalVideoAdSkipper, { capture: true, passive: true });
             document.addEventListener('playing', runUniversalVideoAdSkipper, { capture: true, passive: true });
@@ -2519,7 +2521,11 @@
     function unlockPageScrolling() {
         try {
             const host = window.location.hostname;
-            if (host.includes('youtube.com') || host.includes('youtu.be')) return;
+            if (host.includes('youtube.com') || host.includes('youtu.be') ||
+                host.includes('instagram.com') || host.includes('tiktok.com') ||
+                host.includes('x.com') || host.includes('twitter.com') ||
+                host.includes('reddit.com') || host.includes('open.spotify.com') ||
+                host.includes('twitch.tv') || host.includes('discord.com')) return;
 
             const docEl = document.documentElement;
             const body = document.body;
@@ -2533,34 +2539,35 @@
                 'is-scroll-locked', 'lock-scroll', 'scroll-locked', 'stop-scrolling',
                 'prevent-scroll', 'cmp-open', 'cmp-active', 'fnc-open', 'tp-modal-open'
             ];
+            let hadScrollLock = false;
             for (let i = 0; i < lockClasses.length; i++) {
                 const c = lockClasses[i];
-                if (docEl.classList && docEl.classList.contains(c)) docEl.classList.remove(c);
-                if (body && body.classList && body.classList.contains(c)) body.classList.remove(c);
+                if (docEl.classList && docEl.classList.contains(c)) { docEl.classList.remove(c); hadScrollLock = true; }
+                if (body && body.classList && body.classList.contains(c)) { body.classList.remove(c); hadScrollLock = true; }
             }
 
-            // 2. Computed style scroll check & unlock on documentElement
-            const docStyle = window.getComputedStyle(docEl);
-            if (docStyle.overflowY === 'hidden' || docStyle.overflowY === 'clip' || docStyle.overflow === 'hidden') {
-                docEl.style.setProperty('overflow', 'auto', 'important');
-                docEl.style.setProperty('overflow-y', 'auto', 'important');
-            }
-
-            // 3. Computed style scroll & fixed-position check & unlock on body
-            if (body) {
-                const bodyStyle = window.getComputedStyle(body);
-                if (bodyStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'clip' || bodyStyle.overflow === 'hidden' || body.style.overflow === 'hidden' || body.style.overflowY === 'hidden') {
-                    body.style.setProperty('overflow', 'auto', 'important');
-                    body.style.setProperty('overflow-y', 'auto', 'important');
+            // 2. Computed style scroll check & unlock only if a CMP/lock was present
+            if (hadScrollLock) {
+                const docStyle = window.getComputedStyle(docEl);
+                if (docStyle.overflowY === 'hidden' || docStyle.overflowY === 'clip' || docStyle.overflow === 'hidden') {
+                    docEl.style.setProperty('overflow', 'auto', 'important');
+                    docEl.style.setProperty('overflow-y', 'auto', 'important');
                 }
-                if (bodyStyle.position === 'fixed' || body.style.position === 'fixed') {
-                    body.style.setProperty('position', 'static', 'important');
-                }
-                if (bodyStyle.touchAction === 'none' || body.style.touchAction === 'none') {
-                    body.style.setProperty('touch-action', 'auto', 'important');
-                }
-                if (bodyStyle.filter && bodyStyle.filter.includes('blur')) {
-                    body.style.setProperty('filter', 'none', 'important');
+                if (body) {
+                    const bodyStyle = window.getComputedStyle(body);
+                    if (bodyStyle.overflowY === 'hidden' || bodyStyle.overflowY === 'clip' || bodyStyle.overflow === 'hidden' || body.style.overflow === 'hidden' || body.style.overflowY === 'hidden') {
+                        body.style.setProperty('overflow', 'auto', 'important');
+                        body.style.setProperty('overflow-y', 'auto', 'important');
+                    }
+                    if (bodyStyle.position === 'fixed' || body.style.position === 'fixed') {
+                        body.style.setProperty('position', 'static', 'important');
+                    }
+                    if (bodyStyle.touchAction === 'none' || body.style.touchAction === 'none') {
+                        body.style.setProperty('touch-action', 'auto', 'important');
+                    }
+                    if (bodyStyle.filter && bodyStyle.filter.includes('blur')) {
+                        body.style.setProperty('filter', 'none', 'important');
+                    }
                 }
             }
 
@@ -2843,13 +2850,11 @@
                     unlockPageScrolling();
                 }
                 document.querySelectorAll('video, audio').forEach(hookMediaPlayback);
-            }, 500);
+            }, 750);
         });
         observer.observe(document.documentElement, {
             childList: true,
-            subtree: true,
-            attributes: true,
-            attributeFilter: ['class', 'style']
+            subtree: true
         });
 
         if (!host.includes('youtube.com') && !host.includes('youtu.be')) {
