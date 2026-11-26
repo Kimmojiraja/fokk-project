@@ -11392,17 +11392,23 @@ open class MediaHubActivity : AppCompatActivity() {
             showVerifyBrowserExitDialog()
         }
 
-        // Power controls: Rotate Mesh Circuit & Per-Site Bypass Rule
-        (b.btnVerifyVpnExitIp.parent as? ViewGroup)?.let { parentContainer ->
+        // Power controls: Rotate Mesh Circuit & Per-Site Bypass Rule (inserted into vertical root above Verify Exit IP row)
+        val verifyRow = b.btnVerifyVpnExitIp.parent as? View
+        (verifyRow?.parent as? ViewGroup)?.let { rootCol ->
             val density = resources.displayMetrics.density
             val isLight = isAppInLightMode()
-            val insertIdx = parentContainer.indexOfChild(b.btnVerifyVpnExitIp).coerceAtLeast(0)
+            val insertIdx = rootCol.indexOfChild(verifyRow).coerceAtLeast(0)
+            val horizMargin = (16 * density).toInt()
             val controlsRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (10 * density).toInt() }
+                ).apply {
+                    leftMargin = horizMargin
+                    rightMargin = horizMargin
+                    topMargin = (12 * density).toInt()
+                }
             }
 
             val rotateBtn = TextView(this).apply {
@@ -11472,7 +11478,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             controlsRow.addView(rotateBtn)
             controlsRow.addView(siteBypassBtn)
-            parentContainer.addView(controlsRow, insertIdx)
+            rootCol.addView(controlsRow, insertIdx)
 
             // Live Circuit Telemetry + Kill Switch Pill + Per-Site Country Routing
             val telemetryRow = LinearLayout(this).apply {
@@ -11481,7 +11487,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (10 * density).toInt() }
+                ).apply {
+                    leftMargin = horizMargin
+                    rightMargin = horizMargin
+                    topMargin = (10 * density).toInt()
+                }
             }
             val latencyTv = TextView(this).apply {
                 val activeModeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
@@ -11534,7 +11544,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             telemetryRow.addView(latencyTv)
             telemetryRow.addView(siteCountryBtn)
-            parentContainer.addView(telemetryRow, insertIdx + 1)
+            rootCol.addView(telemetryRow, insertIdx + 1)
 
             if (com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -16667,6 +16677,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
             }
             .replace(Regex("""(?m)^-{3,}\s*$"""), "<br>")
+            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
             .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
@@ -16711,7 +16722,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val wv = activeWebView ?: return
         val url = wv.url.orEmpty()
         if (url.isBlank() || isHomePageUrl(url)) return
-        mode?.menu?.add(0, 99101, 0, "Explain with Fokk AI")?.setOnMenuItemClickListener {
+        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Fokk AI")
+        aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        aiItem?.setOnMenuItemClickListener {
             wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
                 val selected = runCatching {
                     val trimmed = raw?.trim().orEmpty()
