@@ -42,7 +42,7 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Debug APK
+      - name: Build Release APK (R8 Obfuscated)
         env:
           FOKK_AI_KEY: ${{ secrets.FOKK_AI_KEY }}
           FOKK_AI_BUNDLE: ${{ secrets.FOKK_AI_BUNDLE }}
@@ -58,7 +58,7 @@ jobs:
           FOKK_AI_CURRENTS_KEY: ${{ secrets.FOKK_AI_CURRENTS_KEY }}
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace 2>&1 | tee build.log
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee build.log
 
       - name: Log Build Failure
         if: failure()
@@ -78,11 +78,11 @@ jobs:
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
             -f body="$(echo -e '### Build Failure\n```\nCompiler Errors:\n'"$ERRS"'\n\nLog Tail:\n'"$TAIL"'\n```')" || true
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
           name: AdShield-App
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
           retention-days: 14
 
       - name: Create or Update GitHub Release
@@ -103,7 +103,7 @@ jobs:
           deploy_release() {
             if gh release view "$TAG" >/dev/null 2>&1; then
               echo "Release $TAG exists — uploading updated APK and syncing metadata..."
-              gh release upload "$TAG" app/build/outputs/apk/debug/*.apk --clobber
+              gh release upload "$TAG" app/build/outputs/apk/release/*.apk --clobber
               if [ "$IS_MAIN" = "true" ]; then
                 gh release edit "$TAG" \
                   --title "Fokk Shield Android $TAG" \
@@ -117,7 +117,7 @@ jobs:
               fi
             else
               echo "Creating new release $TAG..."
-              gh release create "$TAG" app/build/outputs/apk/debug/*.apk \
+              gh release create "$TAG" app/build/outputs/apk/release/*.apk \
                 --title "Fokk Shield Android $TAG" \
                 --notes-file version.json \
                 $EXTRA_FLAG
