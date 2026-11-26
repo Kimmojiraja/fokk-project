@@ -6370,17 +6370,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 val q = binding.urlInput.text?.toString()?.trim().orEmpty()
                 binding.cardSuggestions.visibility = View.GONE
                 binding.urlInput.clearFocus()
-                if (q.isNotBlank()) {
-                    loadUrlInActiveWebView("https://www.perplexity.ai/search?q=" + Uri.encode(q))
-                } else {
-                    showSmartPageSummaryDialog(initialTab = 1)
+                if (q.isNotBlank() && !q.startsWith("http://") && !q.startsWith("https://") && !q.startsWith("file://")) {
+                    pendingAiHighlightedText = q
                 }
+                showSmartPageSummaryDialog(initialTab = 1)
             }
         }
         askAiPill.addView(ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams((15 * density).toInt(), (15 * density).toInt())
-            setImageResource(R.drawable.ic_fokk_ai_logo)
-            imageTintList = ColorStateList.valueOf(accentColor)
+            layoutParams = LinearLayout.LayoutParams((17 * density).toInt(), (17 * density).toInt())
+            setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
         })
         askAiPill.addView(TextView(this).apply {
             text = "Ask AI"
