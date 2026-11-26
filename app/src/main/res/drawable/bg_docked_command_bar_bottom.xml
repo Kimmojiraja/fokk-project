@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Top 1dp divider line separating bottom docked bar from webpage above -->
+    <!-- Top 1dp hairline divider separating bottom docked bar from webpage above -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#171922" />
+            <solid android:color="#232A38" />
         </shape>
     </item>
-    <!-- Sleek Nox midnight body -->
+    <!-- Obsidian Studio midnight surface -->
     <item android:top="1dp">
         <shape android:shape="rectangle">
-            <solid android:color="#F807080D" />
+            <solid android:color="#F811151C" />
         </shape>
     </item>
 </layer-list>
