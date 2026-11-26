@@ -457,6 +457,7 @@ class FokkMeshVpnService : VpnService() {
         }
 
         fun stop(context: Context) {
+            if (!isServiceRunning) return
             runCatching {
                 val appContext = context.applicationContext
                 val intent = Intent(appContext, FokkMeshVpnService::class.java).apply {

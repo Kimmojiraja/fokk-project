@@ -22,7 +22,7 @@
             android:background="@drawable/bg_tab_counter"
             android:backgroundTint="#334155" />
 
-        <!-- Top Bar: Back, Fokk Mesh Brand + Live Status Pill, Info -->
+        <!-- Top Bar: Back, Fokk Mesh Brand + Tier Badge + Live Status Pill, Info -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
@@ -57,17 +57,31 @@
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/textMeshTierBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_stat_chip"
+                    android:backgroundTint="#0F172A"
+                    android:paddingHorizontal="7dp"
+                    android:paddingVertical="3dp"
+                    android:text="FREE"
+                    android:textColor="#34D399"
+                    android:textSize="10sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/textVpnStatusPill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/bg_stat_chip"
                     android:backgroundTint="#0F172A"
-                    android:paddingHorizontal="9dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="3dp"
                     android:text="DIRECT"
                     android:textColor="#F43F5E"
-                    android:textSize="10.5sp"
+                    android:textSize="10sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -81,7 +95,7 @@
                 android:contentDescription="Fokk Mesh Architecture" />
         </LinearLayout>
 
-        <!-- Unique Fokk Cyber-Mesh Control Deck Card -->
+        <!-- SECTION 1: CONNECTION DECK -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -100,20 +114,20 @@
                 android:orientation="horizontal">
 
                 <FrameLayout
-                    android:layout_width="74dp"
-                    android:layout_height="74dp">
+                    android:layout_width="70dp"
+                    android:layout_height="70dp">
 
                     <View
                         android:id="@+id/vpnRadarRing"
-                        android:layout_width="74dp"
-                        android:layout_height="74dp"
+                        android:layout_width="70dp"
+                        android:layout_height="70dp"
                         android:background="@drawable/bg_tab_counter"
                         android:backgroundTint="#1E293B" />
 
                     <ImageButton
                         android:id="@+id/btnVpnPower"
-                        android:layout_width="58dp"
-                        android:layout_height="58dp"
+                        android:layout_width="54dp"
+                        android:layout_height="54dp"
                         android:layout_gravity="center"
                         android:background="@drawable/bg_tab_counter"
                         android:backgroundTint="#05080F"
@@ -143,15 +157,15 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Tap core to engage Smart-Cloak or Dual-Hop"
+                        android:text="Tap power core to connect"
                         android:textColor="#94A3B8"
-                        android:textSize="12.5sp" />
+                        android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/textVpnExitIp"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="4dp"
                         android:visibility="gone"
                         android:text="Direct"
                         android:textColor="#64748B"
@@ -160,7 +174,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Live Hop Visualizer Strip -->
+            <!-- Live Hop Visualizer & Kill Switch Telemetry Strip -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -177,22 +191,21 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="DEVICE  →  DIRECT  →  WEB"
-                    android:textColor="#38BDF8"
+                    android:text="Device → Direct → Web"
+                    android:textColor="#64748B"
                     android:textSize="11sp"
-                    android:letterSpacing="0.03"
                     android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/textMeshLatencyPill"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0ms · Ready"
+                    android:text="Unencrypted"
                     android:textColor="#94A3B8"
                     android:textSize="11sp" />
             </LinearLayout>
 
-            <!-- Quick Routing Mode Matrix -->
+            <!-- Mode Selector Matrix (Clear Free vs Pro) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -202,15 +215,15 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMeshQuickSmartCloak"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="0dp"
-                    android:text="Smart-Cloak"
+                    android:text="Smart-Cloak · FREE"
                     android:textAllCaps="false"
                     android:textColor="#E2E8F0"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold"
                     app:backgroundTint="#131D31"
                     app:strokeColor="#1E293B"
@@ -220,15 +233,15 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnMeshQuickDualHop"
                     android:layout_width="0dp"
-                    android:layout_height="38dp"
+                    android:layout_height="40dp"
                     android:layout_weight="1"
                     android:layout_marginStart="6dp"
-                    android:paddingHorizontal="6dp"
+                    android:paddingHorizontal="8dp"
                     android:paddingVertical="0dp"
-                    android:text="Dual-Hop Mesh"
+                    android:text="Dual-Hop · PRO"
                     android:textAllCaps="false"
                     android:textColor="#E2E8F0"
-                    android:textSize="12sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold"
                     app:backgroundTint="#131D31"
                     app:strokeColor="#1E293B"
@@ -237,13 +250,24 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Exit Node / Region Selector -->
+        <!-- SECTION 2: EXIT ROUTE & CIRCUIT -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="18dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="6dp"
+            android:letterSpacing="0.08"
+            android:text="EXIT ROUTE &amp; CIRCUIT"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
         <LinearLayout
             android:id="@+id/cardLocationSelector"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
             android:background="@drawable/bg_stat_chip"
             android:backgroundTint="#0B1220"
             android:clickable="true"
@@ -261,8 +285,8 @@
 
                 <ImageView
                     android:id="@+id/imgSelectedLocationFlag"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_flag_optimal"
                     android:contentDescription="Exit Region Flag" />
@@ -275,22 +299,41 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/textSelectedLocation"
+                <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Optimal Mesh Route"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/textSelectedLocation"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Smart-Cloak (Full Speed)"
+                        android:textColor="#F8FAFC"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/textLocationTierBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_stat_chip"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="1.5dp"
+                        android:text="FREE"
+                        android:textColor="#34D399"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/textLocationSub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:visibility="gone"
-                    android:text="Switch route"
+                    android:text="Tap to choose Smart-Cloak, countries, or Home-Base"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -303,83 +346,75 @@
                 android:contentDescription="Select Region" />
         </LinearLayout>
 
-        <!-- Mesh Controls Section -->
+        <!-- Circuit Action Pair: Rotate Circuit & Verify Exit IP -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRotateCircuit"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:paddingVertical="0dp"
+                android:text="Rotate Circuit"
+                android:textAllCaps="false"
+                android:textColor="#38BDF8"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="#0B1220"
+                app:strokeColor="#1E293B"
+                app:strokeWidth="1dp"
+                app:cornerRadius="10dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnVerifyVpnExitIp"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:paddingVertical="0dp"
+                android:text="Verify Exit IP"
+                android:textAllCaps="false"
+                android:textColor="#00E5FF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                app:backgroundTint="#0B1220"
+                app:strokeColor="#1E293B"
+                app:strokeWidth="1dp"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
+
+        <!-- SECTION 3: THIS SITE & TAB RULES -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="18dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="6dp"
+            android:letterSpacing="0.08"
+            android:text="THIS SITE &amp; TAB"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
             android:background="@drawable/bg_stat_chip"
             android:backgroundTint="#0B1220"
             android:orientation="vertical"
             android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp">
+            android:paddingVertical="4dp">
 
-            <!-- Setting: Use Mesh for private tabs only -->
+            <!-- Persistent Site Bypass (Free) -->
             <LinearLayout
-                android:id="@+id/rowPrivateTabsOnly"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="8dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Private Tabs Only"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14sp" />
-
-                <com.google.android.material.checkbox.MaterialCheckBox
-                    android:id="@+id/checkPrivateTabsOnly"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:buttonTint="#00E5FF" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="#162033" />
-
-            <!-- Setting: Bypass Mesh on This Tab (Per-Tab Routing) -->
-            <LinearLayout
-                android:id="@+id/rowBypassThisTab"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingVertical="10dp">
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="12dp"
-                    android:layout_weight="1"
-                    android:text="Bypass Mesh on This Tab"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchBypassThisTab"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="#162033" />
-
-            <!-- Setting: Fokk Mesh for entire device -->
-            <LinearLayout
-                android:id="@+id/rowEntireDevice"
+                android:id="@+id/rowSiteBypass"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -395,16 +430,45 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Device-Wide Mesh (All Apps)"
-                        android:textColor="#F8FAFC"
-                        android:textSize="14sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Bypass Mesh for Site"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="FREE"
+                            android:textColor="#34D399"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/textSiteBypassSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Open a website to save a site rule"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/switchEntireDevice"
+                    android:id="@+id/switchSiteBypass"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>
@@ -414,7 +478,231 @@
                 android:layout_height="1dp"
                 android:background="#162033" />
 
-            <!-- Setting: Bypass Mesh for search -->
+            <!-- Per-Site Country Route (Pro) -->
+            <LinearLayout
+                android:id="@+id/rowSiteCountryRoute"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Pin Country for Site"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="PRO"
+                            android:textColor="#38BDF8"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/textSiteCountrySub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Always route this domain via a chosen country"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/textSiteCountryValue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_stat_chip"
+                    android:backgroundTint="#131D31"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="5dp"
+                    android:text="Auto ▾"
+                    android:textColor="#38BDF8"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
+
+            <!-- Bypass Mesh on This Tab (Pro) -->
+            <LinearLayout
+                android:id="@+id/rowBypassThisTab"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Bypass Mesh on This Tab"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="PRO"
+                            android:textColor="#38BDF8"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Temporary direct connection for current tab only"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchBypassThisTab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- SECTION 4: GLOBAL MESH SETTINGS -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="18dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginBottom="6dp"
+            android:letterSpacing="0.08"
+            android:text="GLOBAL SETTINGS"
+            android:textColor="#64748B"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:background="@drawable/bg_stat_chip"
+            android:backgroundTint="#0B1220"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="4dp">
+
+            <!-- Private Tabs Only (Free) -->
+            <LinearLayout
+                android:id="@+id/rowPrivateTabsOnly"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Private Tabs Only"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="FREE"
+                            android:textColor="#34D399"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Route only Incognito tabs through Fokk Mesh"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchPrivateTabsOnly"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
+
+            <!-- Bypass Mesh for Search (Free) -->
             <LinearLayout
                 android:id="@+id/rowBypassSearch"
                 android:layout_width="match_parent"
@@ -432,12 +720,40 @@
                     android:layout_weight="1"
                     android:orientation="vertical">
 
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Bypass Mesh for Search"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="FREE"
+                            android:textColor="#34D399"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bypass Mesh for Search"
-                        android:textColor="#F8FAFC"
-                        android:textSize="14sp" />
+                        android:layout_marginTop="2dp"
+                        android:text="Keep local search results &amp; fewer CAPTCHAs"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
                 </LinearLayout>
 
                 <com.google.android.material.materialswitch.MaterialSwitch
@@ -445,15 +761,80 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content" />
             </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#162033" />
+
+            <!-- Device-Wide Mesh (All Apps) (Pro) -->
+            <LinearLayout
+                android:id="@+id/rowEntireDevice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="10dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="12dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Device-Wide Mesh (All Apps)"
+                            android:textColor="#F8FAFC"
+                            android:textSize="13.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="7dp"
+                            android:background="@drawable/bg_stat_chip"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="1.5dp"
+                            android:text="PRO"
+                            android:textColor="#38BDF8"
+                            android:textSize="9sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Route &amp; block trackers across every app"
+                        android:textColor="#94A3B8"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchEntireDevice"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Mesh Pro Strip -->
+        <!-- SECTION 5: MESH PRO STATUS / UPGRADE STRIP -->
         <LinearLayout
             android:id="@+id/cardProPrivacy"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_vpn_pro_card"
             android:gravity="center_vertical"
             android:orientation="horizontal"
@@ -467,12 +848,22 @@
                 android:orientation="vertical">
 
                 <TextView
+                    android:id="@+id/textProCardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Fokk Mesh Pro"
                     android:textColor="#FFFFFF"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/textProCardSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Unlock Dual-Hop, Countries &amp; Device-Wide Mesh"
+                    android:textColor="#E0E7FF"
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -490,38 +881,13 @@
                 app:cornerRadius="16dp" />
         </LinearLayout>
 
-        <!-- Verify Exit IP + Protocol Strip -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginTop="12dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnVerifyVpnExitIp"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:paddingVertical="0dp"
-                android:text="Verify Live Exit IP"
-                android:textAllCaps="false"
-                android:textColor="#00E5FF"
-                android:textSize="12.5sp"
-                android:textStyle="bold"
-                app:backgroundTint="#0B1220"
-                app:strokeColor="#1E293B"
-                app:strokeWidth="1dp"
-                app:cornerRadius="10dp" />
-        </LinearLayout>
-
         <!-- Hidden / Compatibility Views for ViewBinding -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="0dp"
             android:visibility="gone">
 
+            <com.google.android.material.checkbox.MaterialCheckBox android:id="@+id/checkPrivateTabsOnly" android:layout_width="0dp" android:layout_height="0dp" />
             <LinearLayout android:id="@+id/rowAutoConnect" android:layout_width="0dp" android:layout_height="0dp" />
             <LinearLayout android:id="@+id/rowVpnProtocol" android:layout_width="0dp" android:layout_height="0dp" />
             <TextView android:id="@+id/textVpnProtocol" android:layout_width="0dp" android:layout_height="0dp" />
