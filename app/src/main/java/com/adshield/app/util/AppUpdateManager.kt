@@ -141,7 +141,7 @@ object AppUpdateManager {
     private fun showUpdateDialog(activity: Activity, newVersion: String, notes: String, downloadUrl: String) {
         if (activity.isFinishing || activity.isDestroyed) return
         AlertDialog.Builder(activity)
-            .setTitle("Update Available: FokkShield v$newVersion")
+            .setTitle("Update Available: FokkNox v$newVersion")
             .setMessage("$notes\n\nWould you like to download and install this update now?")
             .setPositiveButton("Update Now") { _, _ ->
                 checkInstallPermissionAndDownload(activity, downloadUrl, newVersion)

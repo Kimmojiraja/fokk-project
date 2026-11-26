@@ -25,7 +25,7 @@
   "license": "MIT",
   "build": {
     "appId": "com.adshield.fokk",
-    "productName": "Fokk Browser",
+    "productName": "FokkNox Browser",
     "publish": {
       "provider": "github",
       "owner": "fokk-labs",
