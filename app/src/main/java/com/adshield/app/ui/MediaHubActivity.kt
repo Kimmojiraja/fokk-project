@@ -1713,6 +1713,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 wipeAllPrivateTabsAndSession()
                 return
             }
+            ACTION_DISCONNECT_MESH -> {
+                com.adshield.app.engine.VpnEngine.applyVpnMode(this, com.adshield.app.engine.VpnEngine.VpnMode.OFF)
+                updateMeshStatusNotification()
+                Toast.makeText(this, "Fokk Mesh disconnected", Toast.LENGTH_SHORT).show()
+                return
+            }
             ACTION_MEDIA_TOGGLE -> {
                 toggleMediaPlayPause()
                 return
@@ -9388,10 +9394,10 @@ open class MediaHubActivity : AppCompatActivity() {
             showHistoryDialog()
         }
 
-        // 5. Downloads button (opens standard downloads manager)
+        // 5. Downloads button (opens full-screen in-app Downloads page)
         sheetBinding.btnMenuDownloads.setOnClickListener {
             dialog.dismiss()
-            openSystemDownloads()
+            showDownloadsDialog()
         }
 
         // Saved Pages row
@@ -10102,6 +10108,11 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.rowNavExtensions.setOnClickListener {
             dialog.dismiss()
             showExtensionsManagerDialog()
+        }
+
+        sheetBinding.rowNavNotifications.setOnClickListener {
+            dialog.dismiss()
+            showNotificationCenterDialog()
         }
 
         sheetBinding.rowNavAbout.setOnClickListener {
@@ -11923,45 +11934,437 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, "Download history is outside the private browser", Toast.LENGTH_LONG).show()
             return
         }
+        if (!shouldOpenBottomSheet("downloads")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("downloads", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F3F4F6")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#9CA3AF")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        header.addView(TextView(this).apply {
+            text = "Downloads"
+            setTextColor(titleCol)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = "System Files"
+            setTextColor(accentCol)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardCol)
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                openSystemDownloads()
+            }
+        })
+        root.addView(header)
+
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+            addView(listContainer)
+        }
+        root.addView(filterRow)
+        root.addView(scroll)
+        dialog.setContentView(root)
+
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val cursor = manager.query(DownloadManager.Query())
-        data class DownloadEntry(val id: Long, val url: String, val title: String, val status: Int, val label: String)
-        val entries = mutableListOf<DownloadEntry>()
-        cursor?.use {
-            val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
-            val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
-            val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
-            val uriCol = it.getColumnIndex(DownloadManager.COLUMN_URI)
-            while (it.moveToNext() && entries.size < 20) {
-                val title = it.getString(titleCol) ?: "Download"
-                val rawStatus = it.getInt(statusCol)
-                val status = when (rawStatus) {
-                    DownloadManager.STATUS_RUNNING -> "Downloading"
+        data class DownloadEntry(
+            val id: Long,
+            val url: String,
+            val title: String,
+            val status: Int,
+            val totalBytes: Long,
+            val doneBytes: Long,
+            val localUri: String
+        )
+
+        var activeFilter = "all"
+
+        fun formatBytes(b: Long): String = when {
+            b <= 0L -> ""
+            b < 1024L -> "${b} B"
+            b < 1024L * 1024L -> "${b / 1024L} KB"
+            else -> String.format(Locale.US, "%.1f MB", b / (1024f * 1024f))
+        }
+
+        fun renderDownloads() {
+            listContainer.removeAllViews()
+            filterRow.removeAllViews()
+
+            val entries = mutableListOf<DownloadEntry>()
+            val cursor = runCatching { manager.query(DownloadManager.Query()) }.getOrNull()
+            cursor?.use {
+                val titleColIdx = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
+                val statusColIdx = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                val idColIdx = it.getColumnIndex(DownloadManager.COLUMN_ID)
+                val uriColIdx = it.getColumnIndex(DownloadManager.COLUMN_URI)
+                val totalColIdx = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                val doneColIdx = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val localColIdx = it.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                while (it.moveToNext() && entries.size < 50) {
+                    entries.add(
+                        DownloadEntry(
+                            id = if (idColIdx >= 0) it.getLong(idColIdx) else 0L,
+                            url = if (uriColIdx >= 0) it.getString(uriColIdx).orEmpty() else "",
+                            title = if (titleColIdx >= 0) it.getString(titleColIdx) ?: "Download" else "Download",
+                            status = if (statusColIdx >= 0) it.getInt(statusColIdx) else 0,
+                            totalBytes = if (totalColIdx >= 0) it.getLong(totalColIdx) else 0L,
+                            doneBytes = if (doneColIdx >= 0) it.getLong(doneColIdx) else 0L,
+                            localUri = if (localColIdx >= 0) it.getString(localColIdx).orEmpty() else ""
+                        )
+                    )
+                }
+            }
+
+            val filters = listOf("all" to "All", "active" to "Active", "done" to "Complete", "failed" to "Failed")
+            for ((fKey, fLabel) in filters) {
+                val sel = activeFilter == fKey
+                filterRow.addView(TextView(this).apply {
+                    text = fLabel
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(if (sel) Color.WHITE else subCol)
+                    setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = (8 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(if (sel) accentCol else cardCol)
+                        cornerRadius = 14f * density
+                        if (!sel) setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                    }
+                    setOnClickListener {
+                        activeFilter = fKey
+                        renderDownloads()
+                    }
+                })
+            }
+
+            val filtered = when (activeFilter) {
+                "active" -> entries.filter { it.status == DownloadManager.STATUS_RUNNING || it.status == DownloadManager.STATUS_PENDING || it.status == DownloadManager.STATUS_PAUSED }
+                "done" -> entries.filter { it.status == DownloadManager.STATUS_SUCCESSFUL }
+                "failed" -> entries.filter { it.status == DownloadManager.STATUS_FAILED }
+                else -> entries
+            }
+
+            if (filtered.isEmpty()) {
+                listContainer.addView(TextView(this).apply {
+                    text = "No downloads in this view yet."
+                    setTextColor(subCol)
+                    textSize = 13.5f
+                    gravity = Gravity.CENTER
+                    setPadding(0, (48 * density).toInt(), 0, (48 * density).toInt())
+                })
+                return
+            }
+
+            for (entry in filtered) {
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = (10 * density).toInt()
+                    }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardCol)
+                        cornerRadius = 14f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                    }
+                }
+                val pct = if (entry.totalBytes > 0) ((entry.doneBytes * 100) / entry.totalBytes).toInt().coerceIn(0, 100) else 0
+                val statusLabel = when (entry.status) {
+                    DownloadManager.STATUS_RUNNING -> "Downloading ${if (pct > 0) "$pct%" else ""}"
                     DownloadManager.STATUS_PENDING -> "Queued"
                     DownloadManager.STATUS_SUCCESSFUL -> "Complete"
                     DownloadManager.STATUS_FAILED -> "Failed"
                     else -> "Paused"
                 }
-                entries.add(DownloadEntry(it.getLong(idCol), it.getString(uriCol) ?: "", title, rawStatus, "$title — $status"))
+                val sizeStr = formatBytes(if (entry.totalBytes > 0) entry.totalBytes else entry.doneBytes)
+
+                card.addView(TextView(this).apply {
+                    text = entry.title
+                    setTextColor(titleCol)
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                card.addView(TextView(this).apply {
+                    text = listOf(statusLabel, sizeStr, Uri.parse(entry.url).host ?: "").filter { it.isNotBlank() }.joinToString("  •  ")
+                    setTextColor(subCol)
+                    textSize = 11.5f
+                    setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
+                })
+
+                val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (entry.status == DownloadManager.STATUS_SUCCESSFUL && entry.localUri.isNotBlank()) {
+                    actionRow.addView(TextView(this).apply {
+                        text = "Open"
+                        setTextColor(accentCol)
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener {
+                            runCatching {
+                                val openUri = manager.getUriForDownloadedFile(entry.id) ?: Uri.parse(entry.localUri)
+                                val mime = manager.getMimeTypeForDownloadedFile(entry.id) ?: "*/*"
+                                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(openUri, mime)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                                })
+                            }.onFailure { openSystemDownloads() }
+                        }
+                    })
+                }
+                if (entry.status == DownloadManager.STATUS_FAILED && entry.url.startsWith("http")) {
+                    actionRow.addView(TextView(this).apply {
+                        text = "Retry"
+                        setTextColor(accentCol)
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener {
+                            dialog.dismiss()
+                            loadUrlInActiveWebView(entry.url)
+                        }
+                    })
+                }
+                actionRow.addView(TextView(this).apply {
+                    text = if (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING) "Cancel" else "Remove"
+                    setTextColor(Color.parseColor("#EF4444"))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                    setOnClickListener {
+                        runCatching { manager.remove(entry.id) }
+                        renderDownloads()
+                    }
+                })
+                card.addView(actionRow)
+                listContainer.addView(card)
             }
         }
-        AlertDialog.Builder(this)
-            .setTitle("Downloads")
-            .setItems(if (entries.isEmpty()) arrayOf("No downloads yet") else entries.map { it.label }.toTypedArray()) { _, which ->
-                val entry = entries.getOrNull(which) ?: return@setItems
-                when (entry.status) {
-                    DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PENDING, DownloadManager.STATUS_PAUSED -> {
-                        manager.remove(entry.id)
-                        Toast.makeText(this, "Download cancelled", Toast.LENGTH_SHORT).show()
-                    }
-                    DownloadManager.STATUS_FAILED -> {
-                        Toast.makeText(this, "Download failed. Reopen the page and retry the download from its link.", Toast.LENGTH_LONG).show()
-                    }
+
+        renderDownloads()
+        dialog.show()
+    }
+
+    private fun showNotificationCenterDialog() {
+        if (!shouldOpenBottomSheet("notifications")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("notifications", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F3F4F6")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#9CA3AF")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+        root.addView(TextView(this).apply {
+            text = "Notifications & Alerts"
+            setTextColor(titleCol)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, (4 * density).toInt())
+        })
+        root.addView(TextView(this).apply {
+            text = "Manage Ghost Mode, Fokk Mesh, Downloads, and Shield alerts"
+            setTextColor(subCol)
+            textSize = 12.5f
+            setPadding(0, 0, 0, (14 * density).toInt())
+        })
+
+        val scrollContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+            addView(scrollContent)
+        }
+        root.addView(scroll)
+        dialog.setContentView(root)
+
+        val notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+
+        if (!notificationsAllowed) {
+            val permCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (14 * density).toInt()
+                }
+                setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#FEF3C7" else "#231B12"))
+                    cornerRadius = 14f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#F59E0B"))
                 }
             }
-            .setPositiveButton("Open system Downloads") { _, _ -> openSystemDownloads() }
-            .setNegativeButton("Close", null)
-            .show()
+            val permTextCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            permTextCol.addView(TextView(this).apply {
+                text = "System Notifications Disabled"
+                setTextColor(titleCol)
+                textSize = 13.5f
+                setTypeface(null, Typeface.BOLD)
+            })
+            permTextCol.addView(TextView(this).apply {
+                text = "Allow notifications for Ghost Mode, Mesh & Downloads."
+                setTextColor(subCol)
+                textSize = 11.5f
+            })
+            val enableBtn = TextView(this).apply {
+                text = "Enable"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(accentCol)
+                    cornerRadius = 12f * density
+                }
+                setOnClickListener {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(this@MediaHubActivity, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4099)
+                    } else {
+                        runCatching {
+                            startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                            })
+                        }
+                    }
+                    dialog.dismiss()
+                }
+            }
+            permCard.addView(permTextCol)
+            permCard.addView(enableBtn)
+            scrollContent.addView(permCard)
+        }
+
+        val items = listOf(
+            Triple(PREF_NOTIF_GHOST_TABS, "Ghost Mode Tab Alert", "Persistent notification with one-tap Close & Wipe when private tabs are open."),
+            Triple(PREF_NOTIF_MESH_STATUS, "Fokk Mesh Active Indicator", "Show active Mesh status across other apps with quick Disconnect."),
+            Triple(PREF_NOTIF_DOWNLOADS, "Downloads & Transfers", "Progress and completion alerts for background file downloads."),
+            Triple(PREF_NOTIF_MEDIA, "Background Media Controls", "Lockscreen and notification shade controls for audio & video."),
+            Triple(PREF_NOTIF_SHIELD_DIGEST, "Shield Protection Digest", "Summary alert showing ads & trackers blocked during your session.")
+        )
+
+        for ((prefKey, label, desc) in items) {
+            val defaultVal = prefKey != PREF_NOTIF_SHIELD_DIGEST
+            val rowCard = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (10 * density).toInt()
+                }
+                setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardCol)
+                    cornerRadius = 14f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                }
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (12 * density).toInt()
+                }
+            }
+            textCol.addView(TextView(this).apply {
+                text = label
+                setTextColor(titleCol)
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+            })
+            textCol.addView(TextView(this).apply {
+                text = desc
+                setTextColor(subCol)
+                textSize = 11.5f
+                setPadding(0, (3 * density).toInt(), 0, 0)
+            })
+            val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                isChecked = prefs.getBoolean(prefKey, defaultVal)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(prefKey, checked).apply()
+                    if (prefKey == PREF_NOTIF_GHOST_TABS) updateGhostModeNotification()
+                    if (prefKey == PREF_NOTIF_MESH_STATUS) updateMeshStatusNotification()
+                }
+            }
+            rowCard.addView(textCol)
+            rowCard.addView(sw)
+            rowCard.setOnClickListener { sw.isChecked = !sw.isChecked }
+            scrollContent.addView(rowCard)
+        }
+
+        val testBtn = TextView(this).apply {
+            text = "Sync Active Notifications Now"
+            setTextColor(accentCol)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = (6 * density).toInt()
+            }
+            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardCol)
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+            }
+            setOnClickListener {
+                updateGhostModeNotification()
+                updateMeshStatusNotification()
+                Toast.makeText(this@MediaHubActivity, "Active notifications synced", Toast.LENGTH_SHORT).show()
+            }
+        }
+        scrollContent.addView(testBtn)
+        dialog.show()
     }
 
     private fun showSitePrivacyDialog() {
@@ -16478,6 +16881,8 @@ open class MediaHubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        updateMeshStatusNotification()
+        updateGhostModeNotification()
         val routeFingerprint = getVpnRouteFingerprint()
         if (lastVpnRouteFingerprint != null && lastVpnRouteFingerprint != routeFingerprint) {
             activeWebView?.reload()
@@ -16750,6 +17155,10 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun updateGhostModeNotification() {
         val privateCount = tabs.count { it.isPrivate }
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (!prefs.getBoolean(PREF_NOTIF_GHOST_TABS, true)) {
+            notificationManager.cancel(NOTIFICATION_ID_GHOST_MODE)
+            return
+        }
         if (privateCount > 0 || isIsolatedPrivateProfile) {
             val countText = if (privateCount > 0) "$privateCount private tab${if (privateCount > 1) "s" else ""} open" else "Ghost Mode active"
             val wipeIntent = Intent(this, MediaHubActivity::class.java).apply {
@@ -16778,6 +17187,52 @@ open class MediaHubActivity : AppCompatActivity() {
         } else {
             notificationManager.cancel(NOTIFICATION_ID_GHOST_MODE)
         }
+    }
+
+    private fun updateMeshStatusNotification() {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+        if (activeMode == com.adshield.app.engine.VpnEngine.VpnMode.OFF || !prefs.getBoolean(PREF_NOTIF_MESH_STATUS, true)) {
+            notificationManager.cancel(NOTIFICATION_ID_MESH_STATUS)
+            return
+        }
+        val modeLabel = when (activeMode) {
+            com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Smart-Cloak Active"
+            com.adshield.app.engine.VpnEngine.VpnMode.FAST -> "Dual-Hop Active"
+            com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> "Mesh Custom Route"
+            else -> "Mesh Active"
+        }
+        val openIntent = Intent(this, MediaHubActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID_MESH_STATUS,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val disconnectIntent = Intent(this, MediaHubActivity::class.java).apply {
+            action = ACTION_DISCONNECT_MESH
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val disconnectPi = PendingIntent.getActivity(
+            this,
+            NOTIFICATION_ID_MESH_STATUS + 1,
+            disconnectIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = NotificationCompat.Builder(this, AdShieldApp.CHANNEL_ID_VPN)
+            .setSmallIcon(R.drawable.ic_mesh_shield)
+            .setContentTitle("Fokk Mesh • $modeLabel")
+            .setContentText("Routing browser traffic privately across apps")
+            .setContentIntent(openPi)
+            .setOngoing(true)
+            .addAction(R.drawable.ic_close, "Disconnect", disconnectPi)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        try {
+            notificationManager.notify(NOTIFICATION_ID_MESH_STATUS, notif)
+        } catch (_: SecurityException) {}
     }
 
     private fun wipeAllPrivateTabsAndSession() {
@@ -17668,43 +18123,49 @@ open class MediaHubActivity : AppCompatActivity() {
                 val ep = pinnedMatchEndpoint ?: return
                 val evId = pinnedMatchEventId ?: return
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val updated = runCatching {
-                        val c = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
+                    var c: java.net.HttpURLConnection? = null
+                    val updated: String? = try {
+                        c = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 5000; readTimeout = 5000
                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                         }
-                        try {
-                            if (c.responseCode != 200) return@runCatching null
+                        if (c.responseCode != 200) {
+                            null
+                        } else {
                             val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
-                                ?: return@runCatching null
-                            for (i in 0 until arr.length()) {
-                                val ev = arr.getJSONObject(i)
-                                if (ev.optString("id", "") == evId) {
-                                    val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: break
-                                    val st = comp.optJSONObject("status")?.optJSONObject("type")
-                                    val stDetail = st?.optString("shortDetail", "") ?: ""
-                                    val comps = comp.optJSONArray("competitors")
-                                    if (comps != null && comps.length() >= 2) {
-                                        val c0 = comps.getJSONObject(0)
-                                        val c1 = comps.getJSONObject(1)
-                                        val t0 = c0.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
-                                            c0.optJSONObject("team")?.optString("shortDisplayName", "H")
-                                        } ?: "H"
-                                        val t1 = c1.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
-                                            c1.optJSONObject("team")?.optString("shortDisplayName", "A")
-                                        } ?: "A"
-                                        val s0 = c0.optString("score", "0")
-                                        val s1 = c1.optString("score", "0")
-                                        return@runCatching "$t0 $s0 : $s1 $t1${if (stDetail.isNotBlank()) " • $stDetail" else ""}"
+                            var foundText: String? = null
+                            if (arr != null) {
+                                for (i in 0 until arr.length()) {
+                                    val ev = arr.getJSONObject(i)
+                                    if (ev.optString("id", "") == evId) {
+                                        val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: break
+                                        val st = comp.optJSONObject("status")?.optJSONObject("type")
+                                        val stDetail = st?.optString("shortDetail", "") ?: ""
+                                        val comps = comp.optJSONArray("competitors")
+                                        if (comps != null && comps.length() >= 2) {
+                                            val c0 = comps.getJSONObject(0)
+                                            val c1 = comps.getJSONObject(1)
+                                            val t0 = c0.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                                c0.optJSONObject("team")?.optString("shortDisplayName", "H")
+                                            } ?: "H"
+                                            val t1 = c1.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                                c1.optJSONObject("team")?.optString("shortDisplayName", "A")
+                                            } ?: "A"
+                                            val s0 = c0.optString("score", "0")
+                                            val s1 = c1.optString("score", "0")
+                                            foundText = "$t0 $s0 : $s1 $t1${if (stDetail.isNotBlank()) " • $stDetail" else ""}"
+                                        }
+                                        break
                                     }
-                                    break
                                 }
                             }
-                            null
-                        } finally {
-                            runCatching { c.disconnect() }
+                            foundText
                         }
-                    }.getOrNull()
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        runCatching { c?.disconnect() }
+                    }
                     if (!updated.isNullOrBlank() && !isFinishing && !isDestroyed) {
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
                             if (pinnedMatchEventId == evId) {
@@ -19038,8 +19499,10 @@ open class MediaHubActivity : AppCompatActivity() {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_OPEN_ACTION = "extra_open_action"
         const val ACTION_WIPE_GHOST_SESSION = "com.adshield.app.ACTION_WIPE_GHOST_SESSION"
+        const val ACTION_DISCONNECT_MESH = "com.adshield.app.ACTION_DISCONNECT_MESH"
         private const val NOTIFICATION_ID_GHOST_MODE = 9001
         private const val NOTIFICATION_ID_MEDIA_PLAYBACK = 9002
+        private const val NOTIFICATION_ID_MESH_STATUS = 9003
         const val ACTION_MEDIA_TOGGLE = "com.adshield.app.ACTION_MEDIA_TOGGLE"
         const val ACTION_MEDIA_REWIND_10 = "com.adshield.app.ACTION_MEDIA_REWIND_10"
         const val ACTION_MEDIA_FORWARD_10 = "com.adshield.app.ACTION_MEDIA_FORWARD_10"
@@ -19056,6 +19519,11 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_SOCIAL_WIDGETS = "filter_social_trackers"
         private const val PREF_CUSTOM_JS = "custom_userscript"
         private const val PREF_CUSTOM_CSS = "custom_usercss"
+        private const val PREF_NOTIF_GHOST_TABS = "fokk_notif_ghost_tabs"
+        private const val PREF_NOTIF_MESH_STATUS = "fokk_notif_mesh_status"
+        private const val PREF_NOTIF_DOWNLOADS = "fokk_notif_downloads"
+        private const val PREF_NOTIF_MEDIA = "fokk_notif_media"
+        private const val PREF_NOTIF_SHIELD_DIGEST = "fokk_notif_shield_digest"
         private const val PREF_BROWSING_HISTORY = "key_browsing_history_v2"
         private const val PREF_FOKK_AI_HISTORY = "key_fokk_ai_history_v1"
         private const val PREF_FOKK_AI_CHAT_SESSIONS = "key_fokk_ai_chat_sessions_v1"
