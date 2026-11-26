@@ -19,8 +19,8 @@ import kotlin.concurrent.thread
 
 object AppUpdateManager {
 
-    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokkbrowser/main/version.json"
-    private const val GITHUB_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokkbrowser/releases?per_page=1"
+    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokknox/main/version.json"
+    private const val GITHUB_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=1"
 
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
         val currentCode = getCurrentVersionCode(activity)
@@ -129,7 +129,7 @@ object AppUpdateManager {
 
     fun openReleasesPage(activity: Activity) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokkbrowser/releases")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokknox/releases")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             activity.startActivity(intent)

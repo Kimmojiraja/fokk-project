@@ -60,7 +60,7 @@ jobs:
         run: |
           if [ -n "$RELEASES_TOKEN" ]; then
             export GH_TOKEN="$RELEASES_TOKEN"
-            TARGET_REPO="fokk-labs/fokkbrowser"
+            TARGET_REPO="fokk-labs/fokknox"
           else
             export GH_TOKEN="$GITHUB_TOKEN"
             TARGET_REPO="${{ github.repository }}"
@@ -121,7 +121,7 @@ jobs:
         run: |
           if [ -n "$RELEASES_TOKEN" ]; then
             export GH_TOKEN="$RELEASES_TOKEN"
-            TARGET_REPO="fokk-labs/fokkbrowser"
+            TARGET_REPO="fokk-labs/fokknox"
           else
             export GH_TOKEN="$GITHUB_TOKEN"
             TARGET_REPO="${{ github.repository }}"
@@ -176,7 +176,7 @@ jobs:
         run: |
           if [ -n "$RELEASES_TOKEN" ]; then
             export GH_TOKEN="$RELEASES_TOKEN"
-            TARGET_REPO="fokk-labs/fokkbrowser"
+            TARGET_REPO="fokk-labs/fokknox"
           else
             export GH_TOKEN="$GITHUB_TOKEN"
             TARGET_REPO="${{ github.repository }}"

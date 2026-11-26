@@ -20,7 +20,7 @@
     "chromium",
     "fokk"
   ],
-  "homepage": "https://github.com/fokk-labs/fokkbrowser",
+  "homepage": "https://github.com/fokk-labs/fokknox",
   "author": "Fokk Team <fokk-labs@users.noreply.github.com>",
   "license": "MIT",
   "build": {
@@ -29,7 +29,7 @@
     "publish": {
       "provider": "github",
       "owner": "fokk-labs",
-      "repo": "fokkbrowser"
+      "repo": "fokknox"
     },
     "directories": {
       "output": "dist"
