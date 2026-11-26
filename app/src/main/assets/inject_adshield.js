@@ -68,6 +68,35 @@
         hostIs('threads.net') || hostIs('facebook.com') || href.includes('//x.com') || href.includes('//twitter.com');
     const isYouTube = hostIs('youtube.com') || hostIs('youtu.be') || currentHost.endsWith('.youtube.com');
 
+    // Nested HTML scroll detector: prevents SwipeRefreshLayout from hijacking scrolls inside playlists/drawers/modals
+    try {
+        if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setInnerScrollActive === 'function') {
+            document.addEventListener('touchstart', function(e) {
+                try {
+                    let el = e.target;
+                    let nested = false;
+                    while (el && el !== document.body && el !== document.documentElement) {
+                        const tag = (el.tagName || '').toLowerCase();
+                        if (tag === 'ytm-playlist-panel-renderer' || tag === 'ytm-engagement-panel-section-list-renderer' ||
+                            el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true')) {
+                            nested = true;
+                            break;
+                        }
+                        if (el.scrollHeight > el.clientHeight + 2) {
+                            const ov = window.getComputedStyle(el).overflowY;
+                            if (ov === 'auto' || ov === 'scroll' || el.scrollTop > 0) {
+                                nested = true;
+                                break;
+                            }
+                        }
+                        el = el.parentElement;
+                    }
+                    window.FokkShieldBridge.setInnerScrollActive(nested);
+                } catch (_) {}
+            }, { capture: true, passive: true });
+        }
+    } catch (_) {}
+
     // X (Twitter) SPA: Safe CSS + non-destructive display:none hiding for Promoted/Ad tweets.
     // Never mutate React/Relay JSON or remove DOM nodes (which crashes X's virtualizer).
     if (hostIs('x.com') || hostIs('twitter.com') || href.includes('//x.com') || href.includes('//twitter.com')) {

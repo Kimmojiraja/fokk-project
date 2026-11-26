@@ -172,6 +172,61 @@
         </LinearLayout>
     </FrameLayout>
 
+    <!-- Floating Pinned Live Sports Mini-Bar -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardPinnedMatch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:layout_centerHorizontal="true"
+        android:layout_marginTop="10dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="#F0141820"
+        app:cardCornerRadius="20dp"
+        app:cardElevation="18dp"
+        app:strokeColor="#252C3A"
+        app:strokeWidth="1dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp">
+
+            <View
+                android:id="@+id/dotPinnedMatchLive"
+                android:layout_width="7dp"
+                android:layout_height="7dp"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/bg_badge_pill" />
+
+            <TextView
+                android:id="@+id/textPinnedMatchScore"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxWidth="240dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:text="LIVE"
+                android:textColor="#F3F4F6"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/btnUnpinMatch"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Unpin live score"
+                android:padding="4dp"
+                android:src="@drawable/ic_close"
+                app:tint="#9CA3AF" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
     <!-- Modern Cyber Floating Command Input Bar -->
     <LinearLayout
         android:id="@+id/topBar"
