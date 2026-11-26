@@ -5,28 +5,52 @@
     window.__fokkshield_loaded = true;
 
     const currentHost = ((window.location && window.location.hostname) || '').toLowerCase();
+    const currentHref = ((window.location && window.location.href) || '').toLowerCase();
     if (currentHost.includes('webxprt') || currentHost.includes('principledtechnologies') || currentHost.includes('browserbench') ||
         currentHost.includes('speedometer') || currentHost.includes('kraken-benchmark') || currentHost.includes('octane') ||
         currentHost.includes('jetstream') || currentHost.includes('motionmark')) {
         return; // Zero overhead on performance benchmarking suites!
     }
+    if (currentHost === 'challenges.cloudflare.com' || currentHost.endsWith('.challenges.cloudflare.com') ||
+        currentHost === 'hcaptcha.com' || currentHost.endsWith('.hcaptcha.com') ||
+        currentHost === 'recaptcha.net' || currentHost.endsWith('.recaptcha.net') ||
+        currentHost === 'arkoselabs.com' || currentHost.endsWith('.arkoselabs.com') ||
+        currentHost === 'funcaptcha.com' || currentHost.endsWith('.funcaptcha.com') ||
+        currentHost === 'accounts.google.com' || currentHost === 'appleid.apple.com' ||
+        currentHost === 'login.microsoftonline.com' || currentHost === 'login.live.com' ||
+        currentHost.endsWith('.auth0.com') || currentHost.endsWith('.okta.com') || currentHost.endsWith('.duosecurity.com') ||
+        currentHref.includes('/cdn-cgi/challenge') || currentHref.includes('turnstile')) {
+        return; // Never tamper with bot-verification, captcha, or OAuth frames!
+    }
 
-    // Guarantee standard initial canvas background for websites with transparent root (e.g. BBC News, Wikipedia)
+    // Guarantee standard initial canvas background ONLY for light-text-on-transparent pages (e.g. BBC News, Wikipedia)
+    // Never force white background on dark-themed sites (light text) or with !important.
     try {
+        const isTransparentBg = function(bg) {
+            return !bg || bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent';
+        };
+        const isLightTextColor = function(col) {
+            const m = col && col.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+            if (!m) return false;
+            const lum = 0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10);
+            return lum > 140;
+        };
         const applyCanvas = function() {
+            if (window.self !== window.top) return;
             const doc = document.documentElement;
-            if (!doc) return;
-            const comp = window.getComputedStyle(doc).backgroundColor;
-            if (!comp || comp === 'rgba(0, 0, 0, 0)' || comp === 'transparent') {
-                doc.style.setProperty('background-color', '#ffffff', 'important');
+            const body = document.body;
+            if (!doc || !body) return;
+            const docStyle = window.getComputedStyle(doc);
+            const bodyStyle = window.getComputedStyle(body);
+            if (!isTransparentBg(docStyle.backgroundColor) || !isTransparentBg(bodyStyle.backgroundColor)) {
+                return;
             }
-            if (document.body) {
-                const bComp = window.getComputedStyle(document.body).backgroundColor;
-                if (!bComp || bComp === 'rgba(0, 0, 0, 0)' || bComp === 'transparent') {
-                    if (window.getComputedStyle(doc).backgroundColor === 'rgba(0, 0, 0, 0)' || window.getComputedStyle(doc).backgroundColor === 'transparent') {
-                        document.body.style.setProperty('background-color', '#ffffff', 'important');
-                    }
-                }
+            if (isLightTextColor(bodyStyle.color) || isLightTextColor(docStyle.color) ||
+                (docStyle.colorScheme && docStyle.colorScheme.includes('dark'))) {
+                return;
+            }
+            if (!doc.style.backgroundColor) {
+                doc.style.backgroundColor = '#ffffff';
             }
         };
         if (document.readyState === 'loading') {
@@ -91,58 +115,14 @@
         if (window.__fokk_main_defused) return;
         window.__fokk_main_defused = true;
 
-        // Anti-bot & Client Hints Cloak (Defeats Akamai EdgeSuite bot detection on The Guardian, Sky News, BBC)
+        // Anti-bot Cloak: clear navigator.webdriver only if true (avoid tampering with userAgentData which breaks Turnstile)
         try {
-            Object.defineProperty(navigator, 'webdriver', {
-                get: function() { return undefined; },
-                configurable: true
-            });
-        } catch (_) {}
-
-        try {
-            const fakeBrands = [
-                { brand: 'Chromium', version: '124' },
-                { brand: 'Google Chrome', version: '124' },
-                { brand: 'Not-A.Brand', version: '99' }
-            ];
-            const fakeFullBrands = [
-                { brand: 'Chromium', version: '124.0.6367.243' },
-                { brand: 'Google Chrome', version: '124.0.6367.243' },
-                { brand: 'Not-A.Brand', version: '99.0.0.0' }
-            ];
-            const fakeUAD = {
-                brands: fakeBrands,
-                mobile: true,
-                platform: 'Android',
-                getHighEntropyValues: function(hints) {
-                    return Promise.resolve({
-                        brands: fakeBrands,
-                        mobile: true,
-                        platform: 'Android',
-                        platformVersion: '14.0.0',
-                        architecture: 'arm64',
-                        model: 'Pixel 7',
-                        uaFullVersion: '124.0.6367.243',
-                        fullVersionList: fakeFullBrands
-                    });
-                },
-                toJSON: function() {
-                    return {
-                        brands: fakeBrands,
-                        mobile: true,
-                        platform: 'Android'
-                    };
-                }
-            };
-            Object.defineProperty(navigator, 'userAgentData', {
-                get: function() { return fakeUAD; },
-                configurable: true
-            });
-        } catch (_) {}
-
-        try {
-            Object.defineProperty(navigator, 'hardwareConcurrency', { get: function() { return 8; }, configurable: true });
-            Object.defineProperty(navigator, 'deviceMemory', { get: function() { return 8; }, configurable: true });
+            if (navigator.webdriver === true) {
+                Object.defineProperty(navigator, 'webdriver', {
+                    get: function() { return undefined; },
+                    configurable: true
+                });
+            }
         } catch (_) {}
 
         // 0. Intelligent Popunder & Malicious window.open Defuser

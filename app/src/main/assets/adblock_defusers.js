@@ -11,6 +11,17 @@
         host.includes('jetstream') || host.includes('motionmark')) {
         return; // Zero overhead on performance benchmarking suites!
     }
+    if (host === 'challenges.cloudflare.com' || host.endsWith('.challenges.cloudflare.com') ||
+        host === 'hcaptcha.com' || host.endsWith('.hcaptcha.com') ||
+        host === 'recaptcha.net' || host.endsWith('.recaptcha.net') ||
+        host === 'arkoselabs.com' || host.endsWith('.arkoselabs.com') ||
+        host === 'funcaptcha.com' || host.endsWith('.funcaptcha.com') ||
+        host === 'accounts.google.com' || host === 'appleid.apple.com' ||
+        host === 'login.microsoftonline.com' || host === 'login.live.com' ||
+        host.endsWith('.auth0.com') || host.endsWith('.okta.com') || host.endsWith('.duosecurity.com') ||
+        href.includes('/cdn-cgi/challenge') || href.includes('turnstile')) {
+        return; // Never tamper with bot-verification, captcha, or OAuth frames!
+    }
     var isFragileSocial = host === 'x.com' || host.endsWith('.x.com') ||
                           host === 'twitter.com' || host.endsWith('.twitter.com') ||
                           host === 'instagram.com' || host.endsWith('.instagram.com') ||
@@ -29,58 +40,14 @@
         if (window.__fokk_main_defusers_installed) return;
         window.__fokk_main_defusers_installed = true;
 
-        // Anti-bot & Client Hints Cloak (Defeats Akamai EdgeSuite bot detection on The Guardian, Sky News, BBC)
+        // Anti-bot Cloak: clear navigator.webdriver only if true (avoid tampering with userAgentData which breaks Turnstile)
         try {
-            Object.defineProperty(navigator, 'webdriver', {
-                get: function() { return undefined; },
-                configurable: true
-            });
-        } catch (_) {}
-
-        try {
-            var fakeBrands = [
-                { brand: 'Chromium', version: '124' },
-                { brand: 'Google Chrome', version: '124' },
-                { brand: 'Not-A.Brand', version: '99' }
-            ];
-            var fakeFullBrands = [
-                { brand: 'Chromium', version: '124.0.6367.243' },
-                { brand: 'Google Chrome', version: '124.0.6367.243' },
-                { brand: 'Not-A.Brand', version: '99.0.0.0' }
-            ];
-            var fakeUAD = {
-                brands: fakeBrands,
-                mobile: true,
-                platform: 'Android',
-                getHighEntropyValues: function(hints) {
-                    return Promise.resolve({
-                        brands: fakeBrands,
-                        mobile: true,
-                        platform: 'Android',
-                        platformVersion: '14.0.0',
-                        architecture: 'arm64',
-                        model: 'Pixel 7',
-                        uaFullVersion: '124.0.6367.243',
-                        fullVersionList: fakeFullBrands
-                    });
-                },
-                toJSON: function() {
-                    return {
-                        brands: fakeBrands,
-                        mobile: true,
-                        platform: 'Android'
-                    };
-                }
-            };
-            Object.defineProperty(navigator, 'userAgentData', {
-                get: function() { return fakeUAD; },
-                configurable: true
-            });
-        } catch (_) {}
-
-        try {
-            Object.defineProperty(navigator, 'hardwareConcurrency', { get: function() { return 8; }, configurable: true });
-            Object.defineProperty(navigator, 'deviceMemory', { get: function() { return 8; }, configurable: true });
+            if (navigator.webdriver === true) {
+                Object.defineProperty(navigator, 'webdriver', {
+                    get: function() { return undefined; },
+                    configurable: true
+                });
+            }
         } catch (_) {}
     var noopObjInstance = new Proxy({}, {
         get: function(target, prop) {
