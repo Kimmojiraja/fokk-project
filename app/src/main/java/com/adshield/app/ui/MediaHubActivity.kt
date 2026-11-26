@@ -6253,13 +6253,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (q.isNotBlank()) {
                     loadUrlInActiveWebView("https://www.perplexity.ai/search?q=" + Uri.encode(q))
                 } else {
-                    summarizeCurrentPageWithFokkAi()
+                    showSmartPageSummaryDialog(initialTab = 1)
                 }
             }
         }
         askAiPill.addView(ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams((15 * density).toInt(), (15 * density).toInt())
-            setImageResource(R.drawable.ic_ai_sparkle)
+            setImageResource(R.drawable.ic_fokk_ai_logo)
             imageTintList = ColorStateList.valueOf(accentColor)
         })
         askAiPill.addView(TextView(this).apply {
