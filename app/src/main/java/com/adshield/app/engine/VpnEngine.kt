@@ -110,7 +110,7 @@ object VpnEngine {
     private const val PREF_MESH_BYPASS_DOMAINS = "fokk_mesh_bypass_domains"
 
     fun getBypassedDomains(context: Context): Set<String> =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
             .getStringSet(PREF_MESH_BYPASS_DOMAINS, emptySet())
             .orEmpty()
 
@@ -123,7 +123,7 @@ object VpnEngine {
     fun setDomainBypassed(context: Context, host: String, bypass: Boolean) {
         val clean = host.lowercase(java.util.Locale.ROOT).removePrefix("www.").trim('.')
         if (clean.isBlank()) return
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         val set = prefs.getStringSet(PREF_MESH_BYPASS_DOMAINS, emptySet()).orEmpty().toMutableSet()
         if (bypass) set.add(clean) else set.remove(clean)
         prefs.edit().putStringSet(PREF_MESH_BYPASS_DOMAINS, set).apply()
