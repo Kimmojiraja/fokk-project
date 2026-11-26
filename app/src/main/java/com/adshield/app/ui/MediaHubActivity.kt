@@ -7092,6 +7092,90 @@ open class MediaHubActivity : AppCompatActivity() {
                 card.addView(delBtn)
                 sheetBinding.layoutUserscriptsList.addView(card)
             }
+
+            // One-Tap Curated Script Store
+            sheetBinding.layoutUserscriptsList.addView(TextView(this).apply {
+                text = "CURATED 1-TAP SCRIPTS"
+                setTextColor(subCol)
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding((4 * density).toInt(), (10 * density).toInt(), 0, (8 * density).toInt())
+            })
+            val curatedScripts = listOf(
+                Triple(
+                    "Clean Reader & Paywall Helper",
+                    "Unlocks sticky article overlays and restores scrolling",
+                    "// ==UserScript==\n// @name Clean Reader & Paywall Helper\n// @version 1.0\n// @description Unlocks sticky article overlays and restores scrolling\n// @match *://*/*\n// @run-at document-end\n// ==/UserScript==\ndocument.querySelectorAll('[class*=\"paywall\"],[id*=\"paywall\"],.tp-modal,.tp-backdrop').forEach(function(e){e.style.display='none';});document.documentElement.style.overflow='auto';document.body&&(document.body.style.overflow='auto');"
+                ),
+                Triple(
+                    "Universal Night Dimmer",
+                    "Applies a gentle dark surface filter on bright white pages",
+                    "// ==UserScript==\n// @name Universal Night Dimmer\n// @version 1.0\n// @description Gentle dark mode filter for bright sites\n// @match *://*/*\n// @run-at document-end\n// ==/UserScript==\nvar s=document.createElement('style');s.textContent='html{filter:invert(0.9) hue-rotate(180deg);}img,video,picture,canvas{filter:invert(1) hue-rotate(180deg);}';(document.head||document.documentElement).appendChild(s);"
+                ),
+                Triple(
+                    "Auto-Expand Threads",
+                    "Automatically opens collapsed comments on Reddit & HN",
+                    "// ==UserScript==\n// @name Auto-Expand Threads\n// @version 1.0\n// @description Expands collapsed comment threads\n// @match *://*.reddit.com/*\n// @match *://news.ycombinator.com/*\n// @run-at document-end\n// ==/UserScript==\nsetTimeout(function(){document.querySelectorAll('button.morecomments,a.morelink').forEach(function(b){try{b.click();}catch(_){}});},1200);"
+                ),
+                Triple(
+                    "YouTube Default 1.25x Speed",
+                    "Automatically sets YouTube playback speed to 1.25x",
+                    "// ==UserScript==\n// @name YouTube Default 1.25x Speed\n// @version 1.0\n// @description Sets YouTube video playbackRate to 1.25x\n// @match *://*.youtube.com/*\n// @run-at document-end\n// ==/UserScript==\nsetInterval(function(){var v=document.querySelector('video');if(v&&v.playbackRate===1)v.playbackRate=1.25;},1500);"
+                )
+            )
+            val installedNames = scripts.map { it.name.lowercase(Locale.ROOT) }.toSet()
+            for ((cName, cDesc, cCode) in curatedScripts) {
+                val alreadyInstalled = cName.lowercase(Locale.ROOT) in installedNames
+                val storeCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (8 * density).toInt() }
+                    setPadding((14 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 14f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                }
+                val sCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = (10 * density).toInt()
+                    }
+                }
+                sCol.addView(TextView(this).apply {
+                    text = cName
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                })
+                sCol.addView(TextView(this).apply {
+                    text = cDesc
+                    setTextColor(subCol)
+                    textSize = 11f
+                })
+                val installBtn = TextView(this).apply {
+                    text = if (alreadyInstalled) "Installed" else "Install"
+                    setTextColor(if (alreadyInstalled) subCol else Color.parseColor("#38BDF8"))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                    isEnabled = !alreadyInstalled
+                    setOnClickListener {
+                        val parsed = com.adshield.app.engine.UserscriptEngine.parseUserscript(cCode, "curated://fokk/$cName")
+                        com.adshield.app.engine.UserscriptEngine.installOrUpdateUserscript(this@MediaHubActivity, parsed)
+                        renderUserscripts()
+                        Toast.makeText(this@MediaHubActivity, "Installed $cName", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                storeCard.addView(sCol)
+                storeCard.addView(installBtn)
+                sheetBinding.layoutUserscriptsList.addView(storeCard)
+            }
             updateSubtitle()
         }
 
@@ -9595,6 +9679,16 @@ open class MediaHubActivity : AppCompatActivity() {
             showLiveSportsSheet()
         }
 
+        sheetBinding.btnToolWatchPage.setOnClickListener {
+            dialog.dismiss()
+            showPageWatcherDialog()
+        }
+
+        sheetBinding.btnToolListenLater.setOnClickListener {
+            dialog.dismiss()
+            showListenLaterQueueDialog()
+        }
+
         val activeVpnMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
         val isVpnActive = activeVpnMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF
         sheetBinding.textMenuVpnStatus.text = if (isVpnActive) "PROTECTED" else "OFF"
@@ -10121,6 +10215,11 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.rowNavExtensions.setOnClickListener {
             dialog.dismiss()
             showExtensionsManagerDialog()
+        }
+        sheetBinding.rowNavExtensions.setOnLongClickListener {
+            dialog.dismiss()
+            showPerSiteScriptsDialog()
+            true
         }
 
         sheetBinding.rowNavNotifications.setOnClickListener {
@@ -11376,6 +11475,86 @@ open class MediaHubActivity : AppCompatActivity() {
             controlsRow.addView(rotateBtn)
             controlsRow.addView(siteBypassBtn)
             parentContainer.addView(controlsRow, insertIdx)
+
+            // Live Circuit Telemetry + Kill Switch Pill + Per-Site Country Routing
+            val telemetryRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (10 * density).toInt() }
+            }
+            val latencyTv = TextView(this).apply {
+                val activeModeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
+                val ksTripped = com.adshield.app.engine.VpnEngine.isKillSwitchTripped(this@MediaHubActivity)
+                text = when {
+                    activeModeNow == com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Mesh Off • Direct"
+                    ksTripped -> "Kill Switch: Reconnecting..."
+                    else -> "Circuit: Checking latency..."
+                }
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (ksTripped) "#EF4444" else if (isLight) "#475569" else "#9CA3AF"))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val currentCountryRule = if (currentHost.isNotBlank()) com.adshield.app.engine.VpnEngine.getDomainCountryRule(this, currentHost) else null
+            val siteCountryBtn = TextView(this).apply {
+                text = if (currentCountryRule != null) "Site Route: $currentCountryRule" else "Site Route: Auto"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#141820"))
+                    cornerRadius = 12f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#232A38"))
+                }
+                setOnClickListener {
+                    if (currentHost.isBlank() || isHomePageUrl(activeWebView?.url)) {
+                        Toast.makeText(this@MediaHubActivity, "Open a website first to pin a country route", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val regions = arrayOf("Auto (Default)", "US", "GB", "DE", "NL", "SG", "JP", "CH")
+                    MaterialAlertDialogBuilder(this@MediaHubActivity)
+                        .setTitle("Route $currentHost via")
+                        .setItems(regions) { _, which ->
+                            val chosen = if (which == 0) null else regions[which]
+                            com.adshield.app.engine.VpnEngine.setDomainCountryRule(this@MediaHubActivity, currentHost, chosen)
+                            text = if (chosen != null) "Site Route: $chosen" else "Site Route: Auto"
+                            if (chosen != null) {
+                                switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, chosen)
+                            }
+                            Toast.makeText(
+                                this@MediaHubActivity,
+                                if (chosen != null) "$currentHost pinned to $chosen" else "$currentHost set to Auto route",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .show()
+                }
+            }
+            telemetryRow.addView(latencyTv)
+            telemetryRow.addView(siteCountryBtn)
+            parentContainer.addView(telemetryRow, insertIdx + 1)
+
+            if (com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val ms = com.adshield.app.engine.VpnEngine.measureCircuitLatencyMs()
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        if (sheetDialog.isShowing) {
+                            if (ms > 0) {
+                                latencyTv.text = "Circuit Active • ${ms}ms • Kill Switch Armed"
+                                latencyTv.setTextColor(Color.parseColor("#34D399"))
+                            } else {
+                                latencyTv.text = "Kill Switch: Auto-Failover..."
+                                latencyTv.setTextColor(Color.parseColor("#F59E0B"))
+                                com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, com.adshield.app.engine.VpnEngine.VpnMode.FAST)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         sheetDialog.show()
@@ -12377,6 +12556,416 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         scrollContent.addView(testBtn)
+        dialog.show()
+    }
+
+    private fun showPerSiteScriptsDialog() {
+        val currentUrl = activeWebView?.url.orEmpty()
+        val host = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull().orEmpty()
+        val scripts = com.adshield.app.engine.UserscriptEngine.getUserscripts(this)
+        if (scripts.isEmpty()) {
+            Toast.makeText(this, "No userscripts installed yet", Toast.LENGTH_SHORT).show()
+            showExtensionsManagerDialog()
+            return
+        }
+        val names = scripts.map { it.name }.toTypedArray()
+        val checked = scripts.map { it.enabled }.toBooleanArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (host.isNotBlank()) "Scripts for $host" else "Userscripts")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                com.adshield.app.engine.UserscriptEngine.setUserscriptEnabled(this, scripts[which].id, isChecked)
+            }
+            .setPositiveButton("Apply & Reload") { _, _ -> activeWebView?.reload() }
+            .setNeutralButton("Manage All") { _, _ -> showExtensionsManagerDialog() }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showPageWatcherDialog() {
+        if (!shouldOpenBottomSheet("page_watcher")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("page_watcher", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F3F4F6")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#9CA3AF")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+        root.addView(TextView(this).apply {
+            text = "Price & Change Watcher"
+            setTextColor(titleCol)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = "Monitor product prices, tickets, or news pages for updates"
+            setTextColor(subCol)
+            textSize = 12f
+            setPadding(0, (2 * density).toInt(), 0, (12 * density).toInt())
+        })
+
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+            addView(listContainer)
+        }
+
+        fun loadWatchList(): JSONArray =
+            runCatching { JSONArray(localPrefs.getString(PREF_WATCHED_PAGES, "[]") ?: "[]") }.getOrDefault(JSONArray())
+
+        fun saveWatchList(arr: JSONArray) {
+            localPrefs.edit().putString(PREF_WATCHED_PAGES, arr.toString()).apply()
+        }
+
+        lateinit var renderWatched: () -> Unit
+        renderWatched = {
+            listContainer.removeAllViews()
+            val arr = loadWatchList()
+            if (arr.length() == 0) {
+                listContainer.addView(TextView(this).apply {
+                    text = "No watched pages yet. Tap \"Watch Current Page\" below."
+                    setTextColor(subCol)
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(0, (40 * density).toInt(), 0, (40 * density).toInt())
+                })
+            } else {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val wTitle = obj.optString("title", "Page")
+                    val wUrl = obj.optString("url", "")
+                    val wStatus = obj.optString("status", "Monitoring")
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = (10 * density).toInt()
+                        }
+                        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(cardCol)
+                            cornerRadius = 14f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                        }
+                    }
+                    card.addView(TextView(this).apply {
+                        text = wTitle
+                        setTextColor(titleCol)
+                        textSize = 14f
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    card.addView(TextView(this).apply {
+                        text = "$wStatus  •  ${Uri.parse(wUrl).host ?: wUrl}"
+                        setTextColor(subCol)
+                        textSize = 11.5f
+                        setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
+                    })
+                    val rowBtns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    rowBtns.addView(TextView(this).apply {
+                        text = "Check Now"
+                        setTextColor(accentCol)
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val newHash = runCatching {
+                                    val c = (java.net.URL(wUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        connectTimeout = 5000; readTimeout = 5000
+                                        setRequestProperty("User-Agent", cleanMobileUa)
+                                    }
+                                    try {
+                                        if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText().take(20000).hashCode().toString() } else null
+                                    } finally { runCatching { c.disconnect() } }
+                                }.getOrNull()
+                                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                                    val curArr = loadWatchList()
+                                    if (i < curArr.length()) {
+                                        val oldHash = curArr.getJSONObject(i).optString("hash", "")
+                                        val changed = newHash != null && oldHash.isNotEmpty() && newHash != oldHash
+                                        curArr.getJSONObject(i).put("status", if (changed) "Updated just now!" else "No changes")
+                                        if (newHash != null) curArr.getJSONObject(i).put("hash", newHash)
+                                        saveWatchList(curArr)
+                                        renderWatched()
+                                        Toast.makeText(this@MediaHubActivity, if (changed) "Change detected on $wTitle!" else "No changes detected", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        }
+                    })
+                    rowBtns.addView(TextView(this).apply {
+                        text = "Open"
+                        setTextColor(titleCol)
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener { dialog.dismiss(); loadUrlInActiveWebView(wUrl) }
+                    })
+                    rowBtns.addView(TextView(this).apply {
+                        text = "Remove"
+                        setTextColor(Color.parseColor("#EF4444"))
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                        setOnClickListener {
+                            val newArr = JSONArray()
+                            for (j in 0 until arr.length()) if (j != i) newArr.put(arr.getJSONObject(j))
+                            saveWatchList(newArr)
+                            renderWatched()
+                        }
+                    })
+                    card.addView(rowBtns)
+                    listContainer.addView(card)
+                }
+            }
+        }
+
+        val addCurrentBtn = TextView(this).apply {
+            text = "+ Watch Current Page"
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+            setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accentCol)
+                cornerRadius = 14f * density
+            }
+            setOnClickListener {
+                val curUrl = activeWebView?.url.orEmpty()
+                if (curUrl.isBlank() || isHomePageUrl(curUrl)) {
+                    Toast.makeText(this@MediaHubActivity, "Open a webpage first", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val curTitle = activeWebView?.title?.ifBlank { curUrl } ?: curUrl
+                activeWebView?.evaluateJavascript("(document.body ? document.body.innerText.slice(0,8000) : '')") { raw ->
+                    val arr = loadWatchList()
+                    arr.put(JSONObject().apply {
+                        put("title", curTitle)
+                        put("url", curUrl)
+                        put("hash", raw.orEmpty().hashCode().toString())
+                        put("status", "Watching")
+                    })
+                    saveWatchList(arr)
+                    renderWatched()
+                    Toast.makeText(this@MediaHubActivity, "Added to Page Watcher", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
+        root.addView(addCurrentBtn)
+        root.addView(scroll)
+        dialog.setContentView(root)
+        renderWatched()
+        dialog.show()
+    }
+
+    private fun showListenLaterQueueDialog() {
+        if (!shouldOpenBottomSheet("listen_later")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("listen_later", dialog)
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F3F4F6")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#9CA3AF")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+        }
+        root.addView(TextView(this).apply {
+            text = "Listen Later Audio Queue"
+            setTextColor(titleCol)
+            textSize = 20f
+            setTypeface(null, Typeface.BOLD)
+        })
+        root.addView(TextView(this).apply {
+            text = "Save articles and listen back-to-back like a podcast"
+            setTextColor(subCol)
+            textSize = 12f
+            setPadding(0, (2 * density).toInt(), 0, (12 * density).toInt())
+        })
+
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = true
+            addView(listContainer)
+        }
+
+        fun loadQueue(): JSONArray =
+            runCatching { JSONArray(localPrefs.getString(PREF_LISTEN_QUEUE, "[]") ?: "[]") }.getOrDefault(JSONArray())
+
+        fun saveQueue(arr: JSONArray) {
+            localPrefs.edit().putString(PREF_LISTEN_QUEUE, arr.toString()).apply()
+        }
+
+        lateinit var renderQueue: () -> Unit
+        renderQueue = {
+            listContainer.removeAllViews()
+            val arr = loadQueue()
+            if (arr.length() == 0) {
+                listContainer.addView(TextView(this).apply {
+                    text = "Queue is empty. Tap \"+ Add Current Article\" to build your audio playlist."
+                    setTextColor(subCol)
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(0, (40 * density).toInt(), 0, (40 * density).toInt())
+                })
+            } else {
+                for (i in 0 until arr.length()) {
+                    val item = arr.getJSONObject(i)
+                    val aTitle = item.optString("title", "Article")
+                    val aBody = item.optString("text", "")
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = (10 * density).toInt()
+                        }
+                        setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(cardCol)
+                            cornerRadius = 14f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                        }
+                    }
+                    val col = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = (10 * density).toInt()
+                        }
+                    }
+                    col.addView(TextView(this).apply {
+                        text = aTitle
+                        setTextColor(titleCol)
+                        textSize = 13.5f
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    col.addView(TextView(this).apply {
+                        text = "${(aBody.length / 900).coerceAtLeast(1)} min listen"
+                        setTextColor(subCol)
+                        textSize = 11.5f
+                    })
+                    card.addView(col)
+                    card.addView(TextView(this).apply {
+                        text = "Play"
+                        setTextColor(accentCol)
+                        textSize = 12.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
+                        setOnClickListener {
+                            val combined = buildString {
+                                for (k in i until arr.length()) {
+                                    val itObj = arr.getJSONObject(k)
+                                    append(itObj.optString("title", "")).append(". ").append(itObj.optString("text", "")).append("  ")
+                                }
+                            }
+                            startTextToSpeech(combined)
+                            Toast.makeText(this@MediaHubActivity, "Playing ${arr.length() - i} queued article(s)...", Toast.LENGTH_SHORT).show()
+                        }
+                    })
+                    card.addView(TextView(this).apply {
+                        text = "Remove"
+                        setTextColor(Color.parseColor("#EF4444"))
+                        textSize = 11.5f
+                        setPadding((6 * density).toInt(), (4 * density).toInt(), 0, (4 * density).toInt())
+                        setOnClickListener {
+                            val newArr = JSONArray()
+                            for (j in 0 until arr.length()) if (j != i) newArr.put(arr.getJSONObject(j))
+                            saveQueue(newArr)
+                            renderQueue()
+                        }
+                    })
+                    listContainer.addView(card)
+                }
+            }
+        }
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        btnRow.addView(TextView(this).apply {
+            text = "+ Add Current Article"
+            setTextColor(Color.WHITE)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (6 * density).toInt()
+            }
+            setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (11 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accentCol)
+                cornerRadius = 14f * density
+            }
+            setOnClickListener {
+                val curUrl = activeWebView?.url.orEmpty()
+                if (curUrl.isBlank() || isHomePageUrl(curUrl)) {
+                    Toast.makeText(this@MediaHubActivity, "Open an article first", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val curTitle = activeWebView?.title?.ifBlank { curUrl } ?: curUrl
+                activeWebView?.evaluateJavascript("(document.body ? document.body.innerText.replace(/\\s+/g,' ').trim().slice(0,12000) : '')") { raw ->
+                    val cleanText = raw?.removePrefix("\"")?.removeSuffix("\"")?.replace("\\n", " ")?.replace("\\\"", "\"").orEmpty()
+                    if (cleanText.length < 40) {
+                        Toast.makeText(this@MediaHubActivity, "Not enough text on this page", Toast.LENGTH_SHORT).show()
+                        return@evaluateJavascript
+                    }
+                    val arr = loadQueue()
+                    arr.put(JSONObject().apply {
+                        put("title", curTitle)
+                        put("url", curUrl)
+                        put("text", cleanText)
+                    })
+                    saveQueue(arr)
+                    renderQueue()
+                    Toast.makeText(this@MediaHubActivity, "Added to Listen Later Queue", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+        btnRow.addView(TextView(this).apply {
+            text = "Stop Audio"
+            setTextColor(titleCol)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardCol)
+                cornerRadius = 14f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+            }
+            setOnClickListener { stopTextToSpeech(); Toast.makeText(this@MediaHubActivity, "Playback stopped", Toast.LENGTH_SHORT).show() }
+        })
+
+        root.addView(btnRow)
+        root.addView(scroll)
+        dialog.setContentView(root)
+        renderQueue()
         dialog.show()
     }
 
@@ -13675,6 +14264,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         sheetBinding.layoutChatQuickPrompts,
                         switchToChat = false
                     )
+                    renderPromptCard(
+                        "Extract Pricing, Plans & Costs as a structured breakdown",
+                        sheetBinding.layoutChatQuickPrompts,
+                        switchToChat = false
+                    )
+                    renderPromptCard(
+                        "Extract Technical Specs & Key Comparisons",
+                        sheetBinding.layoutChatQuickPrompts,
+                        switchToChat = false
+                    )
+                    renderPromptCard(
+                        "List Action Items, Deadlines & Next Steps",
+                        sheetBinding.layoutChatQuickPrompts,
+                        switchToChat = false
+                    )
                 }
             }
 
@@ -14622,8 +15226,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         scaleType = ImageView.ScaleType.CENTER_CROP
                                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                                     }
+                                    val trustBadge = getSourceTrustBadge(dom)
                                     val tag = TextView(this@MediaHubActivity).apply {
-                                        text = dom
+                                        text = if (trustBadge.isNotBlank()) "$dom · $trustBadge" else dom
                                         textSize = 9.5f
                                         setTextColor(Color.WHITE)
                                         setBackgroundColor(Color.parseColor("#99000000"))
@@ -14645,6 +15250,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val cleanAnswerText = FokkAiEngine.cleanDropCaps(
                     stripEmojis(answer)
+                        .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
                         .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
                         .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
                         .trim()
@@ -16062,6 +16668,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val code = m.groupValues[1].replace("\n", "<br>")
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
             }
+            .replace(Regex("""(?m)^-{3,}\s*$"""), "<br>")
             .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
             .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
@@ -16069,8 +16676,8 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
-            .replace(Regex("""(?m)^[•*-]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^(\d+)\.\s+(.*?)$"""), "<b><font color=\"$accentColor\">$1.</font></b> $2<br>")
+            .replace(Regex("""(?m)^\s*[•*-]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<b><font color=\"$accentColor\">$1.</font></b> $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\"><b>[$1]</b></font></a>")
@@ -16086,6 +16693,47 @@ open class MediaHubActivity : AppCompatActivity() {
             android.text.Html.fromHtml(html)
         }
     }
+
+    private fun getSourceTrustBadge(domain: String): String {
+        val d = domain.lowercase(Locale.ROOT)
+        return when {
+            d.endsWith(".gov") || d.endsWith(".edu") || d.contains("reuters") || d.contains("apnews") ||
+                d.contains("bbc.") || d.contains("wikipedia.org") || d.contains("nature.com") ||
+                d.contains("espn.") || d.contains("github.com") -> "Primary"
+            d.contains("nytimes") || d.contains("theguardian") || d.contains("bloomberg") ||
+                d.contains("wsj.com") || d.contains("forbes") || d.contains("businessinsider") -> "Editorial"
+            d == "x.com" || d.contains("twitter.com") || d.contains("reddit.com") ||
+                d.contains("facebook.com") || d.contains("youtube.com") -> "Social"
+            else -> "Web"
+        }
+    }
+
+    override fun onActionModeStarted(mode: android.view.ActionMode?) {
+        super.onActionModeStarted(mode)
+        val wv = activeWebView ?: return
+        val url = wv.url.orEmpty()
+        if (url.isBlank() || isHomePageUrl(url)) return
+        mode?.menu?.add(0, 99101, 0, "Explain with Fokk AI")?.setOnMenuItemClickListener {
+            wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
+                val selected = runCatching {
+                    val trimmed = raw?.trim().orEmpty()
+                    if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+                        org.json.JSONTokener(trimmed).nextValue()?.toString().orEmpty()
+                    } else trimmed
+                }.getOrDefault("").trim()
+                if (selected.isNotBlank()) {
+                    pendingAiHighlightedText = selected
+                    showSmartPageSummaryDialog(initialTab = 1)
+                } else {
+                    Toast.makeText(this, "Select some text first", Toast.LENGTH_SHORT).show()
+                }
+            }
+            mode.finish()
+            true
+        }
+    }
+
+    private var pendingAiHighlightedText: String? = null
 
     private fun fetchBrowserSearchSources(query: String, maxResults: Int = 4): List<BrowserSearchResult> {
         val cleanQ = query.trim()
@@ -16688,6 +17336,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         if (initialTab == 1) {
+            val highlighted = pendingAiHighlightedText?.takeIf { it.isNotBlank() }
+            pendingAiHighlightedText = null
             val pageTitle = webView.title?.trim()?.ifBlank { null } ?: (Uri.parse(url).host?.removePrefix("www.") ?: "Webpage")
             val pageHost = Uri.parse(url).host?.removePrefix("www.") ?: "web"
             val instantJson = org.json.JSONObject().apply {
@@ -16697,15 +17347,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 put("url", url)
                 put("readingTime", "1 min read")
                 put("wordCount", 100)
-                put("executiveSummary", "Ask AI is ready. Inquire about $pageTitle or ask any question.")
+                put("executiveSummary", if (highlighted != null) "Highlighted text:\n\"$highlighted\"\n\nTap a prompt below to explain or fact-check it." else "Ask AI is ready. Inquire about $pageTitle or ask any question.")
                 put("bullets", org.json.JSONArray().apply {
-                    put("Ask any question about $pageTitle.")
-                    put("Context is extracted securely on your device.")
+                    if (highlighted != null) {
+                        put("Selected excerpt: \"${highlighted.take(140)}\"")
+                    } else {
+                        put("Ask any question about $pageTitle.")
+                        put("Context is extracted securely on your device.")
+                    }
                 })
                 put("metrics", org.json.JSONArray())
                 put("followUpQuestions", org.json.JSONArray().apply {
-                    put("What is this page about?")
-                    put("Summarize the key points.")
+                    if (highlighted != null) {
+                        put("Explain this highlighted text in simple terms: \"${highlighted.take(280)}\"")
+                        put("Fact-check this excerpt: \"${highlighted.take(200)}\"")
+                    } else {
+                        put("What is this page about?")
+                        put("Summarize the key points.")
+                    }
                 })
             }
             webView.evaluateJavascript(
@@ -19543,6 +20202,8 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_NOTIF_DOWNLOADS = "fokk_notif_downloads"
         private const val PREF_NOTIF_MEDIA = "fokk_notif_media"
         private const val PREF_NOTIF_SHIELD_DIGEST = "fokk_notif_shield_digest"
+        private const val PREF_WATCHED_PAGES = "fokk_watched_pages_v1"
+        private const val PREF_LISTEN_QUEUE = "fokk_listen_later_queue_v1"
         private const val PREF_BROWSING_HISTORY = "key_browsing_history_v2"
         private const val PREF_FOKK_AI_HISTORY = "key_fokk_ai_history_v1"
         private const val PREF_FOKK_AI_CHAT_SESSIONS = "key_fokk_ai_chat_sessions_v1"

@@ -108,6 +108,45 @@ object VpnEngine {
      *   - Standard tabs temporarily bypass the proxy override without stopping the tunnel.
      */
     private const val PREF_MESH_BYPASS_DOMAINS = "fokk_mesh_bypass_domains"
+    private const val PREF_MESH_DOMAIN_COUNTRIES = "fokk_mesh_domain_countries"
+
+    fun getDomainCountryRule(context: Context, host: String?): String? {
+        val h = host?.lowercase(java.util.Locale.ROOT)?.removePrefix("www.") ?: return null
+        if (h.isBlank()) return null
+        val raw = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+            .getString(PREF_MESH_DOMAIN_COUNTRIES, "{}") ?: "{}"
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            obj.keys().asSequence().firstOrNull { d -> h == d || h.endsWith(".$d") }?.let { obj.optString(it).takeIf { c -> c.isNotBlank() } }
+        }.getOrNull()
+    }
+
+    fun setDomainCountryRule(context: Context, host: String, countryCode: String?) {
+        val clean = host.lowercase(java.util.Locale.ROOT).removePrefix("www.").trim('.')
+        if (clean.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        val raw = prefs.getString(PREF_MESH_DOMAIN_COUNTRIES, "{}") ?: "{}"
+        val obj = runCatching { org.json.JSONObject(raw) }.getOrDefault(org.json.JSONObject())
+        if (countryCode.isNullOrBlank()) obj.remove(clean) else obj.put(clean, countryCode.uppercase(java.util.Locale.US))
+        prefs.edit().putString(PREF_MESH_DOMAIN_COUNTRIES, obj.toString()).apply()
+    }
+
+    fun measureCircuitLatencyMs(): Long {
+        val port = FokkTunnelEngine.localPort
+        if (port <= 0 || !FokkTunnelEngine.isTunnelRunning()) return -1L
+        val start = System.nanoTime()
+        return try {
+            java.net.Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", port), 1000)
+            }
+            ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
+        } catch (_: Exception) {
+            -1L
+        }
+    }
+
+    fun isKillSwitchTripped(context: Context): Boolean =
+        getActiveMode(context) != VpnMode.OFF && !FokkTunnelEngine.isTunnelRunning()
 
     fun getBypassedDomains(context: Context): Set<String> =
         context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
