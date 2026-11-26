@@ -4013,12 +4013,6 @@ open class MediaHubActivity : AppCompatActivity() {
             false
         }
 
-        webView.setOnScrollChangeListener { _, _, _, _, _ ->
-            if (webView === activeWebView) {
-                syncRefreshLayoutWithActiveScroll()
-            }
-        }
-
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(webView, true)
@@ -4855,10 +4849,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Dual Scroll Auto-Hide Toolbar mechanics without aggressive idle timers
+        // Dual Scroll Auto-Hide Toolbar + Pull-to-Refresh sync
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             webView.setOnScrollChangeListener { scrolledView, _, scrollY, _, oldScrollY ->
                 if (scrolledView !== activeWebView) return@setOnScrollChangeListener
+                syncRefreshLayoutWithActiveScroll()
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
                 if (System.currentTimeMillis() < ignoreScrollUntilMs) return@setOnScrollChangeListener
