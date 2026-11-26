@@ -68,11 +68,94 @@
         hostIs('threads.net') || hostIs('facebook.com') || href.includes('//x.com') || href.includes('//twitter.com');
     const isYouTube = hostIs('youtube.com') || hostIs('youtu.be') || currentHost.endsWith('.youtube.com');
 
-    // X (Twitter) SPA: Complete zero-tampering pass-through.
-    // X relies heavily on React, Relay, strict CSP nonces, and virtual windowing.
-    // Any injected scripts, prototype wrappers, or DOM observers cause fatal crashes or blank screen loops on X.
+    // X (Twitter) SPA: Safe CSS + non-destructive display:none hiding for Promoted/Ad tweets.
+    // Never mutate React/Relay JSON or remove DOM nodes (which crashes X's virtualizer).
     if (hostIs('x.com') || hostIs('twitter.com') || href.includes('//x.com') || href.includes('//twitter.com')) {
+        try {
+            const installXCosmetic = function() {
+                if (!document.getElementById('fokk-x-cosmetic') && (document.head || document.documentElement)) {
+                    const st = document.createElement('style');
+                    st.id = 'fokk-x-cosmetic';
+                    st.textContent = [
+                        'div[data-testid="cellInnerDiv"]:has([data-testid="placementTracking"]) { display: none !important; }',
+                        'div[data-testid="UserCell"]:has(path[d$="10H8.996V8h7v7z"]) { display: none !important; }',
+                        'div[data-testid="trend"]:has(path[d$="10H8.996V8h7v7z"]) { display: none !important; }',
+                        'a[href*="src=promoted_trend_click"], .promoted-account { display: none !important; }'
+                    ].join('\n');
+                    (document.head || document.documentElement).appendChild(st);
+                }
+            };
+            const hideXAdCells = function() {
+                const cells = document.querySelectorAll('div[data-testid="cellInnerDiv"]');
+                for (let i = 0; i < cells.length; i++) {
+                    const cell = cells[i];
+                    if (cell.dataset.fokkAdChecked) continue;
+                    const spans = cell.querySelectorAll('span');
+                    let isAd = false;
+                    for (let j = 0; j < spans.length; j++) {
+                        const txt = (spans[j].textContent || '').trim();
+                        if ((txt === 'Ad' || txt === 'Promoted') && !spans[j].closest('[data-testid="tweetText"]')) {
+                            isAd = true;
+                            break;
+                        }
+                    }
+                    if (isAd) {
+                        cell.style.setProperty('display', 'none', 'important');
+                        cell.dataset.fokkAdChecked = '1';
+                    }
+                }
+            };
+            installXCosmetic();
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', function() { installXCosmetic(); hideXAdCells(); }, { once: true });
+            } else {
+                hideXAdCells();
+            }
+            let xTimer = null;
+            const xObs = new MutationObserver(function() {
+                if (xTimer) return;
+                xTimer = setTimeout(function() { xTimer = null; hideXAdCells(); }, 250);
+            });
+            xObs.observe(document.documentElement, { childList: true, subtree: true });
+        } catch (_) {}
         return;
+    }
+
+    // Instagram SPA: Hide Sponsored feed posts safely via display:none without breaking React scroller
+    if (hostIs('instagram.com')) {
+        try {
+            const hideIgSponsored = function() {
+                const articles = document.querySelectorAll('article, div[role="article"]');
+                for (let i = 0; i < articles.length; i++) {
+                    const art = articles[i];
+                    if (art.dataset.fokkIgAdChecked) continue;
+                    const spans = art.querySelectorAll('span, a');
+                    let isSponsored = false;
+                    for (let j = 0; j < spans.length; j++) {
+                        const txt = (spans[j].textContent || '').trim();
+                        if (txt === 'Sponsored' || (spans[j].getAttribute('href') || '').includes('/about/ads')) {
+                            isSponsored = true;
+                            break;
+                        }
+                    }
+                    if (isSponsored) {
+                        art.style.setProperty('display', 'none', 'important');
+                        art.dataset.fokkIgAdChecked = '1';
+                    }
+                }
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', hideIgSponsored, { once: true });
+            } else {
+                hideIgSponsored();
+            }
+            let igTimer = null;
+            const igObs = new MutationObserver(function() {
+                if (igTimer) return;
+                igTimer = setTimeout(function() { igTimer = null; hideIgSponsored(); }, 250);
+            });
+            igObs.observe(document.documentElement, { childList: true, subtree: true });
+        } catch (_) {}
     }
 
     // =========================================================================
