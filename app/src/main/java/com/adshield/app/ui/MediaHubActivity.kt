@@ -5194,9 +5194,9 @@ open class MediaHubActivity : AppCompatActivity() {
         } else {
             insetsController.isAppearanceLightStatusBars = false
             insetsController.isAppearanceLightNavigationBars = false
-            window.navigationBarColor = Color.parseColor("#090D14")
+            window.navigationBarColor = Color.parseColor("#0C0F14")
             binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom)
-            binding.bottomNav.setBackgroundColor(Color.parseColor("#07080D"))
+            binding.bottomNav.setBackgroundColor(Color.parseColor("#11151C"))
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
             binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
         }
@@ -6154,7 +6154,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun displaySuggestions(list: List<HistorySuggestion>) {
-        if (!binding.urlInput.hasFocus() || list.isEmpty()) {
+        if (!binding.urlInput.hasFocus()) {
             binding.cardSuggestions.visibility = View.GONE
             return
         }
@@ -6163,88 +6163,329 @@ open class MediaHubActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val isLight = isAppInLightMode()
 
-        if (isLight) {
-            binding.cardSuggestions.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
-            binding.cardSuggestions.strokeColor = Color.parseColor("#E2E8F0")
-            binding.cardSuggestions.cardElevation = 14 * density
-            binding.cardSuggestions.radius = 18 * density
-        } else {
-            binding.cardSuggestions.setCardBackgroundColor(Color.parseColor("#0E1424"))
-            binding.cardSuggestions.strokeColor = Color.parseColor("#1E293B")
-            binding.cardSuggestions.cardElevation = 16 * density
-            binding.cardSuggestions.radius = 18 * density
+        val canvasBg = Color.parseColor(if (isLight) "#F8FAFC" else "#0C0F14")
+        val cardBg = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
+        val cardStroke = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val pillBg = Color.parseColor(if (isLight) "#EEF2F7" else "#1B212D")
+        val primaryTextColor = Color.parseColor(if (isLight) "#0F172A" else "#F3F4F6")
+        val secondaryTextColor = Color.parseColor(if (isLight) "#64748B" else "#9CA3AF")
+        val accentColor = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        binding.cardSuggestions.setCardBackgroundColor(canvasBg)
+        binding.cardSuggestions.strokeWidth = 0
+        binding.cardSuggestions.cardElevation = 16 * density
+        binding.cardSuggestions.radius = 0f
+
+        // 1. Studio Command Header Row (Engine Pill + Ask Fokk AI Pill + Close)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (14 * density).toInt() }
         }
 
-        val primaryTextColor = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F8FAFC")
-        val secondaryTextColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
-        val searchIconTint = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
-        val historyIconTint = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+        val enginePill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBg)
+                cornerRadius = 20f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+            }
+            setOnClickListener { showSearchEngineDialog() }
+        }
+        enginePill.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((16 * density).toInt(), (16 * density).toInt())
+            setImageResource(currentSearchEngine.iconRes)
+        })
+        enginePill.addView(TextView(this).apply {
+            text = currentSearchEngine.displayName
+            setTextColor(primaryTextColor)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding((7 * density).toInt(), 0, (4 * density).toInt(), 0)
+        })
+        enginePill.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt())
+            setImageResource(R.drawable.ic_collapse)
+            imageTintList = ColorStateList.valueOf(secondaryTextColor)
+        })
+        headerRow.addView(enginePill)
 
-        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
-        for (item in list) {
-            val row = LinearLayout(this).apply {
+        val askAiPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = (8 * density).toInt() }
+            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#132336"))
+                cornerRadius = 20f * density
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+            }
+            setOnClickListener {
+                val q = binding.urlInput.text?.toString()?.trim().orEmpty()
+                binding.cardSuggestions.visibility = View.GONE
+                binding.urlInput.clearFocus()
+                if (q.isNotBlank()) {
+                    loadUrlInActiveWebView("https://www.perplexity.ai/search?q=" + Uri.encode(q))
+                } else {
+                    summarizeCurrentPageWithFokkAi()
+                }
+            }
+        }
+        askAiPill.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((15 * density).toInt(), (15 * density).toInt())
+            setImageResource(R.drawable.ic_ai_sparkle)
+            imageTintList = ColorStateList.valueOf(accentColor)
+        })
+        askAiPill.addView(TextView(this).apply {
+            text = "Ask AI"
+            setTextColor(accentColor)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding((6 * density).toInt(), 0, 0, 0)
+        })
+        headerRow.addView(askAiPill)
+
+        headerRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
+
+        val closeBtn = TextView(this).apply {
+            text = "Cancel"
+            setTextColor(secondaryTextColor)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding((8 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+            setOnClickListener {
+                binding.cardSuggestions.visibility = View.GONE
+                binding.urlInput.clearFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+            }
+        }
+        headerRow.addView(closeBtn)
+        binding.layoutSuggestionsList.addView(headerRow)
+
+        // 2. Clipboard Quick-Paste Card (if clipboard holds a web URL)
+        val clipUrl = runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
+        }.getOrNull()
+        if (!clipUrl.isNullOrBlank() && (clipUrl.startsWith("http://") || clipUrl.startsWith("https://"))) {
+            val clipCard = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                background = android.graphics.drawable.RippleDrawable(
-                    ColorStateList.valueOf(rippleColor),
-                    null,
-                    android.graphics.drawable.ColorDrawable(Color.WHITE)
-                )
-                isClickable = true
-                isFocusable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (14 * density).toInt() }
+                setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardBg)
+                    cornerRadius = 14f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                }
+                setOnClickListener {
+                    binding.cardSuggestions.visibility = View.GONE
+                    binding.urlInput.clearFocus()
+                    loadUrlInActiveWebView(clipUrl)
+                }
             }
-
-            val icon = ImageView(this).apply {
+            clipCard.addView(ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
-                val iconRes = if (item.isHistory) R.drawable.ic_history else R.drawable.ic_search
-                setImageResource(iconRes)
-                imageTintList = ColorStateList.valueOf(if (item.isHistory) historyIconTint else searchIconTint)
-            }
-
-            val textLayout = LinearLayout(this).apply {
+                setImageResource(R.drawable.ic_globe)
+                imageTintList = ColorStateList.valueOf(accentColor)
+            })
+            val clipCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = (12 * density).toInt()
                 }
             }
-
-            val titleTv = TextView(this).apply {
-                text = item.title
+            clipCol.addView(TextView(this).apply {
+                text = "Link you copied"
                 setTextColor(primaryTextColor)
-                textSize = 13.5f
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-
-            val urlTv = TextView(this).apply {
-                text = item.url
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+            })
+            clipCol.addView(TextView(this).apply {
+                text = clipUrl
                 setTextColor(secondaryTextColor)
-                textSize = 11f
+                textSize = 11.5f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+            })
+            clipCard.addView(clipCol)
+            clipCard.addView(TextView(this).apply {
+                text = "Open"
+                setTextColor(accentColor)
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+            })
+            binding.layoutSuggestionsList.addView(clipCard)
+        }
+
+        // 3. Quick Top Sites Row (when query is empty)
+        val currentQuery = binding.urlInput.text?.toString()?.trim().orEmpty()
+        if (currentQuery.isEmpty() || isHomePageUrl(currentQuery)) {
+            val quickSites = listOf(
+                Triple("YouTube", "https://m.youtube.com", "#FF2D55"),
+                Triple("Instagram", "https://www.instagram.com", "#E1306C"),
+                Triple("Google", "https://www.google.com", "#38BDF8"),
+                Triple("Reddit", "https://www.reddit.com", "#FF5722"),
+                Triple("GitHub", "https://github.com", "#9CA3AF")
+            )
+            val sitesScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (14 * density).toInt() }
             }
-
-            textLayout.addView(titleTv)
-            if (item.isHistory && !item.url.startsWith("fokk://")) {
-                textLayout.addView(urlTv)
-            }
-
-            row.addView(icon)
-            row.addView(textLayout)
-
-            row.setOnClickListener {
-                binding.cardSuggestions.visibility = View.GONE
-                binding.urlInput.clearFocus()
-                val target = if (item.url.startsWith("http://") || item.url.startsWith("https://") || item.url.startsWith("file://")) {
-                    item.url
-                } else {
-                    currentSearchEngine.searchUrl + Uri.encode(item.title)
+            val sitesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((sName, sUrl, sCol) in quickSites) {
+                val chip = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        (68 * density).toInt(),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (8 * density).toInt() }
+                    setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 14f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                    setOnClickListener {
+                        binding.cardSuggestions.visibility = View.GONE
+                        binding.urlInput.clearFocus()
+                        loadUrlInActiveWebView(sUrl)
+                    }
                 }
-                loadUrlInActiveWebView(target)
-                recordHistory(item.title, target)
+                chip.addView(TextView(this).apply {
+                    text = sName.take(1)
+                    setTextColor(Color.WHITE)
+                    textSize = 14f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(sCol))
+                    }
+                })
+                chip.addView(TextView(this).apply {
+                    text = sName
+                    setTextColor(secondaryTextColor)
+                    textSize = 11f
+                    maxLines = 1
+                    gravity = Gravity.CENTER
+                    setPadding(0, (6 * density).toInt(), 0, 0)
+                })
+                sitesRow.addView(chip)
             }
-            binding.layoutSuggestionsList.addView(row)
+            sitesScroll.addView(sitesRow)
+            binding.layoutSuggestionsList.addView(sitesScroll)
+        }
+
+        // 4. Suggestions & Recent History Card
+        if (list.isNotEmpty()) {
+            val listCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardBg)
+                    cornerRadius = 16f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                }
+                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+            }
+
+            val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#1F38BDF8")
+            for ((idx, item) in list.withIndex()) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                    background = android.graphics.drawable.RippleDrawable(
+                        ColorStateList.valueOf(rippleColor),
+                        null,
+                        android.graphics.drawable.ColorDrawable(Color.WHITE)
+                    )
+                    isClickable = true
+                    isFocusable = true
+                }
+
+                val icon = ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                    val iconRes = if (item.isHistory) R.drawable.ic_history else R.drawable.ic_search
+                    setImageResource(iconRes)
+                    imageTintList = ColorStateList.valueOf(if (item.isHistory) secondaryTextColor else accentColor)
+                }
+
+                val textLayout = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = (12 * density).toInt()
+                    }
+                }
+
+                textLayout.addView(TextView(this).apply {
+                    text = item.title
+                    setTextColor(primaryTextColor)
+                    textSize = 13.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                if (item.isHistory && !item.url.startsWith("fokk://")) {
+                    textLayout.addView(TextView(this).apply {
+                        text = item.url
+                        setTextColor(secondaryTextColor)
+                        textSize = 11f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+
+                row.addView(icon)
+                row.addView(textLayout)
+                row.setOnClickListener {
+                    binding.cardSuggestions.visibility = View.GONE
+                    binding.urlInput.clearFocus()
+                    val target = if (item.url.startsWith("http://") || item.url.startsWith("https://") || item.url.startsWith("file://")) {
+                        item.url
+                    } else {
+                        currentSearchEngine.searchUrl + Uri.encode(item.title)
+                    }
+                    loadUrlInActiveWebView(target)
+                    recordHistory(item.title, target)
+                }
+                listCard.addView(row)
+
+                if (idx < list.lastIndex) {
+                    listCard.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (1 * density).toInt().coerceAtLeast(1)
+                        ).apply {
+                            marginStart = (44 * density).toInt()
+                        }
+                        setBackgroundColor(cardStroke)
+                    })
+                }
+            }
+            binding.layoutSuggestionsList.addView(listCard)
         }
 
         binding.cardSuggestions.visibility = View.VISIBLE
@@ -7913,11 +8154,11 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
             bottomSheet.layoutParams = layoutParams
             bottomSheet.setBackgroundColor(
-                if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0B0F17")
+                if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0C0F14")
             )
         }
 
-        val themeBgColor = if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0B0F17")
+        val themeBgColor = if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0C0F14")
         sheetBinding.rootTabSwitcher.setBackgroundColor(themeBgColor)
 
         if (isLight) {
@@ -7937,8 +8178,8 @@ open class MediaHubActivity : AppCompatActivity() {
         } else {
             sheetBinding.layoutSegmentedTabsTrack.setBackgroundResource(R.drawable.bg_segmented_capsule_track)
             sheetBinding.textDoneAction.setTextColor(Color.parseColor("#38BDF8"))
-            sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#121826"))
-            sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#1F293D")
+            sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#141820"))
+            sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#232A38")
             sheetBinding.imgBottomTabs.imageTintList = ColorStateList.valueOf(Color.WHITE)
             sheetBinding.imgBottomGroupTabs.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
             sheetBinding.imgBottomHistory.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
