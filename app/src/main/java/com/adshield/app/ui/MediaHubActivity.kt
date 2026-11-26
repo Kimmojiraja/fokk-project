@@ -324,6 +324,24 @@ open class MediaHubActivity : AppCompatActivity() {
     fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
+        val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
+        if (tag !in compactTags) {
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dialog.behavior.skipCollapsed = true
+            dialog.setOnShowListener { d ->
+                val bs = (d as? BottomSheetDialog)?.findViewById<FrameLayout>(
+                    com.google.android.material.R.id.design_bottom_sheet
+                ) ?: return@setOnShowListener
+                bs.layoutParams = bs.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                bs.setBackgroundColor(
+                    if (isAppInLightMode()) Color.parseColor("#FAF9F6") else Color.parseColor("#0C0F14")
+                )
+                BottomSheetBehavior.from(bs).apply {
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                }
+            }
+        }
         dialog.setOnDismissListener {
             if (activeBottomSheetDialog === dialog) {
                 activeBottomSheetDialog = null
@@ -6235,13 +6253,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (q.isNotBlank()) {
                     loadUrlInActiveWebView("https://www.perplexity.ai/search?q=" + Uri.encode(q))
                 } else {
-                    summarizeCurrentPageWithFokkAi()
+                    showSmartPageSummaryDialog(initialTab = 1)
                 }
             }
         }
         askAiPill.addView(ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams((15 * density).toInt(), (15 * density).toInt())
-            setImageResource(R.drawable.ic_ai_sparkle)
+            setImageResource(R.drawable.ic_fokk_ai_logo)
             imageTintList = ColorStateList.valueOf(accentColor)
         })
         askAiPill.addView(TextView(this).apply {
