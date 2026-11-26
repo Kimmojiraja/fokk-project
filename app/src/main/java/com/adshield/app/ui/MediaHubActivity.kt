@@ -8252,6 +8252,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private val lockedTabGroups = mutableSetOf<String>()
+
     fun showTabSwitcherDialog() {
         if (!shouldOpenBottomSheet("tabs")) return
         val dialog = BottomSheetDialog(this)
@@ -8424,7 +8426,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val ungrouped = currentTabsList.filter { it.groupName.isNullOrBlank() }
 
                 for ((gName, gTabs) in grouped) {
-                    val isCollapsed = gName in collapsedGroups
+                    val isGroupLocked = gName in lockedTabGroups
+                    val isCollapsed = isGroupLocked || (gName in collapsedGroups)
                     val gColor = runCatching { Color.parseColor(gTabs.firstOrNull()?.groupColor ?: "#38BDF8") }
                         .getOrDefault(Color.parseColor("#38BDF8"))
                     val headerRow = LinearLayout(this).apply {
@@ -8444,8 +8447,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             setStroke((1 * density).toInt().coerceAtLeast(1), gColor)
                         }
                         setOnClickListener {
-                            if (isCollapsed) collapsedGroups.remove(gName) else collapsedGroups.add(gName)
-                            updateTabsView()
+                            if (isGroupLocked) {
+                                authenticateForPrivateTabs {
+                                    lockedTabGroups.remove(gName)
+                                    collapsedGroups.remove(gName)
+                                    updateTabsView()
+                                }
+                            } else {
+                                if (isCollapsed) collapsedGroups.remove(gName) else collapsedGroups.add(gName)
+                                updateTabsView()
+                            }
                         }
                     }
                     headerRow.addView(View(this).apply {
@@ -8458,17 +8469,37 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     })
                     headerRow.addView(TextView(this).apply {
-                        text = "$gName (${gTabs.size})"
+                        text = if (isGroupLocked) "$gName (${gTabs.size}) • Locked" else "$gName (${gTabs.size})"
                         setTextColor(if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
                         textSize = 13f
                         setTypeface(null, Typeface.BOLD)
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
                     headerRow.addView(TextView(this).apply {
+                        text = if (isGroupLocked) "Unlock" else "Lock"
+                        setTextColor(Color.parseColor(if (isGroupLocked) "#F59E0B" else if (isLight) "#64748B" else "#94A3B8"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                        setOnClickListener {
+                            if (isGroupLocked) {
+                                authenticateForPrivateTabs {
+                                    lockedTabGroups.remove(gName)
+                                    collapsedGroups.remove(gName)
+                                    updateTabsView()
+                                }
+                            } else {
+                                lockedTabGroups.add(gName)
+                                collapsedGroups.add(gName)
+                                updateTabsView()
+                            }
+                        }
+                    })
+                    headerRow.addView(TextView(this).apply {
                         text = if (isCollapsed) "▸" else "▾"
                         setTextColor(if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"))
                         textSize = 14f
-                        setPadding((6 * density).toInt(), 0, (10 * density).toInt(), 0)
+                        setPadding((4 * density).toInt(), 0, (8 * density).toInt(), 0)
                     })
                     headerRow.addView(TextView(this).apply {
                         text = "Ungroup"
@@ -8477,9 +8508,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         setTypeface(null, Typeface.BOLD)
                         setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
                         setOnClickListener {
-                            gTabs.forEach { it.groupName = null; it.groupColor = null }
-                            collapsedGroups.remove(gName)
-                            updateTabsView()
+                            if (isGroupLocked) {
+                                authenticateForPrivateTabs {
+                                    lockedTabGroups.remove(gName)
+                                    gTabs.forEach { it.groupName = null; it.groupColor = null }
+                                    collapsedGroups.remove(gName)
+                                    updateTabsView()
+                                }
+                            } else {
+                                gTabs.forEach { it.groupName = null; it.groupColor = null }
+                                collapsedGroups.remove(gName)
+                                updateTabsView()
+                            }
                         }
                     })
                     sheetBinding.layoutTabsGrid.addView(headerRow)
@@ -9870,10 +9910,15 @@ open class MediaHubActivity : AppCompatActivity() {
             dialog.dismiss()
             val currentUrl = activeTab?.url ?: activeWebView?.url
             if (!currentUrl.isNullOrBlank() && !currentUrl.contains("fokk_start.html")) {
+                val cleanUrl = stripTrackingParameters(currentUrl)
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clip = ClipData.newPlainText("URL", currentUrl)
+                val clip = ClipData.newPlainText("URL", cleanUrl)
                 clipboard?.setPrimaryClip(clip)
-                Toast.makeText(this, "Link copied to clipboard", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    if (cleanUrl != currentUrl) "Clean link copied (trackers stripped)" else "Link copied to clipboard",
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
                 Toast.makeText(this, "No active webpage to copy", Toast.LENGTH_SHORT).show()
             }
@@ -11224,6 +11269,89 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnVerifyVpnExitIp.setOnClickListener {
             sheetDialog.dismiss()
             showVerifyBrowserExitDialog()
+        }
+
+        // Power controls: Rotate Mesh Circuit & Per-Site Bypass Rule
+        (b.btnVerifyVpnExitIp.parent as? ViewGroup)?.let { parentContainer ->
+            val density = resources.displayMetrics.density
+            val isLight = isAppInLightMode()
+            val insertIdx = parentContainer.indexOfChild(b.btnVerifyVpnExitIp).coerceAtLeast(0)
+            val controlsRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (10 * density).toInt() }
+            }
+
+            val rotateBtn = TextView(this).apply {
+                text = "Rotate Circuit"
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#141820"))
+                    cornerRadius = 12f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#232A38"))
+                }
+                setOnClickListener {
+                    val mode = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
+                    if (mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                        Toast.makeText(this@MediaHubActivity, "Enable Fokk Mesh first", Toast.LENGTH_SHORT).show()
+                    } else {
+                        com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, mode)
+                        Toast.makeText(this@MediaHubActivity, "Rotating Mesh circuit...", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            val currentHost = runCatching { Uri.parse(activeWebView?.url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull().orEmpty()
+            var isSiteBypassed = currentHost.isNotBlank() && com.adshield.app.engine.VpnEngine.isDomainBypassed(this, currentHost)
+            val siteBypassBtn = TextView(this).apply {
+                text = if (currentHost.isBlank()) "Site Bypass (N/A)" else if (isSiteBypassed) "Mesh Bypassed: ON" else "Bypass This Site"
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setTextColor(Color.parseColor(if (isSiteBypassed) "#F59E0B" else if (isLight) "#334155" else "#CBD5E1"))
+                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (6 * density).toInt()
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141820"))
+                    cornerRadius = 12f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#CBD5E1" else "#232A38"))
+                }
+                setOnClickListener {
+                    if (currentHost.isBlank() || isHomePageUrl(activeWebView?.url)) {
+                        Toast.makeText(this@MediaHubActivity, "Open a website first to set a site rule", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    isSiteBypassed = !isSiteBypassed
+                    com.adshield.app.engine.VpnEngine.setDomainBypassed(this@MediaHubActivity, currentHost, isSiteBypassed)
+                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(
+                        this@MediaHubActivity,
+                        activeTab?.isPrivate == true,
+                        forceDirectTab = activeTab?.bypassMeshForTab == true
+                    )
+                    text = if (isSiteBypassed) "Mesh Bypassed: ON" else "Bypass This Site"
+                    setTextColor(Color.parseColor(if (isSiteBypassed) "#F59E0B" else if (isLight) "#334155" else "#CBD5E1"))
+                    Toast.makeText(
+                        this@MediaHubActivity,
+                        if (isSiteBypassed) "$currentHost will bypass Fokk Mesh" else "$currentHost will use Fokk Mesh",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+
+            controlsRow.addView(rotateBtn)
+            controlsRow.addView(siteBypassBtn)
+            parentContainer.addView(controlsRow, insertIdx)
         }
 
         sheetDialog.show()
@@ -13111,12 +13239,26 @@ open class MediaHubActivity : AppCompatActivity() {
                     renderPromptCard(q, sheetBinding.layoutFollowUpQuestions, switchToChat = true)
                 }
 
-                // Dynamically upgrade Ask AI Welcome Starters with page-specific contextual inquiries
+                // Dynamically upgrade Ask AI Welcome Starters with page-specific contextual inquiries + Smart Extract & Multi-Tab Compare
                 if (chatSession.turns.isEmpty()) {
                     sheetBinding.layoutChatQuickPrompts.removeAllViews()
                     validQuestions.forEach { q ->
                         renderPromptCard(q, sheetBinding.layoutChatQuickPrompts, switchToChat = false)
                     }
+                    val openWebTabs = tabs.filter { !isHomePageUrl(it.url) }.take(4)
+                    if (openWebTabs.size >= 2) {
+                        val tabListSummary = openWebTabs.joinToString("; ") { "${it.title.take(40)} (${it.url.take(60)})" }
+                        renderPromptCard(
+                            "Compare my ${openWebTabs.size} open tabs: $tabListSummary",
+                            sheetBinding.layoutChatQuickPrompts,
+                            switchToChat = false
+                        )
+                    }
+                    renderPromptCard(
+                        "Extract key facts, numbers, and dates from this page",
+                        sheetBinding.layoutChatQuickPrompts,
+                        switchToChat = false
+                    )
                 }
             }
 
@@ -17486,6 +17628,101 @@ open class MediaHubActivity : AppCompatActivity() {
         Triple("atp", "Tennis", "https://site.api.espn.com/apis/site/v2/sports/tennis/atp/scoreboard")
     )
 
+    private var pinnedMatchEndpoint: String? = null
+    private var pinnedMatchEventId: String? = null
+    private var pinnedMatchLeagueKey: String? = null
+    private var pinnedMatchRunnable: Runnable? = null
+    private val pinnedMatchHandler = Handler(Looper.getMainLooper())
+
+    private fun unpinMatchFloatingBar() {
+        pinnedMatchRunnable?.let { pinnedMatchHandler.removeCallbacks(it) }
+        pinnedMatchRunnable = null
+        pinnedMatchEndpoint = null
+        pinnedMatchEventId = null
+        pinnedMatchLeagueKey = null
+        binding.cardPinnedMatch.visibility = View.GONE
+    }
+
+    private fun pinMatchToFloatingBar(
+        leagueKey: String,
+        endpoint: String,
+        eventId: String,
+        initialSummary: String,
+        isLive: Boolean
+    ) {
+        unpinMatchFloatingBar()
+        pinnedMatchLeagueKey = leagueKey
+        pinnedMatchEndpoint = endpoint
+        pinnedMatchEventId = eventId
+        binding.textPinnedMatchScore.text = initialSummary
+        binding.dotPinnedMatchLive.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.parseColor(if (isLive) "#34D399" else "#38BDF8"))
+        }
+        binding.cardPinnedMatch.visibility = View.VISIBLE
+        binding.cardPinnedMatch.setOnClickListener { showLiveSportsSheet(pinnedMatchLeagueKey) }
+        binding.btnUnpinMatch.setOnClickListener { unpinMatchFloatingBar() }
+
+        val refreshTask = object : Runnable {
+            override fun run() {
+                val ep = pinnedMatchEndpoint ?: return
+                val evId = pinnedMatchEventId ?: return
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val updated = runCatching {
+                        val c = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 5000; readTimeout = 5000
+                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                        }
+                        try {
+                            if (c.responseCode != 200) return@runCatching null
+                            val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
+                                ?: return@runCatching null
+                            for (i in 0 until arr.length()) {
+                                val ev = arr.getJSONObject(i)
+                                if (ev.optString("id", "") == evId) {
+                                    val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: break
+                                    val st = comp.optJSONObject("status")?.optJSONObject("type")
+                                    val stDetail = st?.optString("shortDetail", "") ?: ""
+                                    val comps = comp.optJSONArray("competitors")
+                                    if (comps != null && comps.length() >= 2) {
+                                        val c0 = comps.getJSONObject(0)
+                                        val c1 = comps.getJSONObject(1)
+                                        val t0 = c0.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                            c0.optJSONObject("team")?.optString("shortDisplayName", "H")
+                                        } ?: "H"
+                                        val t1 = c1.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                            c1.optJSONObject("team")?.optString("shortDisplayName", "A")
+                                        } ?: "A"
+                                        val s0 = c0.optString("score", "0")
+                                        val s1 = c1.optString("score", "0")
+                                        return@runCatching "$t0 $s0 : $s1 $t1${if (stDetail.isNotBlank()) " • $stDetail" else ""}"
+                                    }
+                                    break
+                                }
+                            }
+                            null
+                        } finally {
+                            runCatching { c.disconnect() }
+                        }
+                    }.getOrNull()
+                    if (!updated.isNullOrBlank() && !isFinishing && !isDestroyed) {
+                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            if (pinnedMatchEventId == evId) {
+                                binding.textPinnedMatchScore.text = updated
+                            }
+                        }
+                    }
+                }
+                if (!isFinishing && !isDestroyed && pinnedMatchEventId == evId) {
+                    pinnedMatchHandler.postDelayed(this, 25_000L)
+                }
+            }
+        }
+        pinnedMatchRunnable = refreshTask
+        pinnedMatchHandler.postDelayed(refreshTask, 25_000L)
+        Toast.makeText(this, "Live score pinned to top bar", Toast.LENGTH_SHORT).show()
+    }
+
     private fun pushHomeLiveSportsToWebView(webView: WebView?) {
         if (webView == null || isIsolatedPrivateProfile) return
         if (!prefs.getBoolean("fokk_home_live_sports_enabled", true)) {
@@ -17815,15 +18052,54 @@ open class MediaHubActivity : AppCompatActivity() {
                     val matchUrl = ev.optJSONArray("links")?.optJSONObject(0)?.optString("href", "") ?: ""
                     val matchName = ev.optString("name", ev.optString("shortName", "Match"))
 
+                    val topDetailBar = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = (12 * density).toInt()
+                        }
+                    }
                     val backBtn = TextView(this@MediaHubActivity).apply {
                         text = "← All Matches"
                         textSize = 13f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                        setPadding(0, (4 * density).toInt(), 0, (12 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                         setOnClickListener { renderMatchesList() }
                     }
-                    listContainer.addView(backBtn)
+                    val pinBtn = TextView(this@MediaHubActivity).apply {
+                        text = "Pin Live Score"
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#152238"))
+                            cornerRadius = 14f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+                        }
+                        setOnClickListener {
+                            val evId = ev.optString("id", "")
+                            val comps = comp?.optJSONArray("competitors")
+                            val initial = if (comps != null && comps.length() >= 2) {
+                                val c0 = comps.getJSONObject(0)
+                                val c1 = comps.getJSONObject(1)
+                                val t0 = c0.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                    c0.optJSONObject("team")?.optString("shortDisplayName", "H")
+                                } ?: "H"
+                                val t1 = c1.optJSONObject("team")?.optString("abbreviation", "")?.ifBlank {
+                                    c1.optJSONObject("team")?.optString("shortDisplayName", "A")
+                                } ?: "A"
+                                "$t0 ${c0.optString("score", "0")} : ${c1.optString("score", "0")} $t1${if (statusText.isNotBlank()) " • $statusText" else ""}"
+                            } else matchName
+                            pinMatchToFloatingBar(activeLeagues[idx].first, endpoint, evId, initial, isLive)
+                            dialog.dismiss()
+                        }
+                    }
+                    topDetailBar.addView(backBtn)
+                    topDetailBar.addView(pinBtn)
+                    listContainer.addView(topDetailBar)
 
                     // Hero Scoreboard Card
                     val heroCard = LinearLayout(this@MediaHubActivity).apply {
