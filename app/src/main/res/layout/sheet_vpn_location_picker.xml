@@ -208,7 +208,7 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="MESH"
+                        android:text="PRO"
                         android:textColor="#38BDF8"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
@@ -218,10 +218,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Auto fastest route"
+                    android:text="Dual-hop IP masking · auto fastest route"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp"
-                    android:visibility="gone" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
@@ -283,8 +282,8 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="EDGE"
-                        android:textColor="#F472B6"
+                        android:text="PRO"
+                        android:textColor="#38BDF8"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -293,10 +292,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Fast edge route"
+                    android:text="Oblivious edge relay · 300+ cities"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp"
-                    android:visibility="gone" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView
@@ -358,8 +356,8 @@
                         android:background="@drawable/bg_stat_chip"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="PC"
-                        android:textColor="#10B981"
+                        android:text="PRO"
+                        android:textColor="#38BDF8"
                         android:textSize="9.5sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -369,10 +367,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Pair desktop PC"
+                    android:text="Relay through your paired desktop PC"
                     android:textColor="#94A3B8"
-                    android:textSize="11.5sp"
-                    android:visibility="gone" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageView

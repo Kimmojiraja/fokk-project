@@ -1602,6 +1602,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         tabs.clear()
+        docStartScriptHandlers.clear()
         mainHandler.removeCallbacks(filteredCountFlushRunnable)
 
         clearPrivateProfileData {
@@ -11130,6 +11131,54 @@ open class MediaHubActivity : AppCompatActivity() {
 
         lateinit var refreshUi: () -> Unit
 
+        fun refreshCircuitTelemetry() {
+            val activeModeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+            val ksTripped = com.adshield.app.engine.VpnEngine.isKillSwitchTripped(this)
+            val blockedDns = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
+            if (activeModeNow == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                b.textMeshLatencyPill.text = "Unencrypted"
+                b.textMeshLatencyPill.setTextColor(Color.parseColor("#94A3B8"))
+                return
+            }
+            if (ksTripped) {
+                b.textMeshLatencyPill.text = "Kill Switch · Reconnecting"
+                b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+            } else {
+                b.textMeshLatencyPill.text = if (blockedDns > 0) "$blockedDns blocked · Armed" else "Measuring..."
+                b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
+            }
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ms = com.adshield.app.engine.VpnEngine.measureCircuitLatencyMs()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (!sheetDialog.isShowing || isFinishing || isDestroyed) return@withContext
+                    val modeCheck = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
+                    if (modeCheck == com.adshield.app.engine.VpnEngine.VpnMode.OFF) return@withContext
+                    if (ms > 0) {
+                        val blockedNow = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
+                        b.textMeshLatencyPill.text = if (blockedNow > 0) {
+                            "${ms}ms · $blockedNow blocked · Armed"
+                        } else {
+                            "${ms}ms · Kill Switch Armed"
+                        }
+                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
+                    } else {
+                        b.textMeshLatencyPill.text = "Kill Switch · Auto-Failover"
+                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+                        val fallbackMode = if (com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity) &&
+                            modeCheck != com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
+                        ) {
+                            com.adshield.app.engine.VpnEngine.VpnMode.FAST
+                        } else {
+                            com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
+                        }
+                        com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, fallbackMode) { _, _ ->
+                            runOnUiThread { if (sheetDialog.isShowing && !isFinishing && !isDestroyed) refreshUi() }
+                        }
+                    }
+                }
+            }
+        }
+
         fun switchMode(mode: com.adshield.app.engine.VpnEngine.VpnMode, customProxy: String? = null) {
             applyVpnModeWithFeedback(mode, customProxy) {
                 refreshUi()
@@ -11250,6 +11299,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#CBD5E1" else "#1E293B"))
             }
 
+            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            b.textMeshTierBadge.text = if (isPro) "PRO" else "FREE"
+            b.textMeshTierBadge.setTextColor(Color.parseColor(if (isPro) "#38BDF8" else "#34D399"))
+            b.textProCardTitle.text = if (isPro) "Fokk Mesh Pro Active" else "Fokk Mesh Free"
+            b.textProCardSub.text = if (isPro) {
+                "Dual-Hop, Country Routing & Device-Wide Mesh unlocked"
+            } else {
+                "Upgrade for Dual-Hop, Countries & Device-Wide Mesh"
+            }
+            b.btnProGetStarted.text = if (isPro) "Manage" else "Upgrade"
+
             val activeRegionCode = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "SMART_CLOAK"
                 com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> customSaved
@@ -11258,19 +11318,78 @@ open class MediaHubActivity : AppCompatActivity() {
             val locationLabel = com.adshield.app.engine.VpnEngine.getRegionDisplayName(activeRegionCode)
             b.textSelectedLocation.text = locationLabel
             b.imgSelectedLocationFlag.setImageDrawable(com.adshield.app.engine.VpnEngine.getCountryFlagDrawable(this, activeRegionCode))
+            val isFreeRoute = activeRegionCode == "SMART_CLOAK" || !isConnected
+            b.textLocationTierBadge.text = if (isFreeRoute && activeMode != com.adshield.app.engine.VpnEngine.VpnMode.FAST && activeMode != com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM) "FREE" else "PRO"
+            b.textLocationTierBadge.setTextColor(Color.parseColor(if (b.textLocationTierBadge.text == "FREE") "#34D399" else "#38BDF8"))
             b.textLocationSub.text = when {
-                !isConnected -> "Tap to switch Smart-Cloak / Mesh Pro"
-                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Encrypted DoH + TLS SNI Shield · Full Speed"
+                !isConnected -> "Tap to choose Smart-Cloak (Free) or Pro relays"
+                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Encrypted DoH + TLS SNI · Full Speed"
                 else -> "IP-Masking Exit Gateway · Protected"
             }
 
-            b.checkPrivateTabsOnly.isChecked = com.adshield.app.engine.VpnEngine.isPrivateOnlyEnabled(this)
+            b.switchPrivateTabsOnly.setOnCheckedChangeListener(null)
+            b.switchPrivateTabsOnly.isChecked = com.adshield.app.engine.VpnEngine.isPrivateOnlyEnabled(this)
+            b.switchPrivateTabsOnly.setOnCheckedChangeListener { _, isChecked ->
+                com.adshield.app.engine.VpnEngine.setPrivateOnlyEnabled(this, isChecked)
+                val modeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+                if (modeNow != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                    if (isChecked) {
+                        com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = activeTab?.bypassMeshForTab == true)
+                    } else {
+                        com.adshield.app.engine.VpnEngine.applyVpnMode(this, modeNow)
+                    }
+                }
+            }
 
             b.switchEntireDevice.setOnCheckedChangeListener(null)
             b.switchEntireDevice.isChecked = entireDeviceActive
             setupEntireDeviceSwitch()
 
+            b.switchBypassSearch.setOnCheckedChangeListener(null)
             b.switchBypassSearch.isChecked = com.adshield.app.engine.VpnEngine.isBypassSearchEnabled(this)
+            b.switchBypassSearch.setOnCheckedChangeListener { _, isChecked ->
+                com.adshield.app.engine.VpnEngine.setBypassSearchEnabled(this, isChecked)
+            }
+
+            val currentHost = runCatching { Uri.parse(activeWebView?.url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull().orEmpty()
+            val validSiteHost = currentHost.isNotBlank() && !isHomePageUrl(activeWebView?.url)
+            val isSiteBypassed = validSiteHost && com.adshield.app.engine.VpnEngine.isDomainBypassed(this, currentHost)
+            b.textSiteBypassSub.text = if (validSiteHost) {
+                if (isSiteBypassed) "$currentHost always bypasses Fokk Mesh" else "Always bypass Mesh for $currentHost"
+            } else {
+                "Open a website to save a per-site bypass"
+            }
+            b.switchSiteBypass.setOnCheckedChangeListener(null)
+            b.switchSiteBypass.isChecked = isSiteBypassed
+            b.switchSiteBypass.setOnCheckedChangeListener { _, isChecked ->
+                if (!validSiteHost) {
+                    b.switchSiteBypass.setOnCheckedChangeListener(null)
+                    b.switchSiteBypass.isChecked = false
+                    refreshUi()
+                    Toast.makeText(this, "Open a website first to set a site rule", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                com.adshield.app.engine.VpnEngine.setDomainBypassed(this, currentHost, isChecked)
+                com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(
+                    this,
+                    activeTab?.isPrivate == true,
+                    forceDirectTab = activeTab?.bypassMeshForTab == true
+                )
+                refreshUi()
+                Toast.makeText(
+                    this,
+                    if (isChecked) "$currentHost will bypass Fokk Mesh" else "$currentHost will use Fokk Mesh",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            val currentCountryRule = if (validSiteHost) com.adshield.app.engine.VpnEngine.getDomainCountryRule(this, currentHost) else null
+            b.textSiteCountrySub.text = if (validSiteHost) {
+                if (currentCountryRule != null) "Pinned $currentHost via $currentCountryRule" else "Route $currentHost via a specific country"
+            } else {
+                "Open a website to pin a country route"
+            }
+            b.textSiteCountryValue.text = if (currentCountryRule != null) "$currentCountryRule ▾" else "Auto ▾"
 
             b.switchBypassThisTab.setOnCheckedChangeListener(null)
             b.switchBypassThisTab.isChecked = activeTab?.bypassMeshForTab == true
@@ -11278,6 +11397,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
                     b.switchBypassThisTab.setOnCheckedChangeListener(null)
                     b.switchBypassThisTab.isChecked = false
+                    refreshUi()
                     sheetDialog.dismiss()
                     showVpnProDialog()
                     Toast.makeText(this, "Per-Tab Mesh Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
@@ -11291,7 +11411,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            refreshCircuitTelemetry()
+
             b.textVpnProtocol.text = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Direct"
                 com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Fokk Smart-Cloak (DoH + SNI)"
@@ -11351,33 +11472,60 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        b.checkPrivateTabsOnly.setOnCheckedChangeListener { _, isChecked ->
-            com.adshield.app.engine.VpnEngine.setPrivateOnlyEnabled(this, isChecked)
-            val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
-            if (activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
-                if (isChecked) {
-                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = activeTab?.bypassMeshForTab == true)
-                } else {
-                    com.adshield.app.engine.VpnEngine.applyVpnMode(this, activeMode)
-                }
-            }
-        }
         b.rowPrivateTabsOnly.setOnClickListener {
-            b.checkPrivateTabsOnly.isChecked = !b.checkPrivateTabsOnly.isChecked
+            b.switchPrivateTabsOnly.isChecked = !b.switchPrivateTabsOnly.isChecked
+        }
+
+        b.rowSiteBypass.setOnClickListener {
+            b.switchSiteBypass.isChecked = !b.switchSiteBypass.isChecked
+        }
+
+        b.rowBypassThisTab.setOnClickListener {
+            b.switchBypassThisTab.isChecked = !b.switchBypassThisTab.isChecked
+        }
+
+        b.rowSiteCountryRoute.setOnClickListener {
+            val currentHost = runCatching { Uri.parse(activeWebView?.url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull().orEmpty()
+            if (currentHost.isBlank() || isHomePageUrl(activeWebView?.url)) {
+                Toast.makeText(this, "Open a website first to pin a country route", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                sheetDialog.dismiss()
+                showVpnProDialog()
+                Toast.makeText(this, "Per-Site Country Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val regions = arrayOf("Auto (Default)", "US", "GB", "DE", "NL", "SG", "JP", "CH")
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Route $currentHost via")
+                .setItems(regions) { _, which ->
+                    val chosen = if (which == 0) null else regions[which]
+                    com.adshield.app.engine.VpnEngine.setDomainCountryRule(this, currentHost, chosen)
+                    if (chosen != null) {
+                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, chosen)
+                    } else {
+                        refreshUi()
+                    }
+                    Toast.makeText(
+                        this,
+                        if (chosen != null) "$currentHost pinned to $chosen" else "$currentHost set to Auto route",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .show()
         }
 
         b.rowEntireDevice.setOnClickListener {
             b.switchEntireDevice.isChecked = !b.switchEntireDevice.isChecked
         }
 
-        b.switchBypassSearch.setOnCheckedChangeListener { _, isChecked ->
-            com.adshield.app.engine.VpnEngine.setBypassSearchEnabled(this, isChecked)
-        }
         b.rowBypassSearch.setOnClickListener {
             b.switchBypassSearch.isChecked = !b.switchBypassSearch.isChecked
         }
 
         val proClickListener = View.OnClickListener {
+            sheetDialog.dismiss()
             showVpnProDialog()
         }
         b.cardProPrivacy.setOnClickListener(proClickListener)
@@ -11387,172 +11535,23 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, "Auto-connect is managed automatically by Fokk Engine", Toast.LENGTH_SHORT).show()
         }
 
+        b.btnRotateCircuit.setOnClickListener {
+            val mode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
+            if (mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                Toast.makeText(this, "Connect Fokk Mesh first", Toast.LENGTH_SHORT).show()
+            } else {
+                com.adshield.app.engine.VpnEngine.applyVpnMode(this, mode) { _, _ ->
+                    runOnUiThread {
+                        if (sheetDialog.isShowing && !isFinishing && !isDestroyed) refreshUi()
+                    }
+                }
+                Toast.makeText(this, "Rotating Mesh circuit...", Toast.LENGTH_SHORT).show()
+            }
+        }
+
         b.btnVerifyVpnExitIp.setOnClickListener {
             sheetDialog.dismiss()
             showVerifyBrowserExitDialog()
-        }
-
-        // Power controls: Rotate Mesh Circuit & Per-Site Bypass Rule
-        (b.btnVerifyVpnExitIp.parent as? ViewGroup)?.let { parentContainer ->
-            val density = resources.displayMetrics.density
-            val isLight = isAppInLightMode()
-            val insertIdx = parentContainer.indexOfChild(b.btnVerifyVpnExitIp).coerceAtLeast(0)
-            val controlsRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (10 * density).toInt() }
-            }
-
-            val rotateBtn = TextView(this).apply {
-                text = "Rotate Circuit"
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = (6 * density).toInt()
-                }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#141820"))
-                    cornerRadius = 12f * density
-                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#232A38"))
-                }
-                setOnClickListener {
-                    val mode = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
-                    if (mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
-                        Toast.makeText(this@MediaHubActivity, "Enable Fokk Mesh first", Toast.LENGTH_SHORT).show()
-                    } else {
-                        com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, mode)
-                        Toast.makeText(this@MediaHubActivity, "Rotating Mesh circuit...", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-
-            val currentHost = runCatching { Uri.parse(activeWebView?.url).host?.lowercase(Locale.ROOT)?.removePrefix("www.") }.getOrNull().orEmpty()
-            var isSiteBypassed = currentHost.isNotBlank() && com.adshield.app.engine.VpnEngine.isDomainBypassed(this, currentHost)
-            val siteBypassBtn = TextView(this).apply {
-                text = if (currentHost.isBlank()) "Site Bypass (N/A)" else if (isSiteBypassed) "Mesh Bypassed: ON" else "Bypass This Site"
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
-                setTextColor(Color.parseColor(if (isSiteBypassed) "#F59E0B" else if (isLight) "#334155" else "#CBD5E1"))
-                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = (6 * density).toInt()
-                }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141820"))
-                    cornerRadius = 12f * density
-                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#CBD5E1" else "#232A38"))
-                }
-                setOnClickListener {
-                    if (currentHost.isBlank() || isHomePageUrl(activeWebView?.url)) {
-                        Toast.makeText(this@MediaHubActivity, "Open a website first to set a site rule", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    isSiteBypassed = !isSiteBypassed
-                    com.adshield.app.engine.VpnEngine.setDomainBypassed(this@MediaHubActivity, currentHost, isSiteBypassed)
-                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(
-                        this@MediaHubActivity,
-                        activeTab?.isPrivate == true,
-                        forceDirectTab = activeTab?.bypassMeshForTab == true
-                    )
-                    text = if (isSiteBypassed) "Mesh Bypassed: ON" else "Bypass This Site"
-                    setTextColor(Color.parseColor(if (isSiteBypassed) "#F59E0B" else if (isLight) "#334155" else "#CBD5E1"))
-                    Toast.makeText(
-                        this@MediaHubActivity,
-                        if (isSiteBypassed) "$currentHost will bypass Fokk Mesh" else "$currentHost will use Fokk Mesh",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-
-            controlsRow.addView(rotateBtn)
-            controlsRow.addView(siteBypassBtn)
-            parentContainer.addView(controlsRow, insertIdx)
-
-            // Live Circuit Telemetry + Kill Switch Pill + Per-Site Country Routing
-            val telemetryRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (10 * density).toInt() }
-            }
-            val latencyTv = TextView(this).apply {
-                val activeModeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
-                val ksTripped = com.adshield.app.engine.VpnEngine.isKillSwitchTripped(this@MediaHubActivity)
-                text = when {
-                    activeModeNow == com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Mesh Off • Direct"
-                    ksTripped -> "Kill Switch: Reconnecting..."
-                    else -> "Circuit: Checking latency..."
-                }
-                textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(if (ksTripped) "#EF4444" else if (isLight) "#475569" else "#9CA3AF"))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val currentCountryRule = if (currentHost.isNotBlank()) com.adshield.app.engine.VpnEngine.getDomainCountryRule(this, currentHost) else null
-            val siteCountryBtn = TextView(this).apply {
-                text = if (currentCountryRule != null) "Site Route: $currentCountryRule" else "Site Route: Auto"
-                textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#141820"))
-                    cornerRadius = 12f * density
-                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#232A38"))
-                }
-                setOnClickListener {
-                    if (currentHost.isBlank() || isHomePageUrl(activeWebView?.url)) {
-                        Toast.makeText(this@MediaHubActivity, "Open a website first to pin a country route", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
-                    val regions = arrayOf("Auto (Default)", "US", "GB", "DE", "NL", "SG", "JP", "CH")
-                    MaterialAlertDialogBuilder(this@MediaHubActivity)
-                        .setTitle("Route $currentHost via")
-                        .setItems(regions) { _, which ->
-                            val chosen = if (which == 0) null else regions[which]
-                            com.adshield.app.engine.VpnEngine.setDomainCountryRule(this@MediaHubActivity, currentHost, chosen)
-                            text = if (chosen != null) "Site Route: $chosen" else "Site Route: Auto"
-                            if (chosen != null) {
-                                switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, chosen)
-                            }
-                            Toast.makeText(
-                                this@MediaHubActivity,
-                                if (chosen != null) "$currentHost pinned to $chosen" else "$currentHost set to Auto route",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                        .show()
-                }
-            }
-            telemetryRow.addView(latencyTv)
-            telemetryRow.addView(siteCountryBtn)
-            parentContainer.addView(telemetryRow, insertIdx + 1)
-
-            if (com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val ms = com.adshield.app.engine.VpnEngine.measureCircuitLatencyMs()
-                    kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        if (sheetDialog.isShowing) {
-                            if (ms > 0) {
-                                latencyTv.text = "Circuit Active • ${ms}ms • Kill Switch Armed"
-                                latencyTv.setTextColor(Color.parseColor("#34D399"))
-                            } else {
-                                latencyTv.text = "Kill Switch: Auto-Failover..."
-                                latencyTv.setTextColor(Color.parseColor("#F59E0B"))
-                                com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, com.adshield.app.engine.VpnEngine.VpnMode.FAST)
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         sheetDialog.show()
@@ -11671,9 +11670,10 @@ open class MediaHubActivity : AppCompatActivity() {
         finishCheck = finish@{ ip, error ->
             if (finished) return@finish
             finished = true
-            cleanupProbe(dismissProgress = ip == null)
+            cleanupProbe(dismissProgress = ip == null || isFinishing || isDestroyed)
+            if (isFinishing || isDestroyed) return@finish
             if (ip != null && routeFingerprintAtStart != getVpnRouteFingerprint()) {
-                try { progress.dismiss() } catch (_: Exception) {}
+                runCatching { progress.dismiss() }
                 AlertDialog.Builder(this)
                     .setTitle("Browser Route Changed")
                     .setMessage("The selected proxy changed while the check was running. Run verification again to compare one stable route.")
@@ -11691,10 +11691,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 return@finish
             }
 
-            progress.setMessage("Comparing with the direct network address...")
+            runCatching { progress.setMessage("Comparing with the direct network address...") }
             com.adshield.app.engine.VpnEngine.checkDirectPublicIp { directIp, directError ->
                 runOnUiThread {
-                    try { progress.dismiss() } catch (_: Exception) {}
+                    runCatching { progress.dismiss() }
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     if (routeFingerprintAtStart != getVpnRouteFingerprint()) {
                         AlertDialog.Builder(this)
                             .setTitle("Browser Route Changed")
@@ -16667,6 +16668,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
             }
             .replace(Regex("""(?m)^-{3,}\s*$"""), "<br>")
+            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
             .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
             .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
@@ -16711,7 +16713,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val wv = activeWebView ?: return
         val url = wv.url.orEmpty()
         if (url.isBlank() || isHomePageUrl(url)) return
-        mode?.menu?.add(0, 99101, 0, "Explain with Fokk AI")?.setOnMenuItemClickListener {
+        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Fokk AI")
+        aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        aiItem?.setOnMenuItemClickListener {
             wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
                 val selected = runCatching {
                     val trimmed = raw?.trim().orEmpty()
@@ -18056,6 +18060,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         tabs.clear()
+        docStartScriptHandlers.clear()
         // Never let a failed isolated-profile setup fall through to the default WebView
         // profile: cleanup here would otherwise erase normal browsing data.
         if (isIsolatedPrivateProfile && privateProfileConfigurationReady &&
@@ -20098,6 +20103,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             tabs.clear()
+        docStartScriptHandlers.clear()
             getTabThumbsDir().listFiles()?.forEach { runCatching { it.delete() } }
             addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
             updateTabCounter()
