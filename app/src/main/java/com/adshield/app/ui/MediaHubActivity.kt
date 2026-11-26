@@ -482,6 +482,31 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private var webSpeechTargetWebView: WebView? = null
+
+    private val webSpeechRecognitionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val targetWv = webSpeechTargetWebView
+        webSpeechTargetWebView = null
+        if (targetWv == null) return@registerForActivityResult
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val spokenText = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spokenText.isNullOrEmpty()) {
+                val quoted = JSONObject.quote(spokenText)
+                targetWv.evaluateJavascript(
+                    "if (typeof window.__fokkDispatchSpeechResult === 'function') window.__fokkDispatchSpeechResult($quoted);",
+                    null
+                )
+                return@registerForActivityResult
+            }
+        }
+        targetWv.evaluateJavascript(
+            "if (typeof window.__fokkDispatchSpeechError === 'function') window.__fokkDispatchSpeechError('no-speech');",
+            null
+        )
+    }
+
     private var aiVoiceInputCallback: ((String) -> Unit)? = null
 
     private val aiVoiceRecognitionLauncher = registerForActivityResult(
@@ -601,6 +626,71 @@ open class MediaHubActivity : AppCompatActivity() {
             currentOrigin == pending.topLevelOrigin && hasLocation
         if (allowed) approvedLocationOrigins.add(sitePermissionKey(pending.origin, pending.topLevelOrigin))
         pending.callback.invoke(pending.origin, allowed, false)
+    }
+
+    private fun injectWebSpeechPolyfillIfGoogle(webView: WebView?, pageUrl: String?) {
+        if (webView == null || pageUrl == null || !pageUrl.contains("google.", ignoreCase = true)) return
+        webView.evaluateJavascript(
+            """
+            (function(){
+                if(window.__fokkSpeechPolyfill) return;
+                if(window.SpeechRecognition || window.webkitSpeechRecognition) return;
+                if(!window.FokkShieldBridge || typeof window.FokkShieldBridge.startWebSpeechRecognition !== 'function') return;
+                window.__fokkSpeechPolyfill = true;
+                function FokkSpeechRec(){
+                    this.continuous = false; this.interimResults = false; this.lang = navigator.language || 'en-US';
+                    this.onstart = null; this.onresult = null; this.onerror = null; this.onend = null; this.onspeechend = null;
+                    this._listeners = {};
+                }
+                FokkSpeechRec.prototype.addEventListener = function(t, fn){ (this._listeners[t] = this._listeners[t] || []).push(fn); };
+                FokkSpeechRec.prototype.removeEventListener = function(t, fn){ if(this._listeners[t]) this._listeners[t] = this._listeners[t].filter(function(f){return f !== fn;}); };
+                FokkSpeechRec.prototype._emit = function(t, ev){
+                    if(typeof this['on'+t] === 'function') try{ this['on'+t](ev); }catch(_){}
+                    (this._listeners[t] || []).forEach(function(fn){ try{ fn(ev); }catch(_){} });
+                };
+                FokkSpeechRec.prototype.start = function(){
+                    window.__fokkActiveSpeechRec = this;
+                    this._emit('start', { type: 'start' });
+                    window.FokkShieldBridge.startWebSpeechRecognition();
+                };
+                FokkSpeechRec.prototype.stop = function(){ this._emit('end', { type: 'end' }); };
+                FokkSpeechRec.prototype.abort = function(){ this._emit('end', { type: 'end' }); };
+                window.__fokkDispatchSpeechResult = function(text){
+                    var rec = window.__fokkActiveSpeechRec; if(!rec) return;
+                    var item = { transcript: text, confidence: 0.98 };
+                    var resItem = { 0: item, length: 1, isFinal: true, item: function(i){ return i===0?item:null; } };
+                    var results = { 0: resItem, length: 1, item: function(i){ return i===0?resItem:null; } };
+                    rec._emit('result', { type: 'result', resultIndex: 0, results: results });
+                    rec._emit('speechend', { type: 'speechend' });
+                    rec._emit('end', { type: 'end' });
+                };
+                window.__fokkDispatchSpeechError = function(err){
+                    var rec = window.__fokkActiveSpeechRec; if(!rec) return;
+                    rec._emit('error', { type: 'error', error: err || 'no-speech' });
+                    rec._emit('end', { type: 'end' });
+                };
+                window.SpeechRecognition = FokkSpeechRec;
+                window.webkitSpeechRecognition = FokkSpeechRec;
+            })();
+            """.trimIndent(),
+            null
+        )
+    }
+
+    private fun startWebSpeechRecognition(webView: WebView?) {
+        if (webView == null) return
+        try {
+            webSpeechTargetWebView = webView
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to search...")
+            }
+            webSpeechRecognitionLauncher.launch(intent)
+        } catch (e: Exception) {
+            webSpeechTargetWebView = null
+            Toast.makeText(this, "Voice search is not supported on this device", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun startVoiceSearch() {
@@ -2538,6 +2628,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun startWebSpeechRecognition() {
+            activity.runOnUiThread {
+                activity.startWebSpeechRecognition(webView)
+            }
+        }
+
+        @JavascriptInterface
         fun openReaderMode() {
             activity.runOnUiThread {
                 activity.openReaderView()
@@ -4120,6 +4217,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
                 }
                 setBridgeEnabled(view, pageUrl)
+                injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
@@ -4289,6 +4387,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     syncDocumentStartScripts(view, pageUrl)
                 }
                 setBridgeEnabled(view, pageUrl)
+                injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
@@ -4336,6 +4435,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 if (loadedTab?.isOfflineReader != true) {
                     injectAdblockScript(view, pageUrl)
+                    // Web Speech API polyfill on Google Search so the page's mic button works in Android WebView
+                    injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                     if (isDarkMode && !isThirdPartyMediaService(pageUrl)) {
                         injectDarkModeScript(view, true)
                     } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl)) {
