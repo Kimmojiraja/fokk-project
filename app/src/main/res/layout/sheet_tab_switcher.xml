@@ -261,6 +261,26 @@
                     app:tint="#FFFFFF" />
             </FrameLayout>
 
+            <!-- 1b. Group Tabs Action (beside Search) -->
+            <FrameLayout
+                android:id="@+id/btnBottomGroupTabs"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginStart="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Group tabs">
+
+                <ImageView
+                    android:id="@+id/imgBottomGroupTabs"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_tab_group"
+                    app:tint="#94A3B8" />
+            </FrameLayout>
+
             <!-- 2. Browsing History Action -->
             <FrameLayout
                 android:id="@+id/btnBottomHistory"

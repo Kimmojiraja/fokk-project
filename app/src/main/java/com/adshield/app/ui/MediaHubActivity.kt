@@ -243,6 +243,8 @@ open class MediaHubActivity : AppCompatActivity() {
         var isHibernated: Boolean = false,
         var savedScrollY: Int = 0,
         val isPrivate: Boolean = false,
+        var groupName: String? = null,
+        var groupColor: String? = null,
         var webView: WebView? = null,
         var thumbnail: Bitmap? = null
     )
@@ -3102,10 +3104,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isExplicitUserNav = userGesture || hasRecentUserInteraction()
 
                 // Only block rogue unsolicited redirects (e.g. pop-unders or unauthorized script redirects)
-                // NEVER block navigation when the user explicitly tapped or navigated!
+                // NEVER block navigation when the user explicitly tapped, or on social/auth/verification flows!
                 val isSocialNavigation = isSocialAppHost(targetHost) || isSocialInfrastructureHost(targetHost) ||
                     targetHost.contains("youtube.com") || targetHost.contains("youtu.be")
-                if (!isExplicitUserNav && !isSocialNavigation && targetHost.isNotEmpty() && isShieldEnabledFor(targetHost)) {
+                val isAuthOrVerifyNav = isVerificationOrAuthHost(targetHost) ||
+                    rawUrl.contains("oauth", ignoreCase = true) ||
+                    rawUrl.contains("signin", ignoreCase = true) ||
+                    rawUrl.contains("login", ignoreCase = true) ||
+                    rawUrl.contains("/cdn-cgi/", ignoreCase = true)
+                if (!isExplicitUserNav && !isSocialNavigation && !isAuthOrVerifyNav && targetHost.isNotEmpty() && isShieldEnabledFor(targetHost)) {
                     val isBlockedByBrave = AdShieldApp.instance.braveEngine.checkNetworkRequest(rawUrl, webView?.url ?: "", "document").matched
                     if (isBlockedByBrave || AdShieldApp.instance.blocklistEngine.isDomainBlocked(targetHost)) {
                         recordFilteredRequest(webView, targetHost)
@@ -3508,11 +3515,34 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun extractDestinationUrl(rawUrl: String): String? {
         val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return null
-        val redirectParamKeys = listOf(
-            "adurl", "url", "u", "q", "dest", "destination",
-            "target", "redirect", "redirect_url", "redirect_to",
-            "redirect_uri", "link", "out", "murl", "r"
-        )
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path?.lowercase(Locale.ROOT).orEmpty()
+        val paramNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
+
+        // NEVER unwrap OAuth, SSO, login, verification, or checkout URLs!
+        if (paramNames.any(::isAuthenticationOrSignatureParameter) ||
+            "client_id" in paramNames || "response_type" in paramNames || "redirect_uri" in paramNames ||
+            "samlrequest" in paramNames || "relaystate" in paramNames || "code_challenge" in paramNames ||
+            isVerificationOrAuthHost(host) ||
+            path.contains("oauth") || path.contains("login") || path.contains("signin") ||
+            path.contains("auth") || path.contains("sso") || path.contains("saml") ||
+            path.contains("verify") || path.contains("checkout") || path.contains("callback")
+        ) {
+            return null
+        }
+
+        // Only unwrap known outbound/ad redirectors or explicit adurl/murl parameters
+        val isKnownRedirector = host == "l.facebook.com" || host == "lm.facebook.com" ||
+            host == "l.instagram.com" || host == "out.reddit.com" ||
+            host == "www.youtube.com" && path == "/redirect" ||
+            (host.contains("google.") && path == "/url") ||
+            host.contains("googleadservices.com") || host.contains("doubleclick.net")
+
+        val redirectParamKeys = if (isKnownRedirector) {
+            listOf("adurl", "url", "u", "q", "dest", "destination", "target", "link", "out", "murl")
+        } else {
+            listOf("adurl", "murl")
+        }
         for (key in redirectParamKeys) {
             val paramVal = uri.getQueryParameter(key)
             if (!paramVal.isNullOrBlank()) {
@@ -3998,7 +4028,7 @@ open class MediaHubActivity : AppCompatActivity() {
             domStorageEnabled = true
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            javaScriptCanOpenWindowsAutomatically = false
+            javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(true)
             loadsImagesAutomatically = true
             useWideViewPort = true
@@ -4075,16 +4105,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (view != null) {
-                    val isAuthHost = pageUrl?.let { url ->
-                        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
-                        host.contains("x.com") || host.contains("twitter.com") || host.contains("arkoselabs.com") ||
-                        host.contains("google.") || host.contains("apple.") || host.contains("facebook.") ||
-                        host.contains("github.com") || host.contains("live.com") || host.contains("microsoft.com")
-                    } ?: false
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(
-                        view,
-                        isAuthHost
-                    )
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
                 }
                 setBridgeEnabled(view, pageUrl)
                 if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
@@ -4100,7 +4121,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
-                if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                val pageHostForShield = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                if (view != null && !isVerificationOrAuthHost(pageHostForShield) && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
                         """
                         (function(){
@@ -4147,6 +4169,39 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 injectAdblockScript(view, pageUrl)
+            }
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?,
+                handler: android.webkit.HttpAuthHandler?,
+                host: String?,
+                realm: String?
+            ) {
+                if (handler == null) return
+                runOnUiThread {
+                    val density = resources.displayMetrics.density
+                    val layout = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((20 * density).toInt(), (12 * density).toInt(), (20 * density).toInt(), (4 * density).toInt())
+                    }
+                    val userEt = EditText(this@MediaHubActivity).apply { hint = "Username" }
+                    val passEt = EditText(this@MediaHubActivity).apply {
+                        hint = "Password"
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    }
+                    layout.addView(userEt)
+                    layout.addView(passEt)
+                    MaterialAlertDialogBuilder(this@MediaHubActivity)
+                        .setTitle("Sign in to ${host ?: "site"}")
+                        .setMessage(realm?.takeIf { it.isNotBlank() } ?: "Authentication required")
+                        .setView(layout)
+                        .setPositiveButton("Sign in") { _, _ ->
+                            handler.proceed(userEt.text?.toString().orEmpty(), passEt.text?.toString().orEmpty())
+                        }
+                        .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                        .setOnCancelListener { handler.cancel() }
+                        .show()
+                }
             }
 
             override fun onReceivedError(
@@ -4235,7 +4290,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
-                if (view != null && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                val pageHostForShield = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                if (view != null && !isVerificationOrAuthHost(pageHostForShield) && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
                         """
                         (function(){
@@ -4263,6 +4319,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     syncRefreshLayoutWithActiveScroll()
                 }
                 val loadedTab = tabs.firstOrNull { it.webView == view }
+                if (!isIsolatedPrivateProfile && loadedTab?.isPrivate != true) {
+                    runCatching { CookieManager.getInstance().flush() }
+                }
                 if (loadedTab?.isOfflineReader != true) {
                     injectAdblockScript(view, pageUrl)
                     if (isDarkMode && !isThirdPartyMediaService(pageUrl)) {
@@ -4368,6 +4427,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val pageHost = pageUrl?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 val pageHostLower = pageHost?.lowercase(Locale.ROOT)
                 if (pageHostLower != null && (pageHostLower.contains("browserbench") || pageHostLower.contains("speedometer") || pageHostLower.contains("webxprt"))) {
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                // Never intercept captcha, Turnstile, or OAuth/SSO verification endpoints
+                val reqLowerCheck = requestUrl.orEmpty().lowercase(Locale.ROOT)
+                if (isVerificationOrAuthHost(hostLower) || isVerificationOrAuthHost(pageHostLower) ||
+                    reqLowerCheck.contains("/cdn-cgi/") || reqLowerCheck.contains("turnstile") ||
+                    reqLowerCheck.contains("hcaptcha") || reqLowerCheck.contains("recaptcha")) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -4632,10 +4699,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val message = resultMsg ?: return false
                 val transport = message.obj as? WebView.WebViewTransport ?: return false
                 val sourceHost = view?.url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
-                val isAuthOrTrustedHost = isThirdPartyMediaServiceHost(sourceHost) ||
-                    sourceHost.contains("google.") || sourceHost.contains("apple.") || sourceHost.contains("x.com") || sourceHost.contains("twitter.com")
-                // Block unauthorized popups: only allow genuine user gesture, dialog, or trusted auth flow
-                val hasInteraction = isUserGesture || isDialog || (isAuthOrTrustedHost && hasRecentUserInteraction())
+                // Allow popups from user gestures, dialogs, or recent user interaction (covers async OAuth/SSO flows)
+                val hasInteraction = isUserGesture || isDialog || hasRecentUserInteraction()
                 if (!hasInteraction) {
                     if (!isIsolatedPrivateProfile) AdShieldApp.instance.incrementDeceptiveTraps(1)
                     return false
@@ -5207,6 +5272,8 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+        if (isVerificationOrAuthHost(host) || url?.contains("/cdn-cgi/challenge", ignoreCase = true) == true) return
         if (!isShieldEnabledFor(url)) return
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
@@ -5230,6 +5297,25 @@ open class MediaHubActivity : AppCompatActivity() {
         val host = try { Uri.parse(url).host?.lowercase() } catch (_: Exception) { null } ?: return true
         val disabledSites = localPrefs.getStringSet(PREF_SHIELD_DISABLED_SITES, emptySet()).orEmpty()
         return host !in disabledSites && registrableDomain(host) !in disabledSites
+    }
+
+    private fun isVerificationOrAuthHost(host: String?): Boolean {
+        val h = host?.lowercase(Locale.ROOT)?.trim('.') ?: return false
+        if (h.isEmpty()) return false
+        return h == "challenges.cloudflare.com" || h.endsWith(".challenges.cloudflare.com") ||
+            h == "turnstile.com" || h.endsWith(".turnstile.com") ||
+            h == "hcaptcha.com" || h.endsWith(".hcaptcha.com") ||
+            h == "recaptcha.net" || h.endsWith(".recaptcha.net") ||
+            h == "arkoselabs.com" || h.endsWith(".arkoselabs.com") ||
+            h == "funcaptcha.com" || h.endsWith(".funcaptcha.com") ||
+            h == "accounts.google.com" || h == "appleid.apple.com" || h == "idmsa.apple.com" ||
+            h == "login.microsoftonline.com" || h == "login.live.com" || h == "login.yahoo.com" ||
+            h == "id.twitch.tv" || h.endsWith(".amazoncognito.com") ||
+            h == "auth0.com" || h.endsWith(".auth0.com") ||
+            h == "okta.com" || h.endsWith(".okta.com") ||
+            h == "duosecurity.com" || h.endsWith(".duosecurity.com") ||
+            h == "stripe.com" || h.endsWith(".stripe.com") ||
+            h == "paypal.com" || h.endsWith(".paypal.com")
     }
 
     /** Keep ad filters and injected scripts out of third-party streaming services. */
@@ -5442,6 +5528,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (webView == null) return
         if (!isShieldEnabledFor(pageUrl)) return
         val pageHost = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
+        if (isVerificationOrAuthHost(pageHost) || pageUrl?.contains("/cdn-cgi/challenge", ignoreCase = true) == true) return
         val isSocial = isSocialAppHost(pageHost)
 
         // Inject Brave adblock-rust cosmetic CSS element hiding (all pages except YouTube and fragile SPAs like X / Twitter)
@@ -7844,6 +7931,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#FFFFFF"))
             sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#E2E8F0")
             sheetBinding.imgBottomTabs.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+            sheetBinding.imgBottomGroupTabs.imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
             sheetBinding.imgBottomHistory.imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
             sheetBinding.imgBottomMenu.imageTintList = ColorStateList.valueOf(Color.parseColor("#64748B"))
             sheetBinding.btnNewTabSheet.setBackgroundResource(R.drawable.bg_pill_new_tab_light)
@@ -7857,6 +7945,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#121826"))
             sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#1F293D")
             sheetBinding.imgBottomTabs.imageTintList = ColorStateList.valueOf(Color.WHITE)
+            sheetBinding.imgBottomGroupTabs.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
             sheetBinding.imgBottomHistory.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
             sheetBinding.imgBottomMenu.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
             sheetBinding.btnNewTabSheet.setBackgroundResource(R.drawable.bg_pill_new_tab)
@@ -7867,8 +7956,58 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         var tabSearchQuery = ""
+        val collapsedGroups = mutableSetOf<String>()
+        lateinit var updateTabsView: () -> Unit
 
-        fun updateTabsView() {
+        fun renderTabGridChunk(tabList: List<BrowserTab>, density: Float) {
+            for (i in tabList.indices step 2) {
+                val row = LinearLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = (8 * density).toInt()
+                    }
+                    orientation = LinearLayout.HORIZONTAL
+                    weightSum = 2f
+                }
+
+                val tab1 = tabList[i]
+                val globalIdx1 = tabs.indexOf(tab1)
+                val cardBinding1 = ItemTabCardBinding.inflate(layoutInflater, row, false)
+                bindTabCard(cardBinding1, tab1, globalIdx1, dialog) {
+                    updateTabsView()
+                }
+                cardBinding1.root.layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
+                    marginEnd = (4 * density).toInt()
+                }
+                row.addView(cardBinding1.root)
+
+                if (i + 1 < tabList.size) {
+                    val tab2 = tabList[i + 1]
+                    val globalIdx2 = tabs.indexOf(tab2)
+                    val cardBinding2 = ItemTabCardBinding.inflate(layoutInflater, row, false)
+                    bindTabCard(cardBinding2, tab2, globalIdx2, dialog) {
+                        updateTabsView()
+                    }
+                    cardBinding2.root.layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
+                        marginStart = (4 * density).toInt()
+                    }
+                    row.addView(cardBinding2.root)
+                } else {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
+                            marginStart = (4 * density).toInt()
+                        }
+                    }
+                    row.addView(spacer)
+                }
+
+                sheetBinding.layoutTabsGrid.addView(row)
+            }
+        }
+
+        updateTabsView = {
             val normalTabs = tabs.filter { !it.isPrivate }
             val privateTabs = tabs.filter { it.isPrivate }
 
@@ -7904,6 +8043,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (tabSearchQuery.isEmpty()) true else it.title.contains(tabSearchQuery, ignoreCase = true) || it.url.contains(tabSearchQuery, ignoreCase = true)
             }
 
+            val hasAnyGroups = currentTabsList.any { !it.groupName.isNullOrBlank() }
+            sheetBinding.imgBottomGroupTabs.imageTintList = ColorStateList.valueOf(
+                when {
+                    hasAnyGroups && isLight -> Color.parseColor("#0284C7")
+                    hasAnyGroups -> Color.parseColor("#38BDF8")
+                    isLight -> Color.parseColor("#64748B")
+                    else -> Color.parseColor("#94A3B8")
+                }
+            )
+
             if (currentTabsList.isEmpty()) {
                 val emptyNotice = TextView(this).apply {
                     text = if (tabSearchQuery.isNotEmpty()) "No tabs found matching \"$tabSearchQuery\"" else "No open tabs"
@@ -7913,51 +8062,86 @@ open class MediaHubActivity : AppCompatActivity() {
                     setPadding(0, (48 * density).toInt(), 0, (48 * density).toInt())
                 }
                 sheetBinding.layoutTabsGrid.addView(emptyNotice)
+            } else if (!hasAnyGroups) {
+                renderTabGridChunk(currentTabsList, density)
             } else {
-                for (i in currentTabsList.indices step 2) {
-                    val row = LinearLayout(this).apply {
+                val grouped = currentTabsList.filter { !it.groupName.isNullOrBlank() }.groupBy { it.groupName!! }
+                val ungrouped = currentTabsList.filter { it.groupName.isNullOrBlank() }
+
+                for ((gName, gTabs) in grouped) {
+                    val isCollapsed = gName in collapsedGroups
+                    val gColor = runCatching { Color.parseColor(gTabs.firstOrNull()?.groupColor ?: "#38BDF8") }
+                        .getOrDefault(Color.parseColor("#38BDF8"))
+                    val headerRow = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         ).apply {
+                            topMargin = (4 * density).toInt()
                             bottomMargin = (8 * density).toInt()
                         }
-                        orientation = LinearLayout.HORIZONTAL
-                        weightSum = 2f
-                    }
-
-                    val tab1 = currentTabsList[i]
-                    val globalIdx1 = tabs.indexOf(tab1)
-                    val cardBinding1 = ItemTabCardBinding.inflate(layoutInflater, row, false)
-                    bindTabCard(cardBinding1, tab1, globalIdx1, dialog) {
-                        updateTabsView()
-                    }
-                    cardBinding1.root.layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
-                        marginEnd = (4 * density).toInt()
-                    }
-                    row.addView(cardBinding1.root)
-
-                    if (i + 1 < currentTabsList.size) {
-                        val tab2 = currentTabsList[i + 1]
-                        val globalIdx2 = tabs.indexOf(tab2)
-                        val cardBinding2 = ItemTabCardBinding.inflate(layoutInflater, row, false)
-                        bindTabCard(cardBinding2, tab2, globalIdx2, dialog) {
+                        setPadding((12 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(Color.parseColor(if (isLight) "#EEF2F7" else "#161E2E"))
+                            cornerRadius = 12f * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), gColor)
+                        }
+                        setOnClickListener {
+                            if (isCollapsed) collapsedGroups.remove(gName) else collapsedGroups.add(gName)
                             updateTabsView()
                         }
-                        cardBinding2.root.layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
-                            marginStart = (4 * density).toInt()
-                        }
-                        row.addView(cardBinding2.root)
-                    } else {
-                        val spacer = View(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, (175 * density).toInt(), 1f).apply {
-                                marginStart = (4 * density).toInt()
-                            }
-                        }
-                        row.addView(spacer)
                     }
+                    headerRow.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt()).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(gColor)
+                        }
+                    })
+                    headerRow.addView(TextView(this).apply {
+                        text = "$gName (${gTabs.size})"
+                        setTextColor(if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    headerRow.addView(TextView(this).apply {
+                        text = if (isCollapsed) "▸" else "▾"
+                        setTextColor(if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"))
+                        textSize = 14f
+                        setPadding((6 * density).toInt(), 0, (10 * density).toInt(), 0)
+                    })
+                    headerRow.addView(TextView(this).apply {
+                        text = "Ungroup"
+                        setTextColor(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+                        setOnClickListener {
+                            gTabs.forEach { it.groupName = null; it.groupColor = null }
+                            collapsedGroups.remove(gName)
+                            updateTabsView()
+                        }
+                    })
+                    sheetBinding.layoutTabsGrid.addView(headerRow)
+                    if (!isCollapsed) {
+                        renderTabGridChunk(gTabs, density)
+                    }
+                }
 
-                    sheetBinding.layoutTabsGrid.addView(row)
+                if (ungrouped.isNotEmpty()) {
+                    sheetBinding.layoutTabsGrid.addView(TextView(this).apply {
+                        text = "Other Tabs (${ungrouped.size})"
+                        setTextColor(if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8"))
+                        textSize = 12f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((4 * density).toInt(), (6 * density).toInt(), 0, (8 * density).toInt())
+                    })
+                    renderTabGridChunk(ungrouped, density)
                 }
             }
         }
@@ -8022,6 +8206,103 @@ open class MediaHubActivity : AppCompatActivity() {
                 val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
                 imm?.showSoftInput(sheetBinding.editSearchTabs, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
             }
+        }
+
+        sheetBinding.btnBottomGroupTabs.setOnClickListener { anchorView ->
+            val scopeTabs = tabs.filter { it.isPrivate == showingPrivateTabs }
+            if (scopeTabs.isEmpty()) {
+                Toast.makeText(this, "No open tabs to group", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val groupColors = listOf("#38BDF8", "#A855F7", "#10B981", "#F59E0B", "#F43F5E")
+            val popup = androidx.appcompat.widget.PopupMenu(this, anchorView)
+            popup.menu.add(0, 1, 0, "Auto-Group by Site")
+            popup.menu.add(0, 2, 1, "Create Custom Group")
+            if (scopeTabs.any { !it.groupName.isNullOrBlank() }) {
+                popup.menu.add(0, 3, 2, "Ungroup All Tabs")
+            }
+            popup.setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> {
+                        val domainBuckets = linkedMapOf<String, MutableList<BrowserTab>>()
+                        for (t in scopeTabs) {
+                            val host = runCatching { Uri.parse(t.url).host?.lowercase(Locale.ROOT) }.getOrNull()
+                                ?.removePrefix("www.")?.removePrefix("m.") ?: ""
+                            val label = if (host.isNotBlank() && !isHomePageUrl(t.url)) {
+                                registrableDomain(host).substringBefore('.').replaceFirstChar { it.uppercase() }
+                            } else {
+                                "Start Page"
+                            }
+                            domainBuckets.getOrPut(label) { mutableListOf() }.add(t)
+                        }
+                        var colorIdx = 0
+                        var groupedCount = 0
+                        for ((label, list) in domainBuckets) {
+                            if (list.size >= 2) {
+                                val col = groupColors[colorIdx % groupColors.size]
+                                colorIdx++
+                                list.forEach { it.groupName = label; it.groupColor = col }
+                                groupedCount += list.size
+                            }
+                        }
+                        if (groupedCount == 0) {
+                            Toast.makeText(this, "Need 2+ tabs from the same site to auto-group", Toast.LENGTH_SHORT).show()
+                        } else {
+                            updateTabsView()
+                            Toast.makeText(this, "Grouped $groupedCount tabs by site", Toast.LENGTH_SHORT).show()
+                        }
+                        true
+                    }
+                    2 -> {
+                        val density = resources.displayMetrics.density
+                        val container = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding((20 * density).toInt(), (12 * density).toInt(), (20 * density).toInt(), (4 * density).toInt())
+                        }
+                        val nameInput = EditText(this).apply {
+                            hint = "Group name (e.g. Work, Research)"
+                            setTextColor(if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
+                            setHintTextColor(Color.parseColor("#94A3B8"))
+                        }
+                        container.addView(nameInput)
+                        val selected = BooleanArray(scopeTabs.size) { false }
+                        val labels = scopeTabs.map { it.title.ifBlank { it.url }.take(38) }.toTypedArray()
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                            .setTitle("Create Tab Group")
+                            .setView(container)
+                            .setMultiChoiceItems(labels, selected) { _, which, isChecked ->
+                                selected[which] = isChecked
+                            }
+                            .setPositiveButton("Create Group") { _, _ ->
+                                val gName = nameInput.text?.toString()?.trim().orEmpty().ifBlank { "Group" }
+                                val col = groupColors[(scopeTabs.mapNotNull { it.groupName }.distinct().size) % groupColors.size]
+                                var count = 0
+                                scopeTabs.forEachIndexed { idx, tab ->
+                                    if (selected[idx]) {
+                                        tab.groupName = gName
+                                        tab.groupColor = col
+                                        count++
+                                    }
+                                }
+                                if (count > 0) {
+                                    updateTabsView()
+                                    Toast.makeText(this, "Added $count tab(s) to \"$gName\"", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                        true
+                    }
+                    3 -> {
+                        scopeTabs.forEach { it.groupName = null; it.groupColor = null }
+                        collapsedGroups.clear()
+                        updateTabsView()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            popup.show()
         }
 
         sheetBinding.btnBottomHistory.setOnClickListener {
@@ -10788,6 +11069,39 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else {
                         loadNextEndpoint("The IP service returned no parseable public address.")
                     }
+                }
+            }
+
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?,
+                handler: android.webkit.HttpAuthHandler?,
+                host: String?,
+                realm: String?
+            ) {
+                if (handler == null) return
+                runOnUiThread {
+                    val density = resources.displayMetrics.density
+                    val layout = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((20 * density).toInt(), (12 * density).toInt(), (20 * density).toInt(), (4 * density).toInt())
+                    }
+                    val userEt = EditText(this@MediaHubActivity).apply { hint = "Username" }
+                    val passEt = EditText(this@MediaHubActivity).apply {
+                        hint = "Password"
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    }
+                    layout.addView(userEt)
+                    layout.addView(passEt)
+                    MaterialAlertDialogBuilder(this@MediaHubActivity)
+                        .setTitle("Sign in to ${host ?: "site"}")
+                        .setMessage(realm?.takeIf { it.isNotBlank() } ?: "Authentication required")
+                        .setView(layout)
+                        .setPositiveButton("Sign in") { _, _ ->
+                            handler.proceed(userEt.text?.toString().orEmpty(), passEt.text?.toString().orEmpty())
+                        }
+                        .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                        .setOnCancelListener { handler.cancel() }
+                        .show()
                 }
             }
 
@@ -14731,6 +15045,76 @@ open class MediaHubActivity : AppCompatActivity() {
         return sb.toString().trim()
     }
 
+    private fun convertMarkdownTablesToReadableBlocks(
+        text: String,
+        boldColor: String,
+        accentColor: String,
+        mutedColor: String
+    ): String {
+        val lines = text.split("\n")
+        val out = StringBuilder()
+        var i = 0
+        val sepRegex = Regex("""^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
+
+        fun parseRow(line: String): List<String> {
+            var trimmed = line.trim()
+            if (trimmed.startsWith("|")) trimmed = trimmed.substring(1)
+            if (trimmed.endsWith("|")) trimmed = trimmed.substring(0, trimmed.length - 1)
+            return trimmed.split("|").map { it.trim() }
+        }
+
+        while (i < lines.size) {
+            val line = lines[i]
+            val nextLine = lines.getOrNull(i + 1)
+            if (line.contains("|") && nextLine != null && sepRegex.matches(nextLine)) {
+                val headers = parseRow(line)
+                i += 2 // skip header and separator
+                val rows = mutableListOf<List<String>>()
+                while (i < lines.size) {
+                    val rowLine = lines[i]
+                    if (!rowLine.contains("|") || rowLine.trim().isEmpty()) break
+                    if (!sepRegex.matches(rowLine)) {
+                        rows.add(parseRow(rowLine))
+                    }
+                    i++
+                }
+                if (rows.isEmpty()) {
+                    out.append(headers.joinToString(" · ")).append("\n")
+                } else {
+                    for (row in rows) {
+                        if (headers.size == 2 && row.size >= 2) {
+                            out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
+                                .append(row[0]).append(":</font></b> ").append(row[1]).append("<br>")
+                        } else {
+                            val titleCell = row.firstOrNull().orEmpty()
+                            if (titleCell.isNotEmpty()) {
+                                out.append("<br><font color=\"$accentColor\">&#9656;</font> <b><font color=\"$boldColor\">")
+                                    .append(titleCell).append("</font></b><br>")
+                            }
+                            val detailParts = mutableListOf<String>()
+                            for (c in 1 until minOf(headers.size, row.size)) {
+                                val h = headers[c]
+                                val v = row[c]
+                                if (v.isNotEmpty()) {
+                                    detailParts.add("<font color=\"$mutedColor\">$h:</font> $v")
+                                }
+                            }
+                            if (detailParts.isNotEmpty()) {
+                                out.append("&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
+                            }
+                        }
+                    }
+                    out.append("<br>")
+                }
+            } else {
+                out.append(line)
+                if (i < lines.lastIndex) out.append("\n")
+                i++
+            }
+        }
+        return out.toString()
+    }
+
     private fun formatMarkdownToSpanned(markdown: String): CharSequence {
         val isLight = isAppInLightMode()
         val boldColor = if (isLight) "#0F172A" else "#FFFFFF"
@@ -14749,6 +15133,10 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
+
+        html = convertMarkdownTablesToReadableBlocks(html, boldColor, accentColor, mutedColor)
+
+        html = html
             .replace(Regex("""(?s)```[a-zA-Z0-9_-]*\n?(.*?)```""")) { m ->
                 val code = m.groupValues[1].replace("\n", "<br>")
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
@@ -16724,6 +17112,10 @@ open class MediaHubActivity : AppCompatActivity() {
         Triple("epl", "Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard"),
         Triple("ucl", "Champions", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard"),
         Triple("laliga", "La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard"),
+        Triple("seriea", "Serie A", "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard"),
+        Triple("bundesliga", "Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard"),
+        Triple("cricket", "Cricket", "https://site.api.espn.com/apis/site/v2/sports/cricket/8676/scoreboard"),
+        Triple("ipl", "IPL", "https://site.api.espn.com/apis/site/v2/sports/cricket/8048/scoreboard"),
         Triple("nba", "NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
         Triple("nfl", "NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
         Triple("f1", "F1", "https://site.api.espn.com/apis/site/v2/sports/racing/f1/scoreboard"),
@@ -16885,6 +17277,10 @@ open class MediaHubActivity : AppCompatActivity() {
             "epl" to "https://a.espncdn.com/i/leaguelogos/soccer/500/23.png",
             "ucl" to "https://a.espncdn.com/i/leaguelogos/soccer/500/2.png",
             "laliga" to "https://a.espncdn.com/i/leaguelogos/soccer/500/15.png",
+            "seriea" to "https://a.espncdn.com/i/leaguelogos/soccer/500/12.png",
+            "bundesliga" to "https://a.espncdn.com/i/leaguelogos/soccer/500/10.png",
+            "cricket" to "https://a.espncdn.com/i/leaguelogos/cricket/500/8676.png",
+            "ipl" to "https://a.espncdn.com/i/leaguelogos/cricket/500/8048.png",
             "nba" to "https://a.espncdn.com/i/teamlogos/leagues/500/nba.png",
             "nfl" to "https://a.espncdn.com/i/teamlogos/leagues/500/nfl.png",
             "f1" to "https://a.espncdn.com/i/teamlogos/leagues/500/f1.png",
@@ -16915,11 +17311,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         val prefKeySports = "fokk_custom_sports_leagues"
-        val defaultKeys = setOf("epl", "ucl", "nba", "f1")
+        val defaultKeys = setOf("epl", "ucl", "cricket", "nba", "f1")
         var activeLeagues = allLeagues.filter {
             val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
             it.first in saved
-        }.ifEmpty { allLeagues.take(4) }
+        }.ifEmpty { allLeagues.take(5) }
 
         var selectedIdx = 0
         val tabViews = mutableListOf<Pair<LinearLayout, TextView>>()
@@ -16956,26 +17352,48 @@ open class MediaHubActivity : AppCompatActivity() {
             val endpoint = activeLeagues[idx].third
             lifecycleScope.launch {
                 val events = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    var conn: java.net.HttpURLConnection? = null
-                    try {
-                        conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 6000
-                            readTimeout = 6000
-                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                    fun fetchEventsFromUrl(urlStr: String): List<JSONObject> {
+                        var conn: java.net.HttpURLConnection? = null
+                        return try {
+                            conn = (java.net.URL(urlStr).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 6000
+                                readTimeout = 6000
+                                setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                            }
+                            if (conn.responseCode != 200) return emptyList()
+                            val body = conn.inputStream.bufferedReader().use { it.readText() }
+                            val arr = JSONObject(body).optJSONArray("events") ?: return emptyList()
+                            val out = mutableListOf<JSONObject>()
+                            for (i in 0 until minOf(arr.length(), 40)) {
+                                out.add(arr.getJSONObject(i))
+                            }
+                            out
+                        } catch (_: Exception) {
+                            emptyList()
+                        } finally {
+                            runCatching { conn?.disconnect() }
                         }
-                        if (conn.responseCode != 200) return@withContext emptyList<JSONObject>()
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        val arr = JSONObject(body).optJSONArray("events") ?: return@withContext emptyList()
-                        val out = mutableListOf<JSONObject>()
-                        for (i in 0 until minOf(arr.length(), 18)) {
-                            out.add(arr.getJSONObject(i))
-                        }
-                        out
-                    } catch (_: Exception) {
-                        emptyList()
-                    } finally {
-                        runCatching { conn?.disconnect() }
                     }
+
+                    val fmt = java.text.SimpleDateFormat("yyyyMMdd", Locale.US)
+                    val calStart = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -5) }
+                    val calEnd = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 3) }
+                    val dateRangeUrl = "$endpoint?dates=${fmt.format(calStart.time)}-${fmt.format(calEnd.time)}"
+                    val ranged = fetchEventsFromUrl(dateRangeUrl)
+                    val rawList = if (ranged.isNotEmpty()) ranged else fetchEventsFromUrl(endpoint)
+                    // Sort: Live ("in") first, Recent ("post") second (newest first), Upcoming ("pre") third
+                    rawList.sortedWith(Comparator { a, b ->
+                        val sa = a.optJSONArray("competitions")?.optJSONObject(0)?.optJSONObject("status")?.optJSONObject("type")?.optString("state", "") ?: ""
+                        val sb = b.optJSONArray("competitions")?.optJSONObject(0)?.optJSONObject("status")?.optJSONObject("type")?.optString("state", "") ?: ""
+                        fun rank(s: String) = when (s.lowercase(Locale.ROOT)) { "in" -> 0; "post" -> 1; else -> 2 }
+                        val rDiff = rank(sa) - rank(sb)
+                        if (rDiff != 0) rDiff
+                        else {
+                            val da = a.optString("date", "")
+                            val db = b.optString("date", "")
+                            if (sa.equals("post", true)) db.compareTo(da) else da.compareTo(db)
+                        }
+                    })
                 }
                 if (!dialog.isShowing) return@launch
                 listContainer.removeAllViews()
@@ -17126,10 +17544,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
+                        val isLongScore = s0.length > 6 || s1.length > 6
                         val centerScore = TextView(this@MediaHubActivity).apply {
-                            text = "$s0  :  $s1"
+                            text = if (isLongScore) "$s0\nvs\n$s1" else "$s0  :  $s1"
                             setTextColor(titleCol)
-                            textSize = 26f
+                            textSize = if (isLongScore) 14f else 26f
                             setTypeface(null, Typeface.BOLD)
                             gravity = Gravity.CENTER
                             setPadding((10 * density).toInt(), 0, (10 * density).toInt(), 0)
@@ -17467,38 +17886,121 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 lineupCard.addView(TextView(this@MediaHubActivity).apply {
-                                    text = "Lineups"
+                                    text = "Starting Lineups"
                                     setTextColor(titleCol)
-                                    textSize = 13f
+                                    textSize = 13.5f
                                     setTypeface(null, Typeface.BOLD)
-                                    setPadding(0, 0, 0, (6 * density).toInt())
+                                    setPadding(0, 0, 0, (8 * density).toInt())
                                 })
+                                val chipBgCol = Color.parseColor(if (isLight) "#F1F5F9" else "#1A2438")
+                                val jerseyBgCol = Color.parseColor(if (isLight) "#E0F2FE" else "#16304D")
+                                val jerseyTextCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
                                 for (rIdx in 0 until minOf(rosters.length(), 2)) {
                                     val rTeam = rosters.getJSONObject(rIdx)
-                                    val tName = rTeam.optJSONObject("team")?.optString("shortDisplayName", "Team") ?: "Team"
+                                    val compTeamObj = competitors?.optJSONObject(rIdx)?.optJSONObject("team")
+                                    val tName = rTeam.optJSONObject("team")?.let { t ->
+                                        t.optString("shortDisplayName").ifBlank { t.optString("displayName") }
+                                            .ifBlank { t.optString("name") }.ifBlank { t.optString("abbreviation") }
+                                    }.orEmpty().ifBlank {
+                                        compTeamObj?.optString("shortDisplayName")?.ifBlank { compTeamObj.optString("displayName") }
+                                            ?: "Team ${rIdx + 1}"
+                                    }
+                                    val formation = rTeam.optString("formation", "").takeIf { it.isNotBlank() }
                                     val rosterArr = rTeam.optJSONArray("roster") ?: continue
-                                    val starters = mutableListOf<String>()
-                                    for (pIdx in 0 until minOf(rosterArr.length(), 15)) {
+                                    val starters = mutableListOf<Triple<String, String, String>>() // jersey, name, pos
+                                    val fallbackPlayers = mutableListOf<Triple<String, String, String>>()
+                                    for (pIdx in 0 until rosterArr.length()) {
                                         val pl = rosterArr.getJSONObject(pIdx)
-                                        if (pl.optBoolean("starter", true)) {
-                                            val pn = pl.optJSONObject("athlete")?.optString("shortName", "") ?: ""
-                                            val jn = pl.optString("jersey", "")
-                                            if (pn.isNotBlank()) starters.add(if (jn.isNotBlank()) "#$jn $pn" else pn)
+                                        val ath = pl.optJSONObject("athlete")
+                                        val pn = ath?.optString("shortName", "")?.ifBlank { ath.optString("displayName", "") }.orEmpty()
+                                        if (pn.isBlank()) continue
+                                        val jn = pl.optString("jersey", "").trim()
+                                        val pos = pl.optJSONObject("position")?.optString("abbreviation", "")?.trim().orEmpty()
+                                        val entry = Triple(jn, pn, pos)
+                                        if (pl.optBoolean("starter", false)) {
+                                            starters.add(entry)
+                                        } else {
+                                            fallbackPlayers.add(entry)
                                         }
                                     }
-                                    if (starters.isNotEmpty()) {
+                                    val displayList = if (starters.isNotEmpty()) starters else fallbackPlayers.take(11)
+                                    if (displayList.isNotEmpty()) {
                                         lineupCard.addView(TextView(this@MediaHubActivity).apply {
-                                            text = tName
-                                            setTextColor(Color.parseColor("#38BDF8"))
-                                            textSize = 12f
+                                            text = if (formation != null) "$tName  •  $formation" else tName
+                                            setTextColor(jerseyTextCol)
+                                            textSize = 12.5f
                                             setTypeface(null, Typeface.BOLD)
-                                            setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
+                                            setPadding(0, if (rIdx > 0) (10 * density).toInt() else 0, 0, (6 * density).toInt())
                                         })
-                                        lineupCard.addView(TextView(this@MediaHubActivity).apply {
-                                            text = starters.joinToString("  •  ")
-                                            setTextColor(subCol)
-                                            textSize = 11.5f
-                                        })
+                                        for (rowStart in displayList.indices step 2) {
+                                            val gridRow = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                layoutParams = LinearLayout.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                                ).apply { bottomMargin = (5 * density).toInt() }
+                                            }
+                                            for (col in 0..1) {
+                                                val pItem = displayList.getOrNull(rowStart + col)
+                                                if (pItem != null) {
+                                                    val (jn, pn, pos) = pItem
+                                                    val cell = LinearLayout(this@MediaHubActivity).apply {
+                                                        orientation = LinearLayout.HORIZONTAL
+                                                        gravity = Gravity.CENTER_VERTICAL
+                                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                            if (col == 0) marginEnd = (4 * density).toInt()
+                                                            else marginStart = (4 * density).toInt()
+                                                        }
+                                                        setPadding((7 * density).toInt(), (5 * density).toInt(), (7 * density).toInt(), (5 * density).toInt())
+                                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                                            setColor(chipBgCol)
+                                                            cornerRadius = 8f * density
+                                                        }
+                                                    }
+                                                    if (jn.isNotBlank()) {
+                                                        cell.addView(TextView(this@MediaHubActivity).apply {
+                                                            text = jn
+                                                            setTextColor(jerseyTextCol)
+                                                            textSize = 10.5f
+                                                            setTypeface(null, Typeface.BOLD)
+                                                            gravity = Gravity.CENTER
+                                                            minWidth = (22 * density).toInt()
+                                                            setPadding((4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+                                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                                setColor(jerseyBgCol)
+                                                                cornerRadius = 5f * density
+                                                            }
+                                                        })
+                                                    }
+                                                    cell.addView(TextView(this@MediaHubActivity).apply {
+                                                        text = pn
+                                                        setTextColor(titleCol)
+                                                        textSize = 11.5f
+                                                        maxLines = 1
+                                                        ellipsize = android.text.TextUtils.TruncateAt.END
+                                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                            marginStart = if (jn.isNotBlank()) (6 * density).toInt() else 0
+                                                        }
+                                                    })
+                                                    if (pos.isNotBlank()) {
+                                                        cell.addView(TextView(this@MediaHubActivity).apply {
+                                                            text = pos
+                                                            setTextColor(subCol)
+                                                            textSize = 10f
+                                                            setPadding((4 * density).toInt(), 0, 0, 0)
+                                                        })
+                                                    }
+                                                    gridRow.addView(cell)
+                                                } else {
+                                                    gridRow.addView(View(this@MediaHubActivity).apply {
+                                                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                                                            marginStart = (4 * density).toInt()
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                            lineupCard.addView(gridRow)
+                                        }
                                     }
                                 }
                                 if (lineupCard.childCount > 1) summaryContainer.addView(lineupCard)
@@ -17507,15 +18009,89 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
+                var matchStateFilter = "all" // "all", "in", "post", "pre"
+
                 renderMatchesList = {
                     tabsScroll.visibility = View.VISIBLE
                     customizeBtn.visibility = View.VISIBLE
                     listContainer.removeAllViews()
-                    for (ev in events) {
+
+                    fun stateOf(ev: JSONObject): String =
+                        ev.optJSONArray("competitions")?.optJSONObject(0)
+                            ?.optJSONObject("status")?.optJSONObject("type")
+                            ?.optString("state", "")?.lowercase(Locale.ROOT) ?: "pre"
+
+                    val liveCount = events.count { stateOf(it) == "in" }
+                    val recentCount = events.count { stateOf(it) == "post" }
+                    val upcomingCount = events.count { stateOf(it) != "in" && stateOf(it) != "post" }
+
+                    val filterRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (10 * density).toInt() }
+                    }
+                    val filterOptions = listOf(
+                        Triple("all", "All (${events.size})", true),
+                        Triple("in", "Live ($liveCount)", liveCount > 0),
+                        Triple("post", "Recent ($recentCount)", recentCount > 0),
+                        Triple("pre", "Upcoming ($upcomingCount)", upcomingCount > 0)
+                    )
+                    for ((fKey, fLabel, _) in filterOptions) {
+                        val isSel = matchStateFilter == fKey
+                        filterRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = fLabel
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(when {
+                                isSel -> "#FFFFFF"
+                                isLight -> "#475569"
+                                else -> "#94A3B8"
+                            }))
+                            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { marginEnd = (6 * density).toInt() }
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(Color.parseColor(when {
+                                    isSel && isLight -> "#0284C7"
+                                    isSel -> "#1E3A5F"
+                                    isLight -> "#E2E8F0"
+                                    else -> "#131B2B"
+                                }))
+                                cornerRadius = 14f * density
+                            }
+                            setOnClickListener {
+                                matchStateFilter = fKey
+                                renderMatchesList()
+                            }
+                        })
+                    }
+                    listContainer.addView(filterRow)
+
+                    val filteredEvents = when (matchStateFilter) {
+                        "in" -> events.filter { stateOf(it) == "in" }
+                        "post" -> events.filter { stateOf(it) == "post" }
+                        "pre" -> events.filter { stateOf(it) != "in" && stateOf(it) != "post" }
+                        else -> events
+                    }
+                    if (filteredEvents.isEmpty()) {
+                        listContainer.addView(TextView(this@MediaHubActivity).apply {
+                            text = "No matches in this filter."
+                            setTextColor(subCol)
+                            gravity = Gravity.CENTER
+                            setPadding(0, (24 * density).toInt(), 0, (24 * density).toInt())
+                        })
+                    }
+                    for (ev in filteredEvents) {
                         val comp = ev.optJSONArray("competitions")?.optJSONObject(0)
                         val statusObj = comp?.optJSONObject("status")?.optJSONObject("type")
                         val status = statusObj?.optString("shortDetail", "") ?: ""
-                        val isLive = statusObj?.optString("state", "").equals("in", true)
+                        val stState = statusObj?.optString("state", "")?.lowercase(Locale.ROOT) ?: ""
+                        val isLive = stState == "in"
+                        val isPost = stState == "post"
                         val venue = comp?.optJSONObject("venue")?.optString("fullName", "") ?: ""
                         val competitors = comp?.optJSONArray("competitors")
 
@@ -17542,8 +18118,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                         topMetaRow.addView(TextView(this@MediaHubActivity).apply {
-                            text = if (isLive) "● LIVE  $status" else status.ifBlank { "Scheduled" }
-                            setTextColor(Color.parseColor(if (isLive) "#34D399" else "#38BDF8"))
+                            text = when {
+                                isLive -> "● LIVE  $status"
+                                isPost -> "FINAL  •  ${status.ifBlank { "Completed" }}"
+                                else -> status.ifBlank { "Scheduled" }
+                            }
+                            setTextColor(Color.parseColor(when {
+                                isLive -> "#34D399"
+                                isPost -> if (isLight) "#64748B" else "#94A3B8"
+                                else -> "#38BDF8"
+                            }))
                             textSize = 11f
                             setTypeface(null, Typeface.BOLD)
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
