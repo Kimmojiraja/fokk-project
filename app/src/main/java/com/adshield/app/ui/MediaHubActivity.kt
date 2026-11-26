@@ -324,6 +324,24 @@ open class MediaHubActivity : AppCompatActivity() {
     fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
+        val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
+        if (tag !in compactTags) {
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dialog.behavior.skipCollapsed = true
+            dialog.setOnShowListener { d ->
+                val bs = (d as? BottomSheetDialog)?.findViewById<FrameLayout>(
+                    com.google.android.material.R.id.design_bottom_sheet
+                ) ?: return@setOnShowListener
+                bs.layoutParams = bs.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                bs.setBackgroundColor(
+                    if (isAppInLightMode()) Color.parseColor("#FAF9F6") else Color.parseColor("#0C0F14")
+                )
+                BottomSheetBehavior.from(bs).apply {
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                }
+            }
+        }
         dialog.setOnDismissListener {
             if (activeBottomSheetDialog === dialog) {
                 activeBottomSheetDialog = null
