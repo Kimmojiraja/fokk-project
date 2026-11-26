@@ -8961,6 +8961,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 val child = row.getChildAt(i)
                 if (child is ImageView && child.id != R.id.imgAiBlockerIcon) child.imageTintList = iconTint
                 if (child is TextView && child.id != R.id.textAiBlockerStatus && row != b.rowBurnSession) child.setTextColor(textPrimary)
+                if (child is ViewGroup) {
+                    for (j in 0 until child.childCount) {
+                        val sub = child.getChildAt(j)
+                        if (sub is TextView && sub.id != R.id.textAiBlockerStatus) sub.setTextColor(textPrimary)
+                    }
+                }
             }
         }
 
@@ -9290,9 +9296,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val updateAiBlockerUi: (Boolean) -> Unit = { active ->
             sheetBinding.textAiBlockerStatus.text = if (active) "ON" else "OFF"
-            val color = if (active) android.graphics.Color.parseColor("#34D399") else android.graphics.Color.parseColor("#94A3B8")
-            sheetBinding.textAiBlockerStatus.setTextColor(color)
-            sheetBinding.imgAiBlockerIcon.setColorFilter(color)
+            val isLight = isAppInLightMode()
+            val iconCol = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
+            val statusCol = Color.parseColor(if (active) (if (isLight) "#475569" else "#9CA3AF") else "#64748B")
+            sheetBinding.textAiBlockerStatus.setTextColor(statusCol)
+            sheetBinding.imgAiBlockerIcon.setColorFilter(iconCol)
         }
         updateAiBlockerUi(prefs.getBoolean(PREF_AI_FILTER, true))
 
