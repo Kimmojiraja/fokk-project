@@ -8154,11 +8154,11 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
             bottomSheet.layoutParams = layoutParams
             bottomSheet.setBackgroundColor(
-                if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0B0F17")
+                if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0C0F14")
             )
         }
 
-        val themeBgColor = if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0B0F17")
+        val themeBgColor = if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0C0F14")
         sheetBinding.rootTabSwitcher.setBackgroundColor(themeBgColor)
 
         if (isLight) {
@@ -8178,8 +8178,8 @@ open class MediaHubActivity : AppCompatActivity() {
         } else {
             sheetBinding.layoutSegmentedTabsTrack.setBackgroundResource(R.drawable.bg_segmented_capsule_track)
             sheetBinding.textDoneAction.setTextColor(Color.parseColor("#38BDF8"))
-            sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#121826"))
-            sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#1F293D")
+            sheetBinding.cardBottomPill.setCardBackgroundColor(Color.parseColor("#141820"))
+            sheetBinding.cardBottomPill.strokeColor = Color.parseColor("#232A38")
             sheetBinding.imgBottomTabs.imageTintList = ColorStateList.valueOf(Color.WHITE)
             sheetBinding.imgBottomGroupTabs.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))
             sheetBinding.imgBottomHistory.imageTintList = ColorStateList.valueOf(Color.parseColor("#94A3B8"))

@@ -4,7 +4,7 @@
     android:id="@+id/rootTabSwitcher"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B0F17">
+    android:background="#0C0F14">
 
     <!-- Top Navigation Header with Custom Segmented Capsule and Done Action -->
     <LinearLayout
