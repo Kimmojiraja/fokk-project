@@ -88,8 +88,16 @@ jobs:
       - name: Create or Update GitHub Release
         if: startsWith(github.ref, 'refs/tags/v') || github.ref_name == 'main'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN"
+            TARGET_REPO="fokk-labs/fokkbrowser"
+          else
+            export GH_TOKEN="$GITHUB_TOKEN"
+            TARGET_REPO="${{ github.repository }}"
+          fi
           VERSION=$(grep versionName app/build.gradle.kts | head -n 1 | awk -F'"' '{print $2}')
           TAG="v$VERSION"
           IS_MAIN=false
@@ -98,27 +106,27 @@ jobs:
             IS_MAIN=true
             EXTRA_FLAG="--latest"
           fi
-          echo "Deploying release $TAG (branch=${{ github.ref_name }}, is_main=$IS_MAIN)"
+          echo "Deploying release $TAG to $TARGET_REPO (branch=${{ github.ref_name }}, is_main=$IS_MAIN)"
 
           deploy_release() {
-            if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release view "$TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
               echo "Release $TAG exists — uploading updated APK and syncing metadata..."
-              gh release upload "$TAG" app/build/outputs/apk/release/*.apk --clobber
+              gh release upload "$TAG" app/build/outputs/apk/release/*.apk -R "$TARGET_REPO" --clobber
               if [ "$IS_MAIN" = "true" ]; then
-                gh release edit "$TAG" \
-                  --title "Fokk Shield Android $TAG" \
+                gh release edit "$TAG" -R "$TARGET_REPO" \
+                  --title "FokkNox Android $TAG" \
                   --notes-file version.json \
                   --prerelease=false \
                   --latest
               else
-                gh release edit "$TAG" \
-                  --title "Fokk Shield Android $TAG" \
+                gh release edit "$TAG" -R "$TARGET_REPO" \
+                  --title "FokkNox Android $TAG" \
                   --notes-file version.json
               fi
             else
               echo "Creating new release $TAG..."
-              gh release create "$TAG" app/build/outputs/apk/release/*.apk \
-                --title "Fokk Shield Android $TAG" \
+              gh release create "$TAG" app/build/outputs/apk/release/*.apk -R "$TARGET_REPO" \
+                --title "FokkNox Android $TAG" \
                 --notes-file version.json \
                 $EXTRA_FLAG
             fi

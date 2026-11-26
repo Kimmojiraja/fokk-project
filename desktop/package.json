@@ -20,16 +20,16 @@
     "chromium",
     "fokk"
   ],
-  "homepage": "https://github.com/Kimmojiraja/fokk-project",
-  "author": "Fokk Shield Team <rajakimmoji@gmail.com>",
+  "homepage": "https://github.com/fokk-labs/fokkbrowser",
+  "author": "Fokk Team <fokk-labs@users.noreply.github.com>",
   "license": "MIT",
   "build": {
     "appId": "com.adshield.fokk",
     "productName": "Fokk Browser",
     "publish": {
       "provider": "github",
-      "owner": "Kimmojiraja",
-      "repo": "fokk-project"
+      "owner": "fokk-labs",
+      "repo": "fokkbrowser"
     },
     "directories": {
       "output": "dist"
