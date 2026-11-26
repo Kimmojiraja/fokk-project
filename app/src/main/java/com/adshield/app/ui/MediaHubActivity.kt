@@ -2630,7 +2630,7 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun startWebSpeechRecognition() {
             activity.runOnUiThread {
-                activity.startWebSpeechRecognition(webView)
+                activity.startWebSpeechRecognition(sourceWebView ?: activity.activeWebView)
             }
         }
 
