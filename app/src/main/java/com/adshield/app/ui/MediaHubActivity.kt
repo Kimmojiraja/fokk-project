@@ -16111,8 +16111,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
                 val isReferentialQuery = Regex(
-                    """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|fact[\s-]check)\b"""
-                ).containsMatchIn(qLower)
+                    """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
+                ).containsMatchIn(qLower) || (
+                    Regex("""\bfact[\s-]check\b""").containsMatchIn(qLower) &&
+                        Regex("""\b(this|it|article|page|post|above|claim)\b""").containsMatchIn(qLower)
+                )
 
                 // Multimodal vision & document text extraction
                 val base64Img = if (attachedBmp != null) {
@@ -16148,14 +16151,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     val qLower = clean.lowercase(Locale.ROOT)
 
                     // Detect if the user query is genuinely anaphoric / a follow-up referencing an earlier subject
-                    val isAnaphoric = qLower.startsWith("what about") ||
+                    val qWords = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                    val hasPronounFollowup = qLower.startsWith("what about") ||
                             qLower.startsWith("how about") ||
                             qLower.startsWith("i mean") ||
                             qLower.startsWith("tell me about") ||
                             qLower.startsWith("who else") ||
                             qLower.startsWith("and ") ||
                             qLower.startsWith("why ") ||
-                            Regex("""\b(other|others|they|their|them|his|her|he|she|it|its|these|those|this|that)\b""").containsMatchIn(qLower)
+                            Regex("""\b(they|their|them|his|her|he|she|its)\b""").containsMatchIn(qLower)
+                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it)\b""").containsMatchIn(qLower) &&
+                            qWords.size <= 6
+                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic
 
                     if (!isAnaphoric) {
                         return clean.take(120)
@@ -16255,6 +16262,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else ""
 
                 lifecycleScope.launch(Dispatchers.IO) {
+                    val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically)\b""").containsMatchIn(qLower)
+                    val maxSearchResults = if (isMultiComparison) 7 else 5
                     val sources = if (isPureReasoningOrCreative || hasDeicticImageQuery) {
                         emptyList()
                     } else if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
@@ -16262,7 +16271,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             query = searchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
-                            maxResults = 5
+                            maxResults = maxSearchResults
                         )
                     } else if (searchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(

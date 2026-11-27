@@ -378,34 +378,70 @@ object FokkSearchAggregator {
                 }
             }
         }
-        // 4. Live Sports Scoreboard (ESPN public API — 0 API keys)
-        if (Regex("""\b(score|scores|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football)\b""").containsMatchIn(qLower)) {
-            val feeds = mutableListOf<Pair<String, String>>()
-            if (Regex("""\b(cricket|ipl|t20|odi|test|india|pakistan|australia|england)\b""").containsMatchIn(qLower) || qLower.contains("live sports") || qLower.contains("sports scores")) {
-                feeds.add("Cricket" to "https://site.api.espn.com/apis/site/v2/sports/cricket/8676/scoreboard")
+        // 4. Live Sports Scoreboard (ESPNcricinfo RSS + ESPN Scoreboards — 0 API keys)
+        if (Regex("""\b(score|scores|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|t20|odi|test|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football|isl)\b""").containsMatchIn(qLower)) {
+            if (Regex("""\b(cricket|ipl|t20|odi|test|india|pakistan|australia|england|nz|new zealand|south africa|live sports|sports scores|match results)\b""").containsMatchIn(qLower)) {
+                runCatching {
+                    val cricConn = (URL("https://www.espncricinfo.com/rss/livescores.xml").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        setRequestProperty("User-Agent", USER_AGENT)
+                    }
+                    if (cricConn.responseCode == 200) {
+                        val xml = cricConn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                        val items = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml)
+                            .mapNotNull { m ->
+                                val t = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL).find(m.groupValues[1])?.groupValues?.get(1)
+                                t?.let { cleanHtmlText(it) }?.takeIf { it.isNotBlank() }
+                            }
+                            .distinct()
+                            .take(8)
+                            .toList()
+                        val pubMatch = Regex("<pubDate>(.*?)</pubDate>", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1)?.trim().orEmpty()
+                        val snippetText = if (items.isNotEmpty()) {
+                            "Live/Current Cricket Scoreboard (ESPNcricinfo): " + items.joinToString(" | ")
+                        } else {
+                            "No live cricket matches currently listed on ESPNcricinfo live scoreboard. Do NOT invent or guess any scores."
+                        }
+                        out.add(
+                            CorroboratedSource(
+                                title = "ESPNcricinfo Live Cricket Scores",
+                                url = "https://www.espncricinfo.com/live-cricket-score",
+                                domain = "espncricinfo.com",
+                                snippet = snippetText,
+                                sourceType = "FACT_DB",
+                                timestamp = pubMatch.ifBlank { "Today" }
+                            )
+                        )
+                    }
+                    cricConn.disconnect()
+                }
             }
-            if (qLower.contains("ipl")) {
-                feeds.add("IPL" to "https://site.api.espn.com/apis/site/v2/sports/cricket/8048/scoreboard")
-            }
+
+            val feeds = mutableListOf<Triple<String, String, String>>()
             if (Regex("""\b(premier league|epl|arsenal|chelsea|liverpool|man city|man united|tottenham|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add("Premier League" to "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard")
+                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
             }
             if (Regex("""\b(la liga|real madrid|barcelona|atletico|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add("La Liga" to "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard")
+                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
             }
             if (Regex("""\b(bundesliga|bayern|dortmund|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add("Bundesliga" to "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard")
+                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
             }
             if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower)) {
-                feeds.add("Champions League" to "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard")
+                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
             }
             if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
-                feeds.add("NBA" to "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard")
+                feeds.add(Triple("NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "https://www.espn.com/nba/scoreboard"))
             }
             if (Regex("""\b(isl|indian super league|indian football)\b""").containsMatchIn(qLower) || qLower.contains("live sports") || qLower.contains("sports scores")) {
-                feeds.add("ISL" to "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard")
+                feeds.add(Triple("ISL", "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/ind.1"))
             }
-            feeds.take(5).forEach { (leagueName, ep) ->
+            val nowMs = System.currentTimeMillis()
+            val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            feeds.take(6).forEach { (leagueName, ep, webUrl) ->
                 runCatching {
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 2200
@@ -416,8 +452,14 @@ object FokkSearchAggregator {
                         val events = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
                         val lines = mutableListOf<String>()
                         if (events != null) {
-                            for (i in 0 until minOf(events.length(), 6)) {
+                            for (i in 0 until minOf(events.length(), 8)) {
                                 val ev = events.optJSONObject(i) ?: continue
+                                // Guard against historical/archived ESPN tournaments (like old 2015 fixtures): skip events >7 days old
+                                val evDateStr = ev.optString("date", "")
+                                if (evDateStr.length >= 16) {
+                                    val evMs = runCatching { isoFmt.parse(evDateStr.take(16))?.time }.getOrNull()
+                                    if (evMs != null && (nowMs - evMs) > 7L * 86_400_000L) continue
+                                }
                                 val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
                                 val statusType = comp.optJSONObject("status")?.optJSONObject("type")
                                 val statusDesc = statusType?.optString("shortDetail", "").orEmpty()
@@ -437,14 +479,13 @@ object FokkSearchAggregator {
                             }
                         }
                         // Always emit a FACT_DB entry so AI is not left in silence:
-                        // If ESPN returns 0 events (no matches today), we tell the AI explicitly.
-                        // This prevents the LLM from filling the gap with memorised historical scores.
+                        // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
                         val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
                         else "No $leagueName matches are currently live or scheduled in ESPN's real-time scoreboard for today. Do NOT invent or guess any match scores or results."
                         out.add(
                             CorroboratedSource(
                                 title = "ESPN Live $leagueName Scoreboard",
-                                url = "https://www.espn.com/scoreboard",
+                                url = webUrl,
                                 domain = "espn.com",
                                 snippet = snippetText,
                                 sourceType = "FACT_DB",
@@ -649,6 +690,7 @@ object FokkSearchAggregator {
             val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
                 async { fetchBingNews(q, max = 5) }
             }
+            val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList()) }
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
@@ -657,8 +699,11 @@ object FokkSearchAggregator {
                     Regex("""\b(price|battery|camera|specs|benchmark|performance)\b""").containsMatchIn(qLower) -> "specs price review"
                     else -> "stats overview"
                 }
-                comparisonEntities.take(3).map { entity ->
-                    entity to async { fetchDuckDuckGoHtml("$entity $contextHint", max = 3, freshOnly = isLiveTodayIntent) }
+                comparisonEntities.take(3).mapIndexed { idx, entity ->
+                    entity to async {
+                        kotlinx.coroutines.delay((idx + 1) * 140L)
+                        fetchDuckDuckGoHtml("$entity $contextHint", max = 3, freshOnly = isLiveTodayIntent)
+                    }
                 }
             } else emptyList()
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
@@ -673,7 +718,7 @@ object FokkSearchAggregator {
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
                 entity to runCatching { def.await() }.getOrDefault(emptyList())
             }
-            val liveStructuredResults = runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList())
+            val liveStructuredResults = liveStructuredDeferred.await()
 
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
@@ -688,8 +733,12 @@ object FokkSearchAggregator {
                 if (isBlockedDomain(normDomain)) return
 
                 val domainCount = domainCounts.getOrDefault(normDomain, 0)
-                // For comparison queries allow up to 3 per domain (each entity may need its own stats page)
-                val domainCap = if (comparisonEntities.size >= 2) 3 else 2
+                // For comparison queries allow up to 3 per domain; structured FACT_DB scoreboards bypass domain cap
+                val domainCap = when {
+                    src.sourceType == "FACT_DB" -> 6
+                    comparisonEntities.size >= 2 -> 3
+                    else -> 2
+                }
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
@@ -755,7 +804,10 @@ object FokkSearchAggregator {
                 } else if (src.timestamp.isNotBlank()) {
                     val parsedMs = runCatching {
                         java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(src.timestamp)?.time
+                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(src.timestamp)?.time
+                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(src.timestamp.take(16).trim())?.time
                             ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(src.timestamp.take(19))?.time
+                            ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(src.timestamp.take(10))?.time
                     }.getOrNull()
                     if (parsedMs != null) {
                         val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
@@ -1162,7 +1214,7 @@ object FokkSearchAggregator {
                     val cleanTitle = cleanHtmlText(rawTitle)
                     val cleanDesc = cleanHtmlText(rawDesc)
                     if (cleanTitle.isNotBlank() && targetUrl.startsWith("http")) {
-                        val formattedDate = pubDate.take(16).trim()
+                        val formattedDate = pubDate.take(31).trim()
                         val snippet = when {
                             cleanDesc.isNotBlank() && sourceName.isNotBlank() -> "$cleanDesc ($sourceName)"
                             cleanDesc.isNotBlank() -> cleanDesc
@@ -1329,7 +1381,7 @@ object FokkSearchAggregator {
                         .ifBlank { cleanTitleRaw }
 
                     if (cleanTitle.isNotBlank() && rawLink.isNotBlank()) {
-                        val formattedDate = pubDate.take(16).trim()
+                        val formattedDate = pubDate.take(31).trim()
                         val richSnippet = cleanGoogleNewsDescription(rawDesc)
                         val normTitle = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
                         val normRich = richSnippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
@@ -1378,7 +1430,9 @@ object FokkSearchAggregator {
                 if (freshOnly) {
                     val qL = query.lowercase(Locale.ROOT)
                     val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate|score|scores)\b""").containsMatchIn(qL)
-                    append(if (isTodayStrict) "&df=d" else "&df=w")
+                    // Avoid df=d on comparison/stats queries where recent tables may be indexed a few days ago
+                    val isStatsOrComparison = Regex("""\b(stats|goals|assists|compare|vs\.?|versus)\b""").containsMatchIn(qL)
+                    append(if (isTodayStrict && !isStatsOrComparison) "&df=d" else "&df=w")
                 }
             }
             val postData = formBody.toByteArray(StandardCharsets.UTF_8)

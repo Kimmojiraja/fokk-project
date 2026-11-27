@@ -317,9 +317,9 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
         // Strip robotic AI preamble openers that leak through despite prompt instructions
-        s = s.replace(Regex("""(?im)^Based on (the provided |the |)(live web sources?|sources?|data|context|information)[,.]?\\s*"""), "")
-        s = s.replace(Regex("""(?im)^According to (the )?(provided )?(sources?|data|live sources?|web sources?)[,.]?\\s*"""), "")
-        s = s.replace(Regex("""(?im)^In (the |)(data|information) publicly available[,.]?\\s*"""), "")
+        s = s.replace(Regex("""(?im)^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?im)^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?im)^In (?:the )?(?:data|information) publicly available[,.]?\s*"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
@@ -508,7 +508,9 @@ object FokkAiEngine {
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
-            append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold.\n")
+            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, stock quotes, commodity rates, percentages, survey numbers, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - NO INVENTED URLs: NEVER fabricate or type `https://` links from memory; cite sources only via inline `[1]`, `[2]` markers.\n")
+            append("   - ROSTER, OFFICEHOLDER & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory if sources don't confirm they still hold it, and never present unconfirmed rumors as fact.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
             append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
@@ -1656,8 +1658,8 @@ object FokkAiEngine {
 
         // Intent 1: Who posted / wrote / published this?
         val asksWho = Regex("""\b(who\s+(posted|wrote|published|made|created)|author|publisher|source|byline)\b""").containsMatchIn(qLower)
-        // Intent 2: When was this published?
-        val asksWhen = Regex("""\b(when\s+(was|did)|date|published)\b""").containsMatchIn(qLower)
+        // Intent 2: When was this page published? (only when asking about this article/page/post)
+        val asksWhen = Regex("""\b(when\s+(?:was|did)\s+(?:this|it)|publish(?:ed)?\s+date|date\s+(?:of|on)\s+this)\b""").containsMatchIn(qLower)
         // Intent 3: Numbers / figures / stats?
         val asksNumbers = Regex("""\b(number|figure|stat|cost|much|percent|how many|data|budget|money)\b""").containsMatchIn(qLower)
         // Intent 4: Fact-check / true / bias / reliable?
