@@ -563,7 +563,7 @@ object FokkAiEngine {
             } else {
                 append("- INLINE CITATIONS: Cite live sources naturally inline like [1] or [2] immediately after a supported fact. Never dump standalone bracket rows like '[1] [2] [3]' on their own line.\n")
             }
-            append("- FORMAT: Use crisp markdown (`###` section headers, **bold key phrases**, clean bullet points). Strictly ZERO emojis.\n")
+            append("- FORMAT & VISUAL RESTRAINT: Use crisp markdown (`##` / `###` section headers, clean `•` bullet points with `- ` syntax — never mix arrows `▸`/`→` with bullets). Use `**bold**` ONLY for short key labels or 1–3 word takeaways; NEVER bold entire sentences or wrap paragraphs in bold so headings clearly stand out. Keep paragraphs crisp (2–3 sentences max). Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")
         }
 

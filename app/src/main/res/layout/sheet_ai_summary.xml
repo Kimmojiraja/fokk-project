@@ -1441,10 +1441,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingStart="18dp"
-                    android:paddingEnd="18dp"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="16dp">
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="18dp">
 
                     <!-- Premium Empty Welcome State -->
                     <LinearLayout
@@ -1501,24 +1501,24 @@
                 </LinearLayout>
             </androidx.core.widget.NestedScrollView>
 
-            <!-- Anchored Bottom Composer -->
+            <!-- Anchored Bottom Composer (Compact Single-Row Capsule) -->
             <LinearLayout
                 android:id="@+id/layoutAiComposerDock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="#06080D"
                 android:orientation="vertical"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="10dp">
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
 
                 <!-- Quick Action Context Chips (Horizontal Scroll, Zero Emojis) -->
                 <HorizontalScrollView
                     android:id="@+id/scrollAiQuickPromptChips"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="6dp"
                     android:overScrollMode="never"
                     android:scrollbars="none"
                     android:visibility="gone">
@@ -1535,19 +1535,19 @@
                     android:id="@+id/layoutAiAttachmentPreview"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
+                    android:layout_marginBottom="6dp"
                     android:background="@drawable/bg_ai_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="6dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="10dp"
-                    android:paddingBottom="4dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="3dp"
                     android:visibility="gone">
 
                     <androidx.cardview.widget.CardView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:layout_marginEnd="6dp"
                         app:cardCornerRadius="4dp"
                         app:cardElevation="0dp"
@@ -1566,13 +1566,13 @@
                         android:layout_height="wrap_content"
                         android:text="Screen Snapshot"
                         android:textColor="#38BDF8"
-                        android:textSize="11.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
 
                     <ImageView
                         android:id="@+id/btnRemoveAiAttachment"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
                         android:layout_marginStart="6dp"
                         android:clickable="true"
                         android:focusable="true"
@@ -1580,24 +1580,24 @@
                         app:tint="#94A3B8" />
                 </LinearLayout>
 
-                <!-- Context Scope Indicator Pill (Item 3: This Page vs Universal Web) -->
+                <!-- Context Scope Indicator Pill -->
                 <LinearLayout
                     android:id="@+id/layoutChatScopeIndicator"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
+                    android:layout_marginBottom="5dp"
                     android:background="@drawable/bg_ai_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="4dp"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="3dp"
                     android:visibility="gone">
 
                     <View
                         android:id="@+id/dotChatScopeIndicator"
-                        android:layout_width="6dp"
-                        android:layout_height="6dp"
-                        android:layout_marginEnd="6dp"
+                        android:layout_width="5dp"
+                        android:layout_height="5dp"
+                        android:layout_marginEnd="5dp"
                         android:background="@drawable/bg_circle_dot"
                         android:backgroundTint="#34D399" />
 
@@ -1607,99 +1607,86 @@
                         android:layout_height="wrap_content"
                         android:text="Grounded in this page"
                         android:textColor="#94A3B8"
-                        android:textSize="11.5sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
+                <!-- Compact Single-Row Input Bar -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_ai_composer"
-                    android:orientation="vertical"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="14dp"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="10dp">
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="5dp">
+
+                    <ImageButton
+                        android:id="@+id/btnAiInputOptions"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_circle_btn_dark"
+                        android:src="@drawable/ic_add"
+                        app:tint="#CBD5E1"
+                        android:scaleType="centerInside"
+                        android:padding="7dp"
+                        android:contentDescription="Input Options" />
 
                     <EditText
                         android:id="@+id/editAiUserQuestion"
-                        android:layout_width="match_parent"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_weight="1"
                         android:background="@null"
                         android:hint="Ask Fokk AI anything..."
                         android:textColor="#F8FAFC"
                         android:textColorHint="#64748B"
-                        android:textSize="14.5sp"
-                        android:lineSpacingExtra="3dp"
-                        android:maxLines="4"
+                        android:textSize="14sp"
+                        android:lineSpacingExtra="2dp"
+                        android:maxLines="3"
                         android:minLines="1"
-                        android:gravity="top|start"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="4dp"
+                        android:gravity="center_vertical|start"
                         android:imeOptions="actionSend"
                         android:inputType="textCapSentences|textMultiLine" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="10dp"
-                        android:layout_marginBottom="8dp"
-                        android:background="#0F141E" />
+                    <ImageButton
+                        android:id="@+id/btnAiVoiceInput"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="4dp"
+                        android:background="@drawable/bg_circle_btn_dark"
+                        android:src="@drawable/ic_mic"
+                        app:tint="#CBD5E1"
+                        android:scaleType="centerInside"
+                        android:padding="7dp"
+                        android:contentDescription="Voice Input" />
 
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <ImageButton
-                            android:id="@+id/btnAiInputOptions"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_marginEnd="8dp"
-                            android:background="@drawable/bg_circle_btn_dark"
-                            android:src="@drawable/ic_add"
-                            app:tint="#F8FAFC"
-                            android:scaleType="centerInside"
-                            android:padding="8dp"
-                            android:contentDescription="Input Options" />
-
-                        <ImageButton
-                            android:id="@+id/btnAiVoiceInput"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:background="@drawable/bg_circle_btn_dark"
-                            android:src="@drawable/ic_mic"
-                            app:tint="#F8FAFC"
-                            android:scaleType="centerInside"
-                            android:padding="8dp"
-                            android:contentDescription="Voice Input" />
-
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="1dp"
-                            android:layout_weight="1" />
-
-                        <ImageButton
-                            android:id="@+id/btnSendAiQuestion"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:background="@drawable/bg_circle_btn_accent"
-                            android:src="@drawable/ic_send"
-                            app:tint="#06080D"
-                            android:scaleType="centerInside"
-                            android:padding="9dp"
-                            android:contentDescription="Send Question" />
-                    </LinearLayout>
+                    <ImageButton
+                        android:id="@+id/btnSendAiQuestion"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_marginStart="5dp"
+                        android:background="@drawable/bg_circle_btn_accent"
+                        android:src="@drawable/ic_send"
+                        app:tint="#06080D"
+                        android:scaleType="centerInside"
+                        android:padding="8dp"
+                        android:contentDescription="Send Question" />
                 </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:layout_marginBottom="2dp"
+                    android:layout_marginTop="3dp"
                     android:gravity="center"
-                    android:text="Fokk AI can make mistakes. Always verify important claims with primary sources."
+                    android:text="Fokk AI can make mistakes. Verify important claims."
                     android:textColor="#475569"
-                    android:textSize="10sp" />
+                    android:textSize="9.5sp" />
             </LinearLayout>
         </LinearLayout>
     </FrameLayout>
