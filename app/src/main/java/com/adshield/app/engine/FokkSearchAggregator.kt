@@ -433,18 +433,21 @@ object FokkSearchAggregator {
                                 }
                             }
                         }
-                        if (lines.isNotEmpty()) {
-                            out.add(
-                                CorroboratedSource(
-                                    title = "ESPN Live $leagueName Scoreboard",
-                                    url = "https://www.espn.com/scoreboard",
-                                    domain = "espn.com",
-                                    snippet = lines.joinToString(" | "),
-                                    sourceType = "FACT_DB",
-                                    timestamp = "Today"
-                                )
+                        // Always emit a FACT_DB entry so AI is not left in silence:
+                        // If ESPN returns 0 events (no matches today), we tell the AI explicitly.
+                        // This prevents the LLM from filling the gap with memorised historical scores.
+                        val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
+                        else "No $leagueName matches are currently live or scheduled in ESPN's real-time scoreboard for today. Do NOT invent or guess any match scores or results."
+                        out.add(
+                            CorroboratedSource(
+                                title = "ESPN Live $leagueName Scoreboard",
+                                url = "https://www.espn.com/scoreboard",
+                                domain = "espn.com",
+                                snippet = snippetText,
+                                sourceType = "FACT_DB",
+                                timestamp = "Today"
                             )
-                        }
+                        )
                     }
                     conn.disconnect()
                 }
