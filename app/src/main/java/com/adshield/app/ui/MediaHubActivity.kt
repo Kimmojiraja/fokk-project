@@ -16175,30 +16175,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     history: List<Pair<String, String>>,
                     activePageTopic: String
                 ): String {
-                    val hasConversationalThen = Regex("""^(?:(?:ook|ok|okay|alright|so|well),?\s+)?then\b""", RegexOption.IGNORE_CASE)
-                        .containsMatchIn(rawUserQuery.trim())
-                    val clean = rawUserQuery
-                        .replace(Regex("""^(?:ook|ok|okay|alright|so|well),?\s+(?:then\s+)?""", RegexOption.IGNORE_CASE), "")
-                        .trim()
-                        .ifBlank { rawUserQuery.trim() }
+                    val trimmedRaw = rawUserQuery.trim()
+                    // Universally strip leading conversational filler/acknowledgment + connector (e.g. "ok then ...", "hmm, so ...", "cool, any ...")
+                    val discourseRegex = Regex(
+                        """^(?:(?!(?:what|who|when|why|how|did|does|do|is|are|was|were|can|will|has|have|he|she|we|they|it|this|that)\b)[a-z]{1,4},?\s+then\s+|(?:ok|okay|alright|got it|sure|right|fine|cool|nice|hmm+|uh+|ah+|oh+|well|so|btw|anyway|actually|thanks|ty|yep|yup|nah),?\s+(?:then\s+)?)""",
+                        RegexOption.IGNORE_CASE
+                    )
+                    val hadDiscourseTransition = discourseRegex.containsMatchIn(trimmedRaw) ||
+                        Regex("""^(?:then|so|also|and|plus)\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmedRaw)
+                    val clean = trimmedRaw.replace(discourseRegex, "").trim().ifBlank { trimmedRaw }
                     if (history.isEmpty() && activePageTopic.isBlank()) return clean
                     val qLower = clean.lowercase(Locale.ROOT)
 
-                    // Detect if the user query is genuinely anaphoric / a follow-up referencing the immediately prior subject
+                    // Structural anaphora / incomplete follow-up detection (works regardless of capitalization or slang)
                     val qWords = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    val hasPronounFollowup = hasConversationalThen ||
+                    val hasPronounFollowup = hadDiscourseTransition ||
                             qLower.startsWith("what about") ||
                             qLower.startsWith("how about") ||
                             qLower.startsWith("i mean") ||
                             qLower.startsWith("tell me about") ||
                             qLower.startsWith("who else") ||
+                            qLower.startsWith("what else") ||
                             qLower.startsWith("and ") ||
                             qLower.startsWith("why ") ||
                             qLower.startsWith("then ") ||
-                            Regex("""\b(they|their|them|his|her|he|she|its)\b""").containsMatchIn(qLower)
-                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same)\b""").containsMatchIn(qLower) &&
-                            qWords.size <= 6
-                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic
+                            qLower.startsWith("any ") ||
+                            Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
+                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
+                            qWords.size <= 7
+                    val substantiveWords = qWords.drop(1).filter { w ->
+                        w.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(w.lowercase(Locale.ROOT))
+                    }
+                    val hasDistinctProperSubject = qWords.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
+                    val looksIncomplete = history.isNotEmpty() && !hasDistinctProperSubject && substantiveWords.size <= 2
+                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic || looksIncomplete
 
                     if (!isAnaphoric) {
                         return clean.take(120)
@@ -16217,10 +16227,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
                     )
 
-                    // Extract prominent capitalized words (e.g. "Arsenal", "Havertz", "Gyökeres", "Chelsea", "Tesla")
-                    val entityCandidates = words.filter { w ->
+                    // Extract prominent capitalized words first; fall back to substantive lowercase nouns for mobile typing
+                    val capitalizedEntities = words.filter { w ->
                         w.length >= 3 && w.first().isUpperCase() && !stopWords.contains(w.lowercase(Locale.ROOT))
                     }.distinct().take(3)
+                    val entityCandidates = capitalizedEntities.ifEmpty {
+                        words.filter { w ->
+                            w.length >= 4 &&
+                                !stopWords.contains(w.lowercase(Locale.ROOT)) &&
+                                !FokkSearchAggregator.isFunctionalStopWord(w)
+                        }.distinct().take(3)
+                    }
 
                     val strippedQuery = clean
                         .replace(Regex("(?i)^(what about|how about|i mean|tell me about)\\s*"), "")

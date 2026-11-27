@@ -152,7 +152,8 @@ object FokkSearchAggregator {
         "why", "why's", "with", "won't", "won", "would", "wouldn't", "wouldn", "you", "you'd", "you'll", "you're", "you've", "your",
         "yours", "yourself", "yourselves", "tell", "explain", "summarize", "page", "article", "post", "posted",
         "brief", "give", "just", "make", "made", "said", "says", "like", "part",
-        "ok", "okay", "ook", "alright", "yes", "yeah", "nope", "well", "any", "happened"
+        "ok", "okay", "alright", "yes", "yeah", "no", "nah", "nope", "well", "any",
+        "sure", "right", "cool", "thanks", "thank", "btw", "actually", "really", "wait"
     )
 
     fun isFunctionalStopWord(term: String): Boolean {
@@ -531,7 +532,7 @@ object FokkSearchAggregator {
 
         // 1. Strip conversational preamble/fillers
         val conversationalPrefix = Regex(
-            """^(?:(?:ook|ok|okay|alright|yes|yeah|well|so),?\s+(?:then\s+)?)?(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))?\s*""",
+            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
             RegexOption.IGNORE_CASE
         )
         val cleaned = q.replace(conversationalPrefix, "").trim()
