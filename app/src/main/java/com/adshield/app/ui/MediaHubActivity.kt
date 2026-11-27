@@ -15459,8 +15459,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         setOnClickListener { openSourcePage() }
                                     }
                                     val linkTv = TextView(this@MediaHubActivity).apply {
-                                        text = if (trustBadge.isNotBlank()) "$dom · $trustBadge" else dom
-                                        textSize = 10.5f
+                                        text = FokkSearchAggregator.cleanPublisherName(dom)
+                                        textSize = 11f
                                         setTypeface(null, Typeface.BOLD)
                                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                                         maxLines = 1
