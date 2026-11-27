@@ -233,6 +233,154 @@ object FokkSearchAggregator {
      * Strips conversational filler, extracts core substantive keywords without dropping
      * short terms, and generates multi-faceted natural and distilled search queries.
      */
+    private fun fetchLiveStructuredFeeds(query: String): List<CorroboratedSource> {
+        val out = mutableListOf<CorroboratedSource>()
+        val qLower = query.lowercase(Locale.ROOT)
+
+        // 1. Live Currency Conversion (Frankfurter ECB API — 0 API keys)
+        val fxMatch = Regex("""\b(\d+(?:\.\d+)?)?\s*([a-z]{3})\s+(?:to|in|into|vs)\s+([a-z]{3})\b""", RegexOption.IGNORE_CASE).find(query)
+        val validCurrencies = setOf("USD", "EUR", "GBP", "INR", "JPY", "AUD", "CAD", "CHF", "CNY", "SGD", "AED", "SAR", "KRW", "BRL", "MXN")
+        if (fxMatch != null) {
+            val amount = fxMatch.groupValues[1].toDoubleOrNull() ?: 1.0
+            val from = fxMatch.groupValues[2].uppercase(Locale.US)
+            val to = fxMatch.groupValues[3].uppercase(Locale.US)
+            if (from in validCurrencies && to in validCurrencies && from != to) {
+                runCatching {
+                    val conn = (URL("https://api.frankfurter.app/latest?amount=$amount&from=$from&to=$to").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                    }
+                    if (conn.responseCode == 200) {
+                        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        val date = json.optString("date", "Today")
+                        val converted = json.optJSONObject("rates")?.optDouble(to, Double.NaN)
+                        if (converted != null && !converted.isNaN()) {
+                            out.add(
+                                CorroboratedSource(
+                                    title = "Live Exchange Rate: $amount $from = $converted $to",
+                                    url = "https://www.frankfurter.app/",
+                                    domain = "frankfurter.app",
+                                    snippet = "Official ECB reference rate ($date): $amount $from = $converted $to.",
+                                    sourceType = "FACT_DB",
+                                    timestamp = "Today"
+                                )
+                            )
+                        }
+                    }
+                    conn.disconnect()
+                }
+            }
+        }
+
+        // 2. Live Crypto Price (CoinGecko — 0 API keys)
+        val cryptoMap = mapOf(
+            "bitcoin" to "bitcoin", "btc" to "bitcoin",
+            "ethereum" to "ethereum", "eth" to "ethereum",
+            "solana" to "solana", "sol" to "solana",
+            "dogecoin" to "dogecoin", "doge" to "dogecoin",
+            "xrp" to "ripple", "ripple" to "ripple"
+        )
+        if (Regex("""\b(price|rate|value|worth|usd|inr)\b""").containsMatchIn(qLower)) {
+            val matchedCoin = cryptoMap.entries.firstOrNull { (k, _) -> Regex("""\b$k\b""").containsMatchIn(qLower) }?.value
+            if (matchedCoin != null) {
+                runCatching {
+                    val vs = if (qLower.contains("inr")) "usd,inr" else "usd"
+                    val conn = (URL("https://api.coingecko.com/api/v3/simple/price?ids=$matchedCoin&vs_currencies=$vs&include_24hr_change=true").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                    }
+                    if (conn.responseCode == 200) {
+                        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONObject(matchedCoin)
+                        if (json != null) {
+                            val usd = json.optDouble("usd", Double.NaN)
+                            val chg = json.optDouble("usd_24h_change", Double.NaN)
+                            val inr = if (json.has("inr")) json.optDouble("inr", Double.NaN) else Double.NaN
+                            if (!usd.isNaN()) {
+                                val chgStr = if (!chg.isNaN()) String.format(Locale.US, " (24h: %+.2f%%)", chg) else ""
+                                val inrStr = if (!inr.isNaN()) " / ₹$inr INR" else ""
+                                out.add(
+                                    CorroboratedSource(
+                                        title = "Live ${matchedCoin.replaceFirstChar { it.uppercase() }} Price",
+                                        url = "https://www.coingecko.com/en/coins/$matchedCoin",
+                                        domain = "coingecko.com",
+                                        snippet = "Live price: \$$usd USD$inrStr$chgStr.",
+                                        sourceType = "FACT_DB",
+                                        timestamp = "Today"
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    conn.disconnect()
+                }
+            }
+        }
+
+        // 3. Live Weather (Open-Meteo — 0 API keys)
+        if (Regex("""\b(weather|temperature|forecast|rain|humidity)\b""").containsMatchIn(qLower) &&
+            !Regex("""\b(my hometown|my city|near me|here)\b""").containsMatchIn(qLower)
+        ) {
+            val cityCandidate = query
+                .replace(Regex("""(?i)\b(what|is|the|current|live|today|todays|today's|weather|temperature|forecast|rain|humidity|in|at|for|of|now|right)\b"""), " ")
+                .replace(Regex("""[?!.,]+"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            if (cityCandidate.length in 2..40) {
+                runCatching {
+                    val geoConn = (URL("https://geocoding-api.open-meteo.com/v1/search?name=${Uri.encode(cityCandidate)}&count=1&language=en&format=json").openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                    }
+                    if (geoConn.responseCode == 200) {
+                        val geoArr = JSONObject(geoConn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("results")
+                        val place = geoArr?.optJSONObject(0)
+                        if (place != null) {
+                            val lat = place.optDouble("latitude")
+                            val lon = place.optDouble("longitude")
+                            val placeName = listOfNotNull(
+                                place.optString("name").takeIf { it.isNotBlank() },
+                                place.optString("country").takeIf { it.isNotBlank() }
+                            ).joinToString(", ")
+                            val wxConn = (URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=2&timezone=auto").openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 2500
+                                readTimeout = 2500
+                            }
+                            if (wxConn.responseCode == 200) {
+                                val wx = JSONObject(wxConn.inputStream.bufferedReader().use { it.readText() })
+                                val cur = wx.optJSONObject("current")
+                                val daily = wx.optJSONObject("daily")
+                                if (cur != null) {
+                                    val temp = cur.optDouble("temperature_2m")
+                                    val feels = cur.optDouble("apparent_temperature")
+                                    val hum = cur.optInt("relative_humidity_2m")
+                                    val wind = cur.optDouble("wind_speed_10m")
+                                    val hi = daily?.optJSONArray("temperature_2m_max")?.optDouble(0)
+                                    val lo = daily?.optJSONArray("temperature_2m_min")?.optDouble(0)
+                                    val rainProb = daily?.optJSONArray("precipitation_probability_max")?.optInt(0)
+                                    val hiLo = if (hi != null && lo != null) " Today High/Low: ${hi}°C / ${lo}°C." else ""
+                                    val rainStr = if (rainProb != null) " Rain chance: ${rainProb}%." else ""
+                                    out.add(
+                                        CorroboratedSource(
+                                            title = "Live Weather in $placeName",
+                                            url = "https://open-meteo.com/",
+                                            domain = "open-meteo.com",
+                                            snippet = "Current: ${temp}°C (feels like ${feels}°C), Humidity: ${hum}%, Wind: ${wind} km/h.$hiLo$rainStr",
+                                            sourceType = "FACT_DB",
+                                            timestamp = "Today"
+                                        )
+                                    )
+                                }
+                            }
+                            wxConn.disconnect()
+                        }
+                    }
+                    geoConn.disconnect()
+                }
+            }
+        }
+        return out
+    }
+
     private fun extractComparisonEntities(query: String): List<String> {
         val clean = query
             .replace(Regex("""['’]s\b"""), "")
@@ -445,6 +593,7 @@ object FokkSearchAggregator {
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
                 entity to runCatching { def.await() }.getOrDefault(emptyList())
             }
+            val liveStructuredResults = runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList())
 
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
@@ -547,6 +696,7 @@ object FokkSearchAggregator {
                 candidates.add(Triple(src, score, keywordHits))
             }
 
+            liveStructuredResults.forEach { evaluateAndAdd(it, baseScore = 115, strictRelevance = false) }
             if (isGuideOrListIntent) {
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = true) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
@@ -585,6 +735,23 @@ object FokkSearchAggregator {
                 }
             }
 
+            // 2-Hop Gap-Fill: if a compared entity still has 0 matching sources, run a broader unfiltered search for it
+            if (comparisonEntities.size >= 2) {
+                val missingEntities = comparisonEntities.filter { entity ->
+                    val tokensE = entity.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length >= 3 }
+                    candidates.none { (src, _, _) ->
+                        val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                        tokensE.any { t -> hay.contains(t) }
+                    }
+                }
+                if (missingEntities.isNotEmpty()) {
+                    val gapResults = missingEntities.map { ent ->
+                        async { fetchDuckDuckGoHtml("$ent stats overview", max = 3, freshOnly = false) }
+                    }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
+                    gapResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = false) }
+                }
+            }
+
             // STAGE 2: Escalate to quota-limited APIs ONLY when Stage 1 free sources fall short
             val strongFreeCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
             val minNeeded = minOf(maxResults, 3)
@@ -615,19 +782,40 @@ object FokkSearchAggregator {
                 }
             }
 
-            val topRanked = candidates
-                .sortedByDescending { it.second }
-                .map { it.first }
-                .take(maxResults)
+            val sortedCandidates = candidates.sortedByDescending { it.second }.map { it.first }
+            val topRanked = if (comparisonEntities.size >= 2) {
+                val balanced = mutableListOf<CorroboratedSource>()
+                val usedUrls = mutableSetOf<String>()
+                for (ent in comparisonEntities.take(3)) {
+                    val entTokens = ent.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length >= 3 }
+                    val matches = sortedCandidates.filter { src ->
+                        !usedUrls.contains(src.url) && entTokens.any { t ->
+                            "${src.title} ${src.snippet}".lowercase(Locale.ROOT).contains(t)
+                        }
+                    }.take(2)
+                    matches.forEach {
+                        balanced.add(it)
+                        usedUrls.add(it.url)
+                    }
+                }
+                for (src in sortedCandidates) {
+                    if (balanced.size >= maxResults) break
+                    if (usedUrls.add(src.url)) balanced.add(src)
+                }
+                balanced.take(maxResults)
+            } else {
+                sortedCandidates.take(maxResults)
+            }
 
-            // Deep-enrich up to 3 top non-encyclopedia web results ONLY if snippet isn't already rich (e.g. from Tavily)
+            // Deep-enrich up to 3 top non-encyclopedia web results (prioritizing direct URLs over news.google.com)
             val indicesToEnrich = topRanked.mapIndexedNotNull { idx, src ->
-                val isDirectArticle = src.sourceType != "ENCYCLOPEDIA" &&
+                val isEnrichable = src.sourceType != "ENCYCLOPEDIA" &&
                     src.sourceType != "FACT_DB" &&
-                    src.snippet.length < 240 &&
-                    !src.url.contains("news.google.com") &&
+                    src.snippet.length < 260 &&
                     !src.domain.contains("imdb.com")
-                if (isDirectArticle) idx else null
+                if (isEnrichable) idx else null
+            }.sortedBy { idx ->
+                if (topRanked[idx].url.contains("news.google.com")) 1 else 0
             }.take(3)
 
             if (indicesToEnrich.isEmpty()) {
@@ -1252,8 +1440,26 @@ object FokkSearchAggregator {
                 }
             }
 
-            val joined = if (parts.isEmpty()) "" else parts.distinct().joinToString(" | ").take(950)
-            if (joined.length < 55) "" else joined
+            // Extract compact structured table rows (stats, specs, pricing) if present
+            val tableRows = mutableListOf<String>()
+            val trRegex = Regex("""(?is)<tr[^>]*>(.*?)</tr>""")
+            val cellRegex = Regex("""(?is)<t[hd][^>]*>(.*?)</t[hd]>""")
+            for (tr in trRegex.findAll(cleanedBody)) {
+                val cells = cellRegex.findAll(tr.groupValues[1])
+                    .map { cleanHtmlText(it.groupValues[1]) }
+                    .filter { it.isNotBlank() && it.length <= 42 }
+                    .toList()
+                if (cells.size in 2..7) {
+                    val rowStr = cells.joinToString(" | ")
+                    if (rowStr.length in 8..160) {
+                        tableRows.add(rowStr)
+                        if (tableRows.size >= 8) break
+                    }
+                }
+            }
+
+            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1200)
+            if (combined.length < 55) "" else combined
         } catch (_: Exception) {
             ""
         } finally {
