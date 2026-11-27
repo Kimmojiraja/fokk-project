@@ -15388,11 +15388,64 @@ open class MediaHubActivity : AppCompatActivity() {
                     container.addView(verifiedBadgeScroll)
                 }
 
-                // 2. Crisp Answer TextView with Clickable Inline Citations (Item 1)
+                // 1.75 Top Fact-Check Verdict Card (only for fact-check / verification / rumor queries)
+                val qLowCheck = question.lowercase(Locale.ROOT)
+                val aHeadCheck = answer.take(360).lowercase(Locale.ROOT)
+                val isFactCheckTurn = Regex("""\b(fact[\s-]?check|verify|verified|true or false|is (?:it|this) true|is (?:it|this) real|misleading|hoax|rumor|confirm(?:ed)?)\b""")
+                    .containsMatchIn(qLowCheck) || aHeadCheck.contains("no verified news reports")
+                if (isFactCheckTurn && answer.length > 20) {
+                    val (verdictLabel, verdictColorHex, verdictBgHex) = when {
+                        Regex("""\b(misleading|false|fabricated|hoax|debunked|did not happen|inaccurate|untrue)\b""").containsMatchIn(aHeadCheck) ->
+                            Triple("Misleading / False", if (isLight) "#DC2626" else "#F87171", if (isLight) "#FEE2E2" else "#2A1215")
+                        Regex("""\b(no verified news reports|unverified|unconfirmed|not confirmed|cannot verify|no official confirmation|unsubstantiated|lacks? verification)\b""").containsMatchIn(aHeadCheck) ->
+                            Triple("Unverified", if (isLight) "#D97706" else "#FBBF24", if (isLight) "#FEF3C7" else "#261B0A")
+                        Regex("""\b(partially|mixed|needs context|partly true|nuanced|exaggerated)\b""").containsMatchIn(aHeadCheck) ->
+                            Triple("Needs Context", if (isLight) "#0284C7" else "#38BDF8", if (isLight) "#E0F2FE" else "#0C2233")
+                        Regex("""\b(confirmed|accurate|verified|corroborated|true)\b""").containsMatchIn(aHeadCheck) ->
+                            Triple("Confirmed", if (isLight) "#059669" else "#34D399", if (isLight) "#D1FAE5" else "#0B291E")
+                        else -> Triple("", "", "")
+                    }
+                    if (verdictLabel.isNotBlank()) {
+                        val verdictCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(Color.parseColor(verdictBgHex))
+                                cornerRadius = 10 * density
+                                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(verdictColorHex))
+                            }
+                            setPadding((10 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (10 * density).toInt() }
+                        }
+                        val dotView = View(this@MediaHubActivity).apply {
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(Color.parseColor(verdictColorHex))
+                            }
+                            layoutParams = LinearLayout.LayoutParams((7 * density).toInt(), (7 * density).toInt()).apply {
+                                marginEnd = (7 * density).toInt()
+                            }
+                        }
+                        val verdictTv = TextView(this@MediaHubActivity).apply {
+                            text = "Fact-Check: $verdictLabel"
+                            setTextColor(Color.parseColor(verdictColorHex))
+                            textSize = 12f
+                            setTypeface(null, Typeface.BOLD)
+                        }
+                        verdictCard.addView(dotView)
+                        verdictCard.addView(verdictTv)
+                        container.addView(verdictCard)
+                    }
+                }
+
+                // 2. Crisp Answer TextView with Clickable Inline Citations & Clean Typographic Rhythm
                 val aTv = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
                     textSize = 14.5f
-                    setLineSpacing(5 * density, 1f)
+                    setLineSpacing(4 * density, 1f)
                     setTextIsSelectable(true)
                     movementMethod = LinkMovementMethod.getInstance()
                     highlightColor = Color.TRANSPARENT
@@ -17226,7 +17279,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             val titleCell = row.firstOrNull().orEmpty()
                             if (titleCell.isNotEmpty()) {
-                                out.append("<br><font color=\"$accentColor\">&#9656;</font> <b><font color=\"$boldColor\">")
+                                out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
                                     .append(titleCell).append("</font></b><br>")
                             }
                             val detailParts = mutableListOf<String>()
@@ -17238,11 +17291,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                             if (detailParts.isNotEmpty()) {
-                                out.append("&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
+                                out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
                             }
                         }
                     }
-                    out.append("<br>")
                 }
             } else {
                 out.append(line)
@@ -17255,8 +17307,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun formatMarkdownToSpanned(markdown: String): CharSequence {
         val isLight = isAppInLightMode()
-        val boldColor = if (isLight) "#0F172A" else "#FFFFFF"
-        val hColor = if (isLight) "#1E293B" else "#F8FAFC"
+        val boldColor = if (isLight) "#0F172A" else "#F8FAFC"
+        val hColor = if (isLight) "#0F172A" else "#FFFFFF"
         val accentColor = if (isLight) "#0284C7" else "#38BDF8"
         val codeColor = if (isLight) "#047857" else "#38BDF8"
         val mutedColor = if (isLight) "#64748B" else "#94A3B8"
@@ -17279,31 +17331,67 @@ open class MediaHubActivity : AppCompatActivity() {
                 val code = m.groupValues[1].replace("\n", "<br>")
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
             }
-            .replace(Regex("""(?m)^-{3,}\s*$"""), "<br>")
-            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
-            .replace(Regex("""(?m)^###\s+(.*?)$"""), "<br><b><font color=\"$hColor\">$1</font></b><br>")
-            .replace(Regex("""(?m)^##\s+(.*?)$"""), "<br><b><font color=\"$hColor\"><big>$1</big></font></b><br>")
-            .replace(Regex("""(?m)^#\s+(.*?)$"""), "<br><b><font color=\"$boldColor\"><big>$1</big></font></b><br>")
-            .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<br><i><font color=\"$mutedColor\">$1</font></i><br>")
+            .replace(Regex("""(?m)^-{3,}\s*$"""), "")
+            // Tag headings cleanly with sentinel tokens so we can apply crisp RelativeSizeSpan scales after Html.fromHtml
+            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
+            .replace(Regex("""(?m)^###\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
+            .replace(Regex("""(?m)^##\s+(.*?)$"""), "\n[[FOKK_H2]]$1[[/FOKK_H]]")
+            .replace(Regex("""(?m)^#\s+(.*?)$"""), "\n[[FOKK_H1]]$1[[/FOKK_H]]")
+            .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<i><font color=\"$mutedColor\">$1</font></i>")
+            // Restrained inline bold: distinct medium contrast rather than blinding #FFFFFF on every phrase
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
-            .replace(Regex("""(?m)^\s*[•*-]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<b><font color=\"$accentColor\">$1.</font></b> $2<br>")
+            // Uniform clean bullets (normalize *, -, •, ▸, ‣ into consistent •)
+            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)$"""), "<font color=\"$accentColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$accentColor\">$1.</font> $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
-            .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\"><b>[$1]</b></font></a>")
+            .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
+            // Eliminate extra blank lines right before/after headings and bullet lines to avoid large empty gaps
+            .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br>[[FOKK_H$1]]")
+            .replace(Regex("""\[\[/FOKK_H]]\n+"""), "[[/FOKK_H]]<br>")
+            .replace(Regex("""<br>\n+"""), "<br>")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        val spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT)
         } else {
             @Suppress("DEPRECATION")
             android.text.Html.fromHtml(html)
         }
+
+        val ssb = android.text.SpannableStringBuilder(spanned)
+        val headingScaleMap = mapOf(
+            "[[FOKK_H1]]" to 1.35f,
+            "[[FOKK_H2]]" to 1.22f,
+            "[[FOKK_H3]]" to 1.13f
+        )
+        val parsedHColor = Color.parseColor(hColor)
+        for ((openTag, scale) in headingScaleMap) {
+            val closeTag = "[[/FOKK_H]]"
+            while (true) {
+                val startIdx = ssb.indexOf(openTag)
+                if (startIdx < 0) break
+                val endIdx = ssb.indexOf(closeTag, startIdx + openTag.length)
+                if (endIdx < 0) {
+                    ssb.delete(startIdx, startIdx + openTag.length)
+                    break
+                }
+                ssb.delete(endIdx, endIdx + closeTag.length)
+                ssb.delete(startIdx, startIdx + openTag.length)
+                val spanEnd = (endIdx - openTag.length).coerceAtLeast(startIdx)
+                if (spanEnd > startIdx) {
+                    ssb.setSpan(android.text.style.RelativeSizeSpan(scale), startIdx, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(android.text.style.StyleSpan(Typeface.BOLD), startIdx, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    ssb.setSpan(android.text.style.ForegroundColorSpan(parsedHColor), startIdx, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+        return ssb
     }
 
     private fun getSourceTrustBadge(domain: String): String {
