@@ -377,33 +377,37 @@ object FokkAiEngine {
                 append("\n")
             }
 
+            append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
+            append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
+            append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n\n")
             append("STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):\n\n")
             append("EXECUTIVE_BRIEF:\n")
-            append("[2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.]\n\n")
+            append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
             append("KEY_EVIDENCE:\n")
             append("- **Core Finding:** Concise, rewritten takeaway sentence with specific facts, names, and figures.\n")
             append("- **Context & Details:** Concise, rewritten takeaway sentence.\n")
             append("- **Key Developments:** Concise, rewritten takeaway sentence.\n")
             append("- **Implications:** Concise, rewritten takeaway sentence.\n\n")
             append("KEY_METRICS:\n")
-            append("[Up to 4 concrete numbers/stats from the article, each on its own line as: VALUE :: 2-5 word label. Example: £254m :: Claimed budget savings. NEVER output standalone years like 2025 or 2026 without context. Write NONE if the page has no meaningful figures.]\n\n")
+            append("Up to 4 concrete numbers/stats from the article, each on its own line as: VALUE :: 2-5 word label. Example: £254m :: Claimed budget savings. NEVER output standalone years like 2025 or 2026 without context. Write NONE if the page has no meaningful figures.\n\n")
             append("TRUTH_AUDIT:\n")
-            append("SCORE: [Integer 0-100]\n")
-            append("VERDICT: [Short clear verdict, e.g. Verified Reporting / Credible Editorial / Single-Source Report / Opinion & Commentary / Unverified Claim]\n")
-            append("BIAS: [2-3 words, e.g. Objective Reporting / Analytical / Left-Leaning Editorial / Right-Leaning Editorial / Opinionated]\n")
-            append("BIAS_POSITION: [Integer 0-100 where 0=Far Left, 25=Center-Left, 50=Center/Neutral, 75=Center-Right, 100=Far Right]\n")
-            append("SENSATIONALISM: [Integer 0-100 representing clickbait or emotional framing intensity; 0=calm factual, 100=extreme sensationalism]\n")
-            append("LAYER1_DOMAIN: [1-2 concise sentences assessing the publisher/platform authenticity and whether it is original reporting or an aggregator.]\n")
-            append("LAYER2_STANCE: [1-2 concise sentences assessing tone, framing, loaded language, or balance.]\n")
-            append("LAYER3_EVIDENCE: [1-2 concise sentences assessing data, named sources, research, and external corroboration.]\n")
-            append("COUNTER_PERSPECTIVE: [1-2 concise objective sentences presenting the strongest opposing viewpoint, rebuttal, or alternative interpretation — or NONE if purely technical/factual.]\n")
-            append("WHATS_MISSING: [1 concise sentence noting any missing perspective, official response, or pending data — or NONE if thorough.]\n")
-            append("AI_PROBABILITY: [Integer 0-100 indicating likelihood this text is synthetic AI generated vs authentic human reporting]\n")
-            append("AI_VERDICT: [Short verdict: Human-Authored Journalism / Mixed Human-AI Editorial / High Probability AI Content / Press Release Formula]\n")
-            append("AI_EXPLANATION: [1-2 concise sentences assessing stylistic markers, sentence burstiness, presence of original quotes/interviews, repetitive AI transition clichés, and authentic journalistic voice.]\n")
-            append("VISUAL_ENTITIES: [Up to 4 key people, organizations, places, or products from the story separated by | for photo lookup, e.g. Nigel Farage | Reform UK | Elon Musk]\n\n")
+            append("SCORE: Integer 0-100\n")
+            append("VERDICT: Short clear verdict, e.g. Verified Reporting / Credible Editorial / Single-Source Report / Opinion & Commentary / Unverified Claim\n")
+            append("BIAS: 2-3 words, e.g. Objective Reporting / Analytical / Left-Leaning Editorial / Right-Leaning Editorial / Opinionated\n")
+            append("BIAS_POSITION: Integer 0-100 where 0=Far Left, 25=Center-Left, 50=Center/Neutral, 75=Center-Right, 100=Far Right\n")
+            append("SENSATIONALISM: Integer 0-100 representing clickbait or emotional framing intensity; 0=calm factual, 100=extreme sensationalism\n")
+            append("LAYER1_DOMAIN: 1-2 concise sentences assessing the publisher/platform authenticity and whether it is original reporting or an aggregator.\n")
+            append("LAYER2_STANCE: 1-2 concise sentences assessing tone, framing, loaded language, or balance.\n")
+            append("LAYER3_EVIDENCE: 1-2 concise sentences assessing data, named sources, research, and external corroboration.\n")
+            append("COUNTER_PERSPECTIVE: 1-2 concise objective sentences presenting the strongest opposing viewpoint, rebuttal, or alternative interpretation — or NONE if purely technical/factual.\n")
+            append("WHATS_MISSING: 1 concise sentence noting any missing perspective, official response, or pending data — or NONE if thorough.\n")
+            append("AI_PROBABILITY: Integer 0-100 indicating likelihood this text is synthetic AI generated vs authentic human reporting\n")
+            append("AI_VERDICT: Short verdict: Human-Authored Journalism / Mixed Human-AI Editorial / High Probability AI Content / Press Release Formula\n")
+            append("AI_EXPLANATION: 1-2 concise sentences assessing stylistic markers, sentence burstiness, presence of original quotes/interviews, repetitive AI transition clichés, and authentic journalistic voice.\n")
+            append("VISUAL_ENTITIES: Up to 4 key people, organizations, places, or products from the story separated by | for photo lookup, e.g. Nigel Farage | Reform UK | Elon Musk\n\n")
             append("SUGGESTED_FOLLOWUPS:\n")
-            append("[Specific curious question 1] | [Specific curious question 2] | [Specific curious question 3]\n\n")
+            append("Question 1 | Question 2 | Question 3\n")
+            append("(Write 3 natural, specific questions separated by | — NEVER wrap questions in [square brackets] or quotes.)\n\n")
             append("Strictly ZERO emojis anywhere in your response.")
         }
 
@@ -480,10 +484,12 @@ object FokkAiEngine {
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
-            append("   - NEVER fabricate, invent, or guess unverified figures, final match scorelines (e.g., 1-0, 2-1, win/loss/draw), player rosters, medical/injury dates, election outcomes, or future events.\n")
+            append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
+            append("   - PREMISE VERIFICATION LOCK (CRITICAL): NEVER assume a claimed breaking event, accident, disaster, death, attack, or viral rumor in the user's question actually happened unless LIVE WEB SOURCES explicitly report and confirm that exact event. If LIVE WEB SOURCES are empty or do NOT confirm the event, state clearly upfront: \"There are no verified news reports or official sources confirming this incident.\" Do NOT invent timelines, dates, casualties, official investigations, or agency responses.\n")
+            append("   - STRICT SOURCE & CITATION INTEGRITY (CRITICAL): NEVER stitch together unrelated sources (such as a generic university police page, DOT traffic patrol, or state health database) to fabricate a connection to a claimed event. Only cite `[n]` after a claim if source `[n]` in LIVE WEB SOURCES explicitly states that exact fact. If a source is irrelevant to the question, ignore it completely.\n")
             append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess who won, lost, or drew or invent a scoreline unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.\n")
-            append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory (e.g. never guess which movies an actor/composer worked on) unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
-            append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge.\n")
+            append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
             append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
@@ -537,7 +543,7 @@ object FokkAiEngine {
                 append("- INLINE CITATIONS: Cite live sources naturally inline like [1] or [2] immediately after a supported fact. Never dump standalone bracket rows like '[1] [2] [3]' on their own line.\n")
             }
             append("- FORMAT: Use crisp markdown (`###` section headers, **bold key phrases**, clean bullet points). Strictly ZERO emojis.\n")
-            append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by |")
+            append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
@@ -579,7 +585,7 @@ object FokkAiEngine {
                         .replace("**", "")
                         .replace("__", "")
                         .replace("`", "")
-                        .trim('*', ' ', '"')
+                        .trim('*', ' ', '"', '[', ']')
                 }
                 .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
@@ -859,7 +865,7 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.25)
+                    put("temperature", 0.1)
                     put("maxOutputTokens", 2400)
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
@@ -969,7 +975,7 @@ object FokkAiEngine {
             val body = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 2400)
-                put("temperature", 0.25)
+                put("temperature", 0.1)
                 if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
                 }
@@ -1004,12 +1010,7 @@ object FokkAiEngine {
                     val message = choices.getJSONObject(0).optJSONObject("message") ?: return Triple("", code, "")
 
                     val rawContent = message.optString("content", "").trim()
-                    val text = when {
-                        rawContent.isNotBlank() && rawContent != "null" -> rawContent
-                        message.optString("reasoning", "").trim().let { it.isNotBlank() && it != "null" } ->
-                            message.optString("reasoning", "").trim()
-                        else -> message.optString("reasoning_content", "").trim()
-                    }
+                    val text = if (rawContent.isNotBlank() && rawContent != "null") rawContent else ""
                     if (text.isBlank() || text == "null") {
                         Triple("", code, "")
                     } else {
@@ -1333,7 +1334,14 @@ object FokkAiEngine {
         val mainBody = splitFollowups[0].trim()
         val followUps = if (splitFollowups.size > 1) {
             splitFollowups[1].trim().split(Regex("[|\n]"))
-                .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+                .map {
+                    it.trim()
+                        .replace(Regex("""^[-*•\d.)\s]+"""), "")
+                        .replace("**", "")
+                        .replace("__", "")
+                        .replace("`", "")
+                        .trim('*', ' ', '"', '[', ']')
+                }
                 .filter { it.isNotBlank() && it.length > 8 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
         } else {
