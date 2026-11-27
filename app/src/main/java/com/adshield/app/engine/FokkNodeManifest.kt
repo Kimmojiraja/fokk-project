@@ -58,8 +58,10 @@ object FokkNodeManifest {
         Thread(r, "fokk-manifest-worker").also { it.isDaemon = true }
     }
     private var appPrefs: SharedPreferences? = null
+    private var appContext: Context? = null
     private var cachedNodes: List<FokkTunnelEngine.PrivacyNode> = emptyList()
     private var cachedIngress: List<FokkTunnelEngine.PrivacyNode> = emptyList()
+    private var cachedEdgeUrls: List<String> = emptyList()
     private val cacheExpiry = AtomicLong(0L)
     private val lastForceRefresh = AtomicLong(0L)
 
@@ -72,6 +74,9 @@ object FokkNodeManifest {
     @Volatile private var activeFetchLatch: CountDownLatch? = null
 
     fun init(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
         if (appPrefs == null) {
             appPrefs = context.applicationContext.getSharedPreferences(PREFS_CACHE, Context.MODE_PRIVATE)
             val savedRaw = appPrefs?.getString(KEY_CACHED_RAW_JSON, null)
@@ -81,12 +86,24 @@ object FokkNodeManifest {
                     Log.i(TAG, "Restored ${cachedNodes.size} cached relays from local disk")
                 }
             }
+            // Tier-3 cold-start bootstrap from bundled APK asset if disk cache is empty
+            if (cachedNodes.isEmpty()) {
+                val assetRaw = runCatching {
+                    context.applicationContext.assets.open("nodes_manifest.json")
+                        .bufferedReader().use { it.readText() }
+                }.getOrNull()
+                if (!assetRaw.isNullOrBlank() && parseAndVerify(assetRaw, persistToDisk = false)) {
+                    cacheExpiry.set(0L)
+                    Log.i(TAG, "Loaded ${cachedNodes.size} bootstrap relays from bundled manifest asset")
+                }
+            }
         }
         refreshIfNeeded()
     }
 
     fun getNodes(): List<FokkTunnelEngine.PrivacyNode> = lock.read { cachedNodes }
     fun getIngressNodes(): List<FokkTunnelEngine.PrivacyNode> = lock.read { cachedIngress }
+    fun getEdgeUrls(): List<String> = lock.read { cachedEdgeUrls }
 
     fun refreshIfNeeded() {
         if (System.currentTimeMillis() < cacheExpiry.get() && cachedNodes.isNotEmpty()) return
@@ -284,9 +301,19 @@ object FokkNodeManifest {
 
             if (nodes.isEmpty()) return false
 
+            val edgeList = mutableListOf<String>()
+            val edgeArray = json.optJSONArray("edge_urls")
+            if (edgeArray != null) {
+                for (i in 0 until edgeArray.length()) {
+                    val u = edgeArray.optString(i, "").trim()
+                    if (u.startsWith("https://")) edgeList.add(u)
+                }
+            }
+
             lock.write {
                 cachedNodes = nodes
                 cachedIngress = ingress
+                if (edgeList.isNotEmpty()) cachedEdgeUrls = edgeList
             }
             lastIssuedAt = issuedAt
             lastVerifiedSigned = isRealSigningKeyConfigured() && json.optBoolean("signed", false)

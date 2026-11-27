@@ -32,6 +32,17 @@ object VpnEngine {
     const val KEY_HOME_BASE_HOST = "vpn_home_base_host"
     const val KEY_HOME_BASE_PORT = "vpn_home_base_port"
     const val KEY_HOME_BASE_TOKEN = "vpn_home_base_token"
+    const val KEY_EDGE_WORKER_URL = "vpn_edge_worker_url"
+
+    fun getEdgeWorkerUrl(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_EDGE_WORKER_URL, "").orEmpty().trim()
+    }
+
+    fun setEdgeWorkerUrl(context: Context, url: String) {
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_EDGE_WORKER_URL, url.trim()).apply()
+    }
 
     fun getHomeBaseConfig(context: Context): Triple<String, Int, String> {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
@@ -134,14 +145,32 @@ object VpnEngine {
     fun measureCircuitLatencyMs(): Long {
         val port = FokkTunnelEngine.localPort
         if (port <= 0 || !FokkTunnelEngine.isTunnelRunning()) return -1L
+        if (FokkTunnelEngine.lastRouteError.isNotBlank()) return -1L
+        val reported = FokkTunnelEngine.activeLatencyMs
+        if (reported > 0L) return reported
+        val proberBest = FokkNodeProber.bestLatencyMs
+        if (FokkTunnelEngine.activeHopMode != "SMART_CLOAK" && proberBest > 0L) return proberBest
         val start = System.nanoTime()
         return try {
             java.net.Socket().use { s ->
-                s.connect(InetSocketAddress("127.0.0.1", port), 1000)
+                val target = if (FokkTunnelEngine.activeHopMode == "SMART_CLOAK") {
+                    InetSocketAddress("1.1.1.1", 443)
+                } else {
+                    InetSocketAddress("127.0.0.1", port)
+                }
+                s.connect(target, 1500)
             }
             ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
         } catch (_: Exception) {
             -1L
+        }
+    }
+
+    fun rotateActiveCircuit(context: Context, onComplete: ((Boolean, String) -> Unit)? = null) {
+        executor.execute {
+            FokkTunnelEngine.rotateCircuit()
+            val mode = getActiveMode(context)
+            onComplete?.invoke(true, "Rotated ${mode.title} to a fresh relay route")
         }
     }
 
@@ -688,6 +717,11 @@ object VpnEngine {
                     configBuilder.addBypassRule("*.duckduckgo.com")
                     configBuilder.addBypassRule("*.ecosia.org")
                     configBuilder.addBypassRule("*.startpage.com")
+                }
+
+                getBypassedDomains(context).forEach { domain ->
+                    configBuilder.addBypassRule(domain)
+                    configBuilder.addBypassRule("*.$domain")
                 }
 
                 val config = configBuilder

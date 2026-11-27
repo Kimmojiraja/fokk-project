@@ -14,10 +14,10 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 object FokkCircuitManager {
     private const val TAG = "FokkCircuitManager"
-    private const val TARGET_POOL_SIZE = 5
-    private const val MAX_IDLE_POOL_AGE_MS = 45_000L
-    private const val BUILD_CONNECT_TIMEOUT_MS = 3_500
-    private const val BUILD_IO_TIMEOUT_MS = 4_000
+    private const val TARGET_POOL_SIZE = 3
+    private const val MAX_IDLE_POOL_AGE_MS = 35_000L
+    private const val BUILD_CONNECT_TIMEOUT_MS = 2_500
+    private const val BUILD_IO_TIMEOUT_MS = 2_800
 
     data class Circuit(
         val socket: Socket,
@@ -86,7 +86,10 @@ object FokkCircuitManager {
         }
     }
 
+    fun hasWarmCircuit(): Boolean = pool.any { it.isAlive() }
+
     private fun triggerRebuildIfNeeded() {
+        if (NodeRegistry.getBestIngress().isEmpty()) return
         val aliveInPool = pool.count { it.isAlive() }
         val needed = TARGET_POOL_SIZE - aliveInPool
         if (needed > 0 && running.get()) {
@@ -207,13 +210,21 @@ object FokkCircuitManager {
         }
     }
 
+    fun forceRotate(region: String) {
+        drainPool()
+        currentRegion = region
+        if (running.get() && NodeRegistry.getBestIngress().isNotEmpty()) {
+            repeat(TARGET_POOL_SIZE) { buildExecutor.submit { buildAndAdd() } }
+        }
+    }
+
     fun connectCircuitTo(
         circuit: Circuit,
         targetHost: String,
         targetPort: Int
     ): Socket? {
         return try {
-            circuit.socket.soTimeout = 4_000
+            circuit.socket.soTimeout = 2_500
             val ok = if (circuit.egress.isHttpConnect) {
                 FokkTunnelEngine.performHttpConnect(circuit.socket, targetHost, targetPort, circuit.egress)
             } else {

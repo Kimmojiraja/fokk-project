@@ -72,19 +72,20 @@ object NodeRegistry {
             }
             contPool.ifEmpty { all }
         }
-        return pool.filter { isAlive(it) }.sortedBy { getLatency(it) }.ifEmpty { pool }
+        val alive = pool.filter { isAlive(it) }.sortedBy { getLatency(it) }
+        return alive.ifEmpty { pool.sortedBy { getLatency(it) } }
     }
 
+    /**
+     * Returns ONLY verified dual-hop ingress relays (`ingress_relay == true`).
+     * Never falls back to arbitrary SOCKS5 proxies that do not support chaining
+     * (which caused 8-12s stalls on failed 2-hop chains).
+     */
     fun getBestIngress(excludeHosts: Set<String> = emptySet()): List<FokkTunnelEngine.PrivacyNode> {
-        val manifestIngress = FokkNodeManifest.getIngressNodes()
-        val pool = if (manifestIngress.isNotEmpty()) {
-            manifestIngress
-        } else {
-            allNodes().filter { !it.isHttpConnect }
-        }
+        val pool = FokkNodeManifest.getIngressNodes()
         if (pool.isEmpty()) return emptyList()
         val alive = pool.filter { it.host !in excludeHosts && isAlive(it) }.sortedBy { getLatency(it) }
-        return alive.ifEmpty { pool.filter { it.host !in excludeHosts }.ifEmpty { pool } }
+        return alive.ifEmpty { pool.filter { it.host !in excludeHosts } }
     }
 
     fun getAllNodes(): List<FokkTunnelEngine.PrivacyNode> = allNodes()
