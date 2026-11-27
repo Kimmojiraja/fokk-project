@@ -233,6 +233,30 @@ object FokkSearchAggregator {
      * Strips conversational filler, extracts core substantive keywords without dropping
      * short terms, and generates multi-faceted natural and distilled search queries.
      */
+    private fun extractComparisonEntities(query: String): List<String> {
+        val clean = query
+            .replace(Regex("""['’]s\b"""), "")
+            .replace(Regex("""[?!.,;()]+"""), " ")
+        val stopWords = setOf(
+            "How", "What", "Which", "Who", "Why", "When", "Where", "Does", "Do", "Did", "Is", "Are",
+            "Compare", "Compared", "Comparison", "Versus", "Current", "Performance", "Statistically",
+            "Stats", "Other", "Like", "Premier", "League", "Wingers", "Players", "Between", "The",
+            "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From", "Better", "Best"
+        )
+        val entities = mutableListOf<String>()
+        val nameRegex = Regex("""\b([A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,2})\b""")
+        for (m in nameRegex.findAll(clean)) {
+            val candidate = m.groupValues[1].trim()
+            val words = candidate.split(Regex("""\s+""")).filter { !stopWords.contains(it) }
+            val cleaned = words.joinToString(" ").trim()
+            if (cleaned.length >= 3 && !entities.any { it.equals(cleaned, ignoreCase = true) }) {
+                entities.add(cleaned)
+                if (entities.size >= 3) break
+            }
+        }
+        return entities
+    }
+
     fun extractSearchQueries(rawQuery: String): List<String> {
         val q = rawQuery.trim()
         if (q.isBlank()) return emptyList()
@@ -378,7 +402,10 @@ object FokkSearchAggregator {
                 .containsMatchIn(qLower)
             val isLiveTodayIntent = isMatchupQuery || Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
                 .containsMatchIn(qLower)
-            val isGuideOrListIntent = !isNewsIntent && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
+            val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better than|difference between)\b""")
+                .containsMatchIn(qLower)
+            val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
+            val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
 
             val effectivePrimaryQuery = if (isMatchupQuery && !qLower.contains("score") && !qLower.contains("result")) {
@@ -396,6 +423,16 @@ object FokkSearchAggregator {
             }
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
+            val comparisonDeferreds = if (comparisonEntities.size >= 2) {
+                val contextHint = when {
+                    Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
+                    Regex("""\b(price|battery|camera|specs|benchmark|performance)\b""").containsMatchIn(qLower) -> "specs price review"
+                    else -> "stats overview"
+                }
+                comparisonEntities.take(3).map { entity ->
+                    entity to async { fetchDuckDuckGoHtml("$entity $contextHint", max = 3, freshOnly = isLiveTodayIntent) }
+                }
+            } else emptyList()
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
@@ -405,6 +442,9 @@ object FokkSearchAggregator {
             val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList())
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
+            val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
+                entity to runCatching { def.await() }.getOrDefault(emptyList())
+            }
 
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
@@ -436,6 +476,7 @@ object FokkSearchAggregator {
 
                 if (strictRelevance && topicKeywords.isNotEmpty()) {
                     val minCoreRequired = when {
+                        comparisonEntities.size >= 2 -> 1
                         coreKeywords.size >= 4 -> 2
                         coreKeywords.isNotEmpty() -> 1
                         else -> 0
@@ -516,6 +557,9 @@ object FokkSearchAggregator {
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = true) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
+            }
+            comparisonEntityResults.forEach { (_, list) ->
+                list.take(2).forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = false) }
             }
 
             wikiResults.forEach { w ->
