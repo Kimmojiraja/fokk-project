@@ -402,6 +402,9 @@ object FokkSearchAggregator {
             if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
                 feeds.add("NBA" to "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard")
             }
+            if (Regex("""\b(isl|indian super league|indian football)\b""").containsMatchIn(qLower) || qLower.contains("live sports") || qLower.contains("sports scores")) {
+                feeds.add("ISL" to "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard")
+            }
             feeds.take(5).forEach { (leagueName, ep) ->
                 runCatching {
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
@@ -684,8 +687,10 @@ object FokkSearchAggregator {
                 if (normDomain == normalizedPageHost && normalizedPageHost.isNotBlank()) return
                 if (isBlockedDomain(normDomain)) return
 
-                val count = domainCounts.getOrDefault(normDomain, 0)
-                if (count >= 2) return
+                val domainCount = domainCounts.getOrDefault(normDomain, 0)
+                // For comparison queries allow up to 3 per domain (each entity may need its own stats page)
+                val domainCap = if (comparisonEntities.size >= 2) 3 else 2
+                if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                 if (haystack.contains("products, competitors, financials") ||
@@ -769,7 +774,7 @@ object FokkSearchAggregator {
                 score += recencyBoost
 
                 seenUrls.add(normUrl)
-                domainCounts[normDomain] = count + 1
+                domainCounts[normDomain] = domainCount + 1
                 candidates.add(Triple(src, score, keywordHits))
             }
 
@@ -1369,7 +1374,12 @@ object FokkSearchAggregator {
         try {
             val formBody = buildString {
                 append("q=").append(Uri.encode(query))
-                if (freshOnly) append("&df=w")
+                // For "today/live" intent use df=d (last day); for general fresh use df=w (last week)
+                if (freshOnly) {
+                    val qL = query.lowercase(Locale.ROOT)
+                    val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate|score|scores)\b""").containsMatchIn(qL)
+                    append(if (isTodayStrict) "&df=d" else "&df=w")
+                }
             }
             val postData = formBody.toByteArray(StandardCharsets.UTF_8)
             val searchUrl = "https://lite.duckduckgo.com/lite/"

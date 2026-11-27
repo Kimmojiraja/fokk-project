@@ -316,6 +316,10 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
+        // Strip robotic AI preamble openers that leak through despite prompt instructions
+        s = s.replace(Regex("""(?im)^Based on (the provided |the |)(live web sources?|sources?|data|context|information)[,.]?\\s*"""), "")
+        s = s.replace(Regex("""(?im)^According to (the )?(provided )?(sources?|data|live sources?|web sources?)[,.]?\\s*"""), "")
+        s = s.replace(Regex("""(?im)^In (the |)(data|information) publicly available[,.]?\\s*"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
@@ -377,9 +381,11 @@ object FokkAiEngine {
                 append("\n")
             }
 
+            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article.\n\n")
             append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
             append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
-            append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n\n")
+            append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n")
+            append("- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.\n\n")
             append("STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):\n\n")
             append("EXECUTIVE_BRIEF:\n")
             append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
