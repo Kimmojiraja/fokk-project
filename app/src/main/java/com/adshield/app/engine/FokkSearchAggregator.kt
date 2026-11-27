@@ -595,6 +595,18 @@ object FokkSearchAggregator {
                     variants.add(squadQuery)
                 }
             }
+
+            // 6. Song lyrics / quote lookup expansion (pulls actual verbatim lyrics instead of news commentary)
+            val isLyricsInquiry = keywords.any { it == "lyric" || it == "lyrics" || it == "chorus" || it == "verse" }
+            if (isLyricsInquiry && keywords.size >= 2) {
+                val songTokens = keywords.filterNot { it in setOf("iconic", "memorable", "most", "best", "famous", "lyric", "lyrics", "chorus", "verse", "meaning", "explain") }
+                if (songTokens.isNotEmpty()) {
+                    val lyricTarget = "${songTokens.joinToString(" ")} lyrics"
+                    if (!variants.contains(lyricTarget)) {
+                        variants.add(0, lyricTarget)
+                    }
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
