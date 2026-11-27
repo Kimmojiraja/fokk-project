@@ -14877,7 +14877,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 title = item.title,
                                 sourceUrl = item.sourceUrl,
                                 sourceDomain = Uri.parse(item.sourceUrl).host?.removePrefix("www.") ?: "Wikipedia",
-                                onOpenSource = { openSourceAction() }
+                                onOpenSource = { _ -> openSourceAction() }
                             )
                         } else {
                             openSourceAction()
@@ -15444,7 +15444,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 title = FokkSearchAggregator.cleanPublisherName(dom),
                                                 sourceUrl = targetUrl,
                                                 sourceDomain = dom,
-                                                onOpenSource = { openSourcePage() }
+                                                onOpenSource = { _ -> openSourcePage() }
                                             )
                                         }
                                     }
