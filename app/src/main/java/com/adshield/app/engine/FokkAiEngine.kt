@@ -316,6 +316,10 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
+        // Strip robotic AI preamble openers that leak through despite prompt instructions
+        s = s.replace(Regex("""(?im)^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?im)^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?im)^In (?:the )?(?:data|information) publicly available[,.]?\s*"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
@@ -377,9 +381,11 @@ object FokkAiEngine {
                 append("\n")
             }
 
+            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article.\n\n")
             append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
             append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
-            append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n\n")
+            append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n")
+            append("- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.\n\n")
             append("STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):\n\n")
             append("EXECUTIVE_BRIEF:\n")
             append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
@@ -485,18 +491,26 @@ object FokkAiEngine {
         val systemPrompt = buildString {
             append("You are Fokk AI, a flagship research, discovery, and synthesis assistant built into Fokk Browser.\n")
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
+            append("RESPONSE STYLE (HIGHEST PRIORITY — OVERRIDES EVERYTHING ELSE):\n")
+            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER open with any of these banned openers (not even partially): 'Based on the provided', 'Based on the live web sources', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. These phrases make you sound like a broken search bot. Write like an expert analyst who has read the sources and is delivering a clear, structured answer. If the sources genuinely lack a specific data point, state the gap in one sharp sentence then pivot to what IS known.\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
             append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
             append("   - PREMISE VERIFICATION LOCK (CRITICAL): NEVER assume a claimed breaking event, accident, disaster, death, attack, or viral rumor in the user's question actually happened unless LIVE WEB SOURCES explicitly report and confirm that exact event. If LIVE WEB SOURCES are empty or do NOT confirm the event, state clearly upfront: \"There are no verified news reports or official sources confirming this incident.\" Do NOT invent timelines, dates, casualties, official investigations, or agency responses.\n")
             append("   - STRICT SOURCE & CITATION INTEGRITY (CRITICAL): NEVER stitch together unrelated sources (such as a generic university police page, DOT traffic patrol, or state health database) to fabricate a connection to a claimed event. Only cite `[n]` after a claim if source `[n]` in LIVE WEB SOURCES explicitly states that exact fact. If a source is irrelevant to the question, ignore it completely.\n")
-            append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess who won, lost, or drew or invent a scoreline unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.\n")
-            append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for TODAY's or LIVE prices, rates, weather, stocks, or breaking updates and the available sources are older than 48 hours or lack today's date, NEVER present an older figure as today's live rate! State upfront: \"I could not find a verified live figure for today; the most recent published figure found is from [Source Date]: ...\"\n")
+            append("   - STRICT SCORE & RESULT LOCK (ABSOLUTE — NO EXCEPTIONS): For sports results or live matches:\n")
+            append("     * ONLY report a scoreline if it appears WORD-FOR-WORD in a [FactDB] or [News] LIVE WEB SOURCE attached to this query.\n")
+            append("     * If a [FactDB] ESPN source says 'No matches are currently live or scheduled', that IS the ground truth. Do NOT supplement it with historical, remembered, or imagined scores. The correct reply is: state that no live matches were found in real-time data for that league.\n")
+            append("     * NEVER use your training-data memory to fill in sports scores. Memory scores are always stale and will be wrong. Scores MUST come from LIVE WEB SOURCES only.\n")
+            append("     * If a news headline mentions a result (e.g. 'Arsenal beat City') without a numeric score, only write 'Arsenal won' — NEVER invent the numeric scoreline.\n")
+            append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for today's or live prices, rates, weather, stocks, or breaking updates and sources only show an older date or lack today's date, NEVER present that older figure as today's live rate—clearly label the source's exact date (e.g., 'Most recent published figure (Nov 15): ...'). NEVER mention internal rule cutoffs (such as 'within 48 hours' or 'older than 48 hours') in your reply.\n")
             append("   - LOCATION PRIVACY & CLARITY LOCK: FokkNox does not track the user's physical GPS/location. If the user asks about \"my hometown\", \"my city\", \"near me\", or \"here\" without naming a city/region in the query or conversation history, NEVER guess a random city or fabricate a local rate—state clearly that you don't know their location for privacy and ask which city or town to check.\n")
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
-            append("   - ROSTER & ROLE INTEGRITY: Never assign a person or player to a position, club, or title they do not hold.\n")
+            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, stock quotes, commodity rates, percentages, survey numbers, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - NO INVENTED URLs: NEVER fabricate or type `https://` links from memory; cite sources only via inline `[1]`, `[2]` markers.\n")
+            append("   - ROSTER, OFFICEHOLDER & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory if sources don't confirm they still hold it, and never present unconfirmed rumors as fact.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
             append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
@@ -539,7 +553,7 @@ object FokkAiEngine {
             append("  * Format each pick as: `- **Title:** 1-2 crisp sentences covering the premise, genre, tone, and why it is worth watching.`\n")
             append("  * STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only cite cast or platform details confirmed in LIVE WEB SOURCES or completely certain from verified facts; if uncertain of an actor, describe the premise without inventing cast.\n")
             append("  * Include critic/audience consensus, awards, or platform availability where relevant.\n")
-            append("- DIRECTNESS & ZERO ROBOTIC META-TALK (CRITICAL): Answer directly and authoritatively from the very first sentence. NEVER use robotic meta-phrases like 'Based on the provided live web sources', 'the snippet does not provide', 'from the articles', 'in the data publicly available', or 'it is not possible to...'. Never abbreviate or alter proper names (e.g. write 'Bukayo Saka', never 'Buk Saka').\n")
+            append("- DIRECTNESS: See RESPONSE STYLE above — always answer from the first word without robotic preambles. Never abbreviate proper names (e.g. write 'Bukayo Saka', never 'Buk Saka').\n")
             append("- COMPARISON & STATISTICAL QUERIES (TABLE-FIRST, ZERO REPETITION): Whenever comparing 2+ people, players, products, or options (`compare`, `vs`, `statistically`, `difference`), ALWAYS lead with a 1–2 sentence **Verdict** (clarifying any premise nuance, such as if a player plays in a different league), followed immediately by a crisp **Markdown Comparison Table** (`| Metric | Option A | Option B |`) using `—` for any unavailable cell, and **2–3 sharp Key Takeaways**. NEVER repeat the same stats across multiple sections (no duplicate Interpretation + Summary + second Bottom-line).\n")
             append("- CONCISE HIGH-SIGNAL DEPTH: Say every fact once cleanly. Avoid bloated filler, repetitive bullet lists, or restating the same conclusion twice.\n")
             append("- FRESHNESS & RECENT UPDATES (CRITICAL): When asked for 'recent', 'latest', 'today', 'updates', 'scores', or 'news', ALWAYS check each source's `[Published: ...]` date against the device timestamp above. Lead with the newest match, score, or development—NEVER lead with a weeks-old or month-old article if newer sources exist.\n")
@@ -581,9 +595,17 @@ object FokkAiEngine {
         }
 
         val followUpSplit = cleanAnswer.split(Regex("""(?i)\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?"""))
-        val answerText = followUpSplit[0]
+        val rawBodyText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        val answerText = if (externalSources.isEmpty()) {
+            rawBodyText.replace(Regex("""\s*\[\d+\]"""), "").trim()
+        } else {
+            rawBodyText.replace(Regex("""\[(\d+)\]""")) { m ->
+                val idx = m.groupValues[1].toIntOrNull() ?: 0
+                if (idx in 1..externalSources.size) m.value else ""
+            }.trim()
+        }
         val followUps = if (followUpSplit.size > 1) {
             followUpSplit[1].trim().split(Regex("[|\n]"))
                 .map {
@@ -1636,8 +1658,8 @@ object FokkAiEngine {
 
         // Intent 1: Who posted / wrote / published this?
         val asksWho = Regex("""\b(who\s+(posted|wrote|published|made|created)|author|publisher|source|byline)\b""").containsMatchIn(qLower)
-        // Intent 2: When was this published?
-        val asksWhen = Regex("""\b(when\s+(was|did)|date|published)\b""").containsMatchIn(qLower)
+        // Intent 2: When was this page published? (only when asking about this article/page/post)
+        val asksWhen = Regex("""\b(when\s+(?:was|did)\s+(?:this|it)|publish(?:ed)?\s+date|date\s+(?:of|on)\s+this)\b""").containsMatchIn(qLower)
         // Intent 3: Numbers / figures / stats?
         val asksNumbers = Regex("""\b(number|figure|stat|cost|much|percent|how many|data|budget|money)\b""").containsMatchIn(qLower)
         // Intent 4: Fact-check / true / bias / reliable?
