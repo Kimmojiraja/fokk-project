@@ -147,214 +147,259 @@
                 android:contentDescription="Downloads" />
         </LinearLayout>
 
-        <!-- 2. OPERA-STYLE TOP QUICK ACTIONS: VPN, Shield, Reader, Night Mode -->
+        <!-- 2. FOKKNOX SIGNATURE COMMAND HUB: Ask Fokk AI + Fokk Mesh VPN -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
             android:orientation="horizontal">
 
-            <!-- 1. Fokk VPN Quick Squircle -->
+            <!-- Signature Hero 1: Ask Fokk AI -->
+            <LinearLayout
+                android:id="@+id/btnMenuAskAi"
+                android:layout_width="0dp"
+                android:layout_height="62dp"
+                android:layout_weight="1.22"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/bg_menu_ai_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
+
+                <ImageView
+                    android:id="@+id/imgMenuAskAi"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/ic_fokk_ai_logo"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Fokk AI" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="9dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Ask Fokk AI"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Summarize &amp; verify"
+                        android:textColor="#38BDF8"
+                        android:textSize="10sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Signature Hero 2: Fokk Mesh VPN -->
             <LinearLayout
                 android:id="@+id/btnMenuQuickVpn"
                 android:layout_width="0dp"
-                android:layout_height="86dp"
+                android:layout_height="62dp"
                 android:layout_weight="1"
-                android:layout_marginEnd="3dp"
+                android:layout_marginStart="4dp"
                 android:background="@drawable/bg_menu_squircle"
                 android:clickable="true"
                 android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="6dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="12dp">
 
                 <ImageView
                     android:id="@+id/imgMenuMeshIcon"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:src="@drawable/ic_mesh_shield"
-                    app:tint="#CBD5E1" />
+                    app:tint="#38BDF8" />
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:text="Fokk Mesh"
-                    android:textColor="@color/text_primary"
-                    android:textSize="11.5sp" />
+                    android:layout_marginStart="9dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/textMenuQuickVpnStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Protected"
-                    android:textColor="#9CA3AF"
-                    android:textSize="9.5sp" />
-            </LinearLayout>
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Fokk Mesh"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
 
-            <!-- 2. Ad Blocker Quick Squircle -->
-            <LinearLayout
-                android:id="@+id/btnMenuQuickShield"
-                android:layout_width="0dp"
-                android:layout_height="86dp"
-                android:layout_weight="1"
-                android:layout_marginHorizontal="3dp"
-                android:background="@drawable/bg_menu_squircle"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="6dp">
-
-                <ImageView
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:src="@drawable/ic_shield_check"
-                    app:tint="#CBD5E1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:text="Ad Blocker"
-                    android:textColor="@color/text_primary"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickShieldStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="On"
-                    android:textColor="#9CA3AF"
-                    android:textSize="9.5sp" />
-            </LinearLayout>
-
-            <!-- 3. Reader Quick Squircle -->
-            <LinearLayout
-                android:id="@+id/btnMenuQuickReader"
-                android:layout_width="0dp"
-                android:layout_height="86dp"
-                android:layout_weight="1"
-                android:layout_marginHorizontal="3dp"
-                android:background="@drawable/bg_menu_squircle"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="6dp">
-
-                <ImageView
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:src="@drawable/ic_reader"
-                    app:tint="#CBD5E1" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:text="Reader"
-                    android:textColor="@color/text_primary"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickReaderStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Off"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="9.5sp" />
-            </LinearLayout>
-
-            <!-- 4. Night Mode / Theme Quick Squircle -->
-            <LinearLayout
-                android:id="@+id/btnMenuQuickNight"
-                android:layout_width="0dp"
-                android:layout_height="86dp"
-                android:layout_weight="1"
-                android:layout_marginStart="3dp"
-                android:background="@drawable/bg_menu_squircle"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="6dp">
-
-                <ImageView
-                    android:id="@+id/imgMenuNightIcon"
-                    android:layout_width="26dp"
-                    android:layout_height="26dp"
-                    android:src="@drawable/ic_menu_crescent_moon"
-                    app:tint="#CBD5E1" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickNightTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="5dp"
-                    android:text="Night mode"
-                    android:textColor="@color/text_primary"
-                    android:textSize="11.5sp" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickNightStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Night"
-                    android:textColor="#9CA3AF"
-                    android:textSize="9.5sp" />
+                    <TextView
+                        android:id="@+id/textMenuQuickVpnStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Protected"
+                        android:textColor="#38BDF8"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Ask Fokk AI Full-Width Action Pill -->
+        <!-- 2B. 3-UP PAGE CONTROLS: Ad Blocker, Reader, Night Mode (Distinct Color Coding) -->
         <LinearLayout
-            android:id="@+id/btnMenuAskAi"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:background="@drawable/bg_menu_ai_pill"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="14dp">
+            android:orientation="horizontal">
 
-            <ImageView
-                android:id="@+id/imgMenuAskAi"
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:src="@drawable/ic_fokk_ai_logo"
-                android:scaleType="fitCenter"
-                android:contentDescription="Fokk AI" />
-
+            <!-- 1. Ad Blocker -->
             <LinearLayout
+                android:id="@+id/btnMenuQuickShield"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
+                android:layout_height="56dp"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:layout_marginEnd="3dp"
+                android:background="@drawable/bg_menu_grid_item"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Ask Fokk AI"
-                    android:textColor="@color/text_primary"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_shield_check"
+                    app:tint="#34D399" />
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:text="Intelligent page summary &amp; web analysis"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="10.5sp" />
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Shield"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickShieldStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="On"
+                        android:textColor="#34D399"
+                        android:textSize="10sp" />
+                </LinearLayout>
             </LinearLayout>
 
-            <ImageView
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:src="@drawable/ic_arrow_forward"
-                app:tint="@color/text_secondary" />
+            <!-- 2. Reader Mode -->
+            <LinearLayout
+                android:id="@+id/btnMenuQuickReader"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="3dp"
+                android:background="@drawable/bg_menu_grid_item"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_reader"
+                    app:tint="#38BDF8" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Reader"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickReaderStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Off"
+                        android:textColor="#9CA3AF"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 3. Night Mode / Theme -->
+            <LinearLayout
+                android:id="@+id/btnMenuQuickNight"
+                android:layout_width="0dp"
+                android:layout_height="56dp"
+                android:layout_weight="1"
+                android:layout_marginStart="3dp"
+                android:background="@drawable/bg_menu_grid_item"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
+
+                <ImageView
+                    android:id="@+id/imgMenuNightIcon"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:src="@drawable/ic_menu_crescent_moon"
+                    app:tint="#A78BFA" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/textMenuQuickNightTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Theme"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickNightStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Auto"
+                        android:textColor="#A78BFA"
+                        android:textSize="10sp" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 3. DAILY ESSENTIALS (Unboxed Modern 2-Column Grid) -->
@@ -379,7 +424,7 @@
             <!-- Grid Row 1: New Tab & Private Tab -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_marginBottom="6dp"
                 android:orientation="horizontal">
 
@@ -397,10 +442,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_add"
-                        app:tint="#FFFFFF" />
+                        app:tint="#38BDF8" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -426,10 +471,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_incognito"
-                        app:tint="#FFFFFF" />
+                        app:tint="#A78BFA" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -445,7 +490,7 @@
             <!-- Grid Row 2: Desktop Site & Share -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_marginBottom="6dp"
                 android:orientation="horizontal">
 
@@ -463,10 +508,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_desktop"
-                        app:tint="#FFFFFF" />
+                        app:tint="#818CF8" />
 
                     <TextView
                         android:layout_width="0dp"
@@ -502,10 +547,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_share"
-                        app:tint="#FFFFFF" />
+                        app:tint="#34D399" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -520,7 +565,7 @@
             <!-- Grid Row 3: Add to Home & Add to Shortcuts -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_marginBottom="6dp"
                 android:orientation="horizontal">
 
@@ -538,10 +583,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_home"
-                        app:tint="#FFFFFF" />
+                        app:tint="#FBBF24" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -566,10 +611,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_add"
-                        app:tint="#FFFFFF" />
+                        app:tint="#38BDF8" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -584,7 +629,7 @@
             <!-- Grid Row 4: Translate & Save as PDF -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_marginBottom="6dp"
                 android:orientation="horizontal">
 
@@ -602,10 +647,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_translate"
-                        app:tint="#FFFFFF" />
+                        app:tint="#2DD4BF" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -630,10 +675,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_print"
-                        app:tint="#FFFFFF" />
+                        app:tint="#FB7185" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -648,7 +693,7 @@
             <!-- Grid Row 5: Find in Page & Copy Link -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
@@ -665,10 +710,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_search"
-                        app:tint="#FFFFFF" />
+                        app:tint="#94A3B8" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -693,10 +738,10 @@
                     android:paddingHorizontal="12dp">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_copy"
-                        app:tint="#FFFFFF" />
+                        app:tint="#60A5FA" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -832,48 +877,50 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="6dp"
                 android:layout_marginStart="4dp"
                 android:text="Advanced Pro Suite"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp"
+                android:textSize="11sp"
                 android:textStyle="bold"
                 android:textAllCaps="true"
                 android:letterSpacing="0.06" />
 
-            <!-- Row 1: Dual Screen & Themes -->
+            <!-- Compact 3-Column Pro Suite (Row 1: Dual Screen, Wallpapers, Fokk Summary) -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="74dp"
+                android:layout_height="56dp"
                 android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
+                android:layout_marginBottom="5dp">
 
                 <LinearLayout
                     android:id="@+id/btnToolDualScreen"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_split_deck"
-                        app:tint="#CBD5E1" />
+                        app:tint="#38BDF8" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Dual Screen"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -881,93 +928,97 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginHorizontal="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_image"
-                        app:tint="#CBD5E1" />
+                        app:tint="#A78BFA" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Wallpapers"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 2: Local AI & AI Trap Defuser -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="74dp"
-                android:orientation="horizontal"
-                android:layout_marginBottom="6dp">
 
                 <LinearLayout
                     android:id="@+id/btnToolAiSummary"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginStart="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <TextView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:background="@drawable/bg_menu_ai_badge"
                         android:gravity="center"
                         android:text="AI"
-                        android:textColor="#CBD5E1"
-                        android:textSize="11.5sp"
+                        android:textColor="#38BDF8"
+                        android:textSize="10sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Fokk Summary"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Compact 3-Column Pro Suite (Row 2: AI Defuser, Inspector, DoH Privacy) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:orientation="horizontal"
+                android:layout_marginBottom="5dp">
 
                 <LinearLayout
                     android:id="@+id/btnToolAiBlocker"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
                         android:id="@+id/imgAiBlockerIcon"
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_shield_check"
-                        app:tint="#CBD5E1" />
+                        app:tint="#34D399" />
 
                     <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
@@ -976,54 +1027,49 @@
                             android:layout_height="wrap_content"
                             android:text="AI Defuser"
                             android:textColor="@color/text_secondary"
-                            android:textSize="11sp" />
+                            android:textSize="10.5sp"
+                            android:maxLines="1" />
 
                         <TextView
                             android:id="@+id/textAiBlockerStatus"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="4dp"
+                            android:layout_marginStart="3dp"
                             android:text="ON"
-                            android:textColor="#9CA3AF"
-                            android:textSize="9.5sp"
+                            android:textColor="#34D399"
+                            android:textSize="9sp"
                             android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 3: Page Diagnostics & DNS Shield -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="74dp"
-                android:layout_marginBottom="6dp"
-                android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/btnToolDiagnostics"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginHorizontal="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_code"
-                        app:tint="#CBD5E1" />
+                        app:tint="#FBBF24" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Inspector"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1031,35 +1077,37 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_lock"
-                        app:tint="#CBD5E1" />
+                        app:tint="#2DD4BF" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="DoH Privacy"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
             </LinearLayout>
 
-            <!-- Row 4: Media Sniffer & Read Aloud (TTS) -->
+            <!-- Compact 3-Column Pro Suite (Row 3: Media Grabber, Read Aloud, Scan QR) -->
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="74dp"
-                android:layout_marginBottom="6dp"
+                android:layout_height="56dp"
+                android:layout_marginBottom="5dp"
                 android:orientation="horizontal">
 
                 <LinearLayout
@@ -1067,27 +1115,29 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_video"
-                        app:tint="#CBD5E1" />
+                        app:tint="#FB7185" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Media Grabber"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1095,127 +1145,127 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginHorizontal="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_audio_wave"
-                        app:tint="#CBD5E1" />
+                        app:tint="#818CF8" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Read Aloud"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 5: QR Scanner & Live Sports Scores -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="74dp"
-                android:layout_marginBottom="4dp"
-                android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/btnToolQrScanner"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginStart="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_qr_code"
-                        app:tint="#CBD5E1" />
+                        app:tint="#60A5FA" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Scan QR"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- Compact 3-Column Pro Suite (Row 4: Live Scores, Watch Page, Listen Queue) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginBottom="4dp"
+                android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/btnToolLiveSports"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginEnd="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_globe"
-                        app:tint="#CBD5E1" />
+                        app:tint="#34D399" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Live Scores"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- Row 6: Page Watcher & Listen Later Audio Queue -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="74dp"
-                android:layout_marginBottom="4dp"
-                android:orientation="horizontal">
 
                 <LinearLayout
                     android:id="@+id/btnToolWatchPage"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginHorizontal="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_notifications"
-                        app:tint="#CBD5E1" />
+                        app:tint="#FBBF24" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Watch Page"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
 
                 <LinearLayout
@@ -1223,27 +1273,29 @@
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="4dp"
+                    android:layout_marginStart="3dp"
                     android:background="@drawable/bg_menu_grid_item"
                     android:gravity="center"
                     android:orientation="vertical"
-                    android:padding="8dp"
+                    android:padding="4dp"
                     android:clickable="true"
                     android:focusable="true">
 
                     <ImageView
-                        android:layout_width="26dp"
-                        android:layout_height="26dp"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
                         android:src="@drawable/ic_audio_wave"
-                        app:tint="#CBD5E1" />
+                        app:tint="#38BDF8" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_marginTop="3dp"
                         android:text="Listen Queue"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="10.5sp"
+                        android:maxLines="1"
+                        android:ellipsize="end" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>

@@ -355,6 +355,17 @@ object FokkSearchAggregator {
             .distinct()
             .take(14)
 
+        val genericTemporalOrMetaWords = setOf(
+            "news", "latest", "recent", "recently", "today", "tonight", "yesterday", "breaking",
+            "report", "reports", "reported", "update", "updates", "incident", "details", "confirmed",
+            "verified", "official", "story", "article", "current", "happening", "live", "video",
+            "photo", "photos", "image", "images", "source", "sources", "year", "month", "week",
+            "2023", "2024", "2025", "2026", "2027"
+        )
+        val coreKeywords = topicKeywords.filter { kw ->
+            kw.length >= 3 && !genericTemporalOrMetaWords.contains(kw) && !kw.all { it.isDigit() }
+        }
+
         val finalResults = coroutineScope {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
             val isMatchupQuery = Regex("""\bvs\.?\b""").containsMatchIn(qLower) &&
@@ -412,13 +423,21 @@ object FokkSearchAggregator {
                 ) return
 
                 val keywordHits = topicKeywords.count { kw -> haystack.contains(kw) }
-
-                if (strictRelevance && topicKeywords.isNotEmpty() && src.sourceType != "NEWS") {
-                    val hasHit = topicKeywords.any { kw -> haystack.contains(kw) }
-                    if (!hasHit) return
+                val coreHits = coreKeywords.count { kw ->
+                    Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                        (kw.length >= 5 && haystack.contains(kw))
                 }
 
-                var score = baseScore + (keywordHits * 10)
+                if (strictRelevance && topicKeywords.isNotEmpty()) {
+                    val minCoreRequired = when {
+                        coreKeywords.size >= 4 -> 2
+                        coreKeywords.isNotEmpty() -> 1
+                        else -> 0
+                    }
+                    if (coreHits < minCoreRequired || keywordHits == 0) return
+                }
+
+                var score = baseScore + (coreHits * 18) + (keywordHits * 8)
                 if (isReputableDomain(normDomain)) score += 35
                 if (src.sourceType == "NEWS") score += if (isGuideOrListIntent) 5 else 25
                 if (src.sourceType == "ENCYCLOPEDIA") score += 25
@@ -460,27 +479,35 @@ object FokkSearchAggregator {
             }
 
             if (isGuideOrListIntent) {
-                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = false) }
-                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = false) }
+                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = true) }
+                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
                 googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
             } else {
                 googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = true) }
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = true) }
-                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = false) }
-                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = false) }
+                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
+                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
             }
 
             wikiResults.forEach { w ->
                 val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
-                val hasHit = topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+                val hasHit = if (coreKeywords.isNotEmpty()) {
+                    coreKeywords.any { kw -> haystack.contains(kw) }
+                } else {
+                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+                }
                 if (hasHit) {
                     evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
                 }
             }
             wikidataResults.forEach { wd ->
                 val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
-                val hasHit = topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+                val hasHit = if (coreKeywords.isNotEmpty()) {
+                    coreKeywords.any { kw -> haystack.contains(kw) }
+                } else {
+                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+                }
                 if (hasHit) {
                     evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
                 }
@@ -510,7 +537,7 @@ object FokkSearchAggregator {
                     (isGuideOrListIntent || isIndependentQuery || isInternalPage || pageTitle.isBlank())
                 if (afterNewsCount < minNeeded && canUseTavily) {
                     val tavilyResults = runCatching { fetchTavilySearch(cleanQuery, max = 4) }.getOrDefault(emptyList())
-                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 65, strictRelevance = false) }
+                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 65, strictRelevance = true) }
                 }
             }
 

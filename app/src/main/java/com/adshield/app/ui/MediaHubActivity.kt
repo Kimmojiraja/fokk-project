@@ -192,7 +192,8 @@ data class AiChatTurn(
     val sources: List<BrowserSearchResult>,
     val followUps: List<String>,
     val pageSourceHost: String = "",
-    val pageSourceUrl: String = ""
+    val pageSourceUrl: String = "",
+    val attachedImagePath: String = ""
 )
 
 data class AiChatSession(
@@ -1145,6 +1146,26 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val sources = when (normRegion) {
                     "uk" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/uk/sport/rss", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/uk/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("The Independent", "https://www.independent.co.uk/life-style/rss", "lifestyle"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/games/rss", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/rss.xml", "trending"),
+                            NewsFeedSource("Sky News", "https://feeds.skynews.com/feeds/rss/home.xml", "trending"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/uk/rss", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", "tech"),
                             NewsFeedSource("The Guardian", "https://www.theguardian.com/technology/rss", "tech"),
@@ -1173,6 +1194,26 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     }
                     "in" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("NDTV Sports", "https://feeds.feedburner.com/ndtvsports-latest", "sports"),
+                            NewsFeedSource("The Hindu", "https://www.thehindu.com/sport/feeder/default.rss", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Hindu", "https://www.thehindu.com/life-and-style/feeder/default.rss", "lifestyle"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/2886704.cms", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("NDTV Gadgets", "https://feeds.feedburner.com/gadgets360-latest", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("NDTV News", "https://feeds.feedburner.com/ndtvnews-trending-news", "trending"),
+                            NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", "trending"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/rss.xml", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("NDTV Gadgets", "https://feeds.feedburner.com/gadgets360-latest", "tech"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/sci-tech/technology/feeder/default.rss", "tech"),
@@ -1201,6 +1242,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     }
                     "ca" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("CBC Sports", "https://www.cbc.ca/cmlink/rss-sports", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("NPR", "https://feeds.npr.org/1053/rss.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("CBC News", "https://www.cbc.ca/cmlink/rss-topstories", "trending"),
+                            NewsFeedSource("Global News", "https://globalnews.ca/feed/", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("CBC News", "https://www.cbc.ca/cmlink/rss-technology", "tech"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech"),
@@ -1227,6 +1285,22 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     }
                     "de" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("DW News", "https://rss.dw.com/xml/rss-en-cul", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("Deutsche Welle", "https://rss.dw.com/xml/rss-en-top", "trending"),
+                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/international/index.rss", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("Spiegel Netzwelt", "https://www.spiegel.de/netzwelt/index.rss", "tech"),
                             NewsFeedSource("Tagesschau", "https://www.tagesschau.de/inland/regional/wirtschaft-und-finanzen-100~rss2.xml", "tech"),
@@ -1254,6 +1328,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     }
                     "au" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("ABC Sport", "https://www.abc.net.au/news/feed/51888/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/au/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("Sydney Morning Herald", "https://www.smh.com.au/rss/lifestyle.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("ABC News", "https://www.abc.net.au/news/feed/51120/rss.xml", "trending"),
+                            NewsFeedSource("Sydney Morning Herald", "https://www.smh.com.au/rss/feed.xml", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("ABC News", "https://www.abc.net.au/news/feed/51120/rss.xml", "tech"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech"),
@@ -1280,6 +1371,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     }
                     else -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports"),
+                            NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/sport/rss", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
+                            NewsFeedSource("The Independent", "https://www.independent.co.uk/life-style/rss", "lifestyle"),
+                            NewsFeedSource("NPR", "https://feeds.npr.org/1053/rss.xml", "lifestyle"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/games/rss", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/rss.xml", "trending"),
+                            NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "trending"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/rss", "trending"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "trending")
+                        )
                         "tech" -> listOf(
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", "tech"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech"),
@@ -1349,7 +1463,25 @@ open class MediaHubActivity : AppCompatActivity() {
                 val titleRegex = Regex("<title><!\\[CDATA\\[(.*?)\\]\\]></title>|<title>(.*?)</title>")
                 val sourceRegex = Regex("<source[^>]*>(.*?)</source>")
                 val linkRegex = Regex("<link>(.*?)</link>")
+                val pubDateRegex = Regex("<pubDate>(.*?)</pubDate>", RegexOption.DOT_MATCHES_ALL)
                 val mediaRegex = Regex("""<media:thumbnail[^>]+url=["']([^"']+)["']|<media:content[^>]+url=["']([^"']+)["']|<enclosure[^>]+url=["']([^"']+)["']|<img[^>]+src=["']([^"']+)["']""")
+
+                fun formatRelativePubTime(rawPubDate: String): String {
+                    if (rawPubDate.isBlank()) return "Live"
+                    val cleanDate = rawPubDate.replace("<![CDATA[", "").replace("]]>", "").trim()
+                    val ms = runCatching {
+                        java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(cleanDate)?.time
+                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(cleanDate)?.time
+                            ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(cleanDate.take(19))?.time
+                    }.getOrNull() ?: return "Live"
+                    val diffMin = ((System.currentTimeMillis() - ms) / 60_000L).coerceAtLeast(1L)
+                    return when {
+                        diffMin < 60 -> "${diffMin}m ago"
+                        diffMin < 24 * 60 -> "${diffMin / 60}h ago"
+                        diffMin < 7 * 24 * 60 -> "${diffMin / (24 * 60)}d ago"
+                        else -> "Recent"
+                    }
+                }
 
                 val perSourceItems = mutableMapOf<String, MutableList<JSONObject>>()
                 val seenTitles = mutableSetOf<String>()
@@ -1406,6 +1538,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             else if (detectedSource.contains("Wired", ignoreCase = true)) detectedSource = "Wired"
 
                             val link = linkRegex.find(content)?.groupValues?.get(1)?.trim() ?: ""
+                            val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
+                            val relativeTime = formatRelativePubTime(rawPubDate)
                             var mediaUrl = mediaRegex.find(content)?.let {
                                 it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3].ifEmpty { it.groupValues[4] } } }
                             } ?: ""
@@ -1418,7 +1552,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             val obj = JSONObject().apply {
                                 put("title", titleClean)
                                 put("source", detectedSource)
-                                put("time", "Live")
+                                put("time", relativeTime)
                                 put("query", query)
                                 put("category", normCat)
                                 put("region", normRegion)
@@ -1476,7 +1610,7 @@ open class MediaHubActivity : AppCompatActivity() {
     fun preloadPulseNews() {
         lifecycleScope.launch(Dispatchers.IO) {
             val region = localPrefs.getString("fokk_pulse_country", "global") ?: "global"
-            listOf("all", "tech", "world", "business").forEach { cat ->
+            listOf("all", "trending", "sports", "tech", "lifestyle", "business").forEach { cat ->
                 fetchLivePulseNews(cat, region)
             }
         }
@@ -7426,6 +7560,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             put("answer", t.answer)
                             put("pageSourceHost", t.pageSourceHost)
                             put("pageSourceUrl", t.pageSourceUrl)
+                            put("attachedImagePath", t.attachedImagePath)
                             put("followUps", JSONArray(t.followUps))
                             val srcArr = JSONArray()
                             t.sources.take(5).forEach { src ->
@@ -7484,7 +7619,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             sources = sources,
                             followUps = followUps,
                             pageSourceHost = tObj.optString("pageSourceHost", ""),
-                            pageSourceUrl = tObj.optString("pageSourceUrl", "")
+                            pageSourceUrl = tObj.optString("pageSourceUrl", ""),
+                            attachedImagePath = tObj.optString("attachedImagePath", "")
                         )
                     )
                 }
@@ -9758,7 +9894,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 .show()
         }
 
-        sheetBinding.textMenuQuickReaderStatus.text = "Reader"
+        sheetBinding.textMenuQuickReaderStatus.text = "Off"
+        sheetBinding.textMenuQuickReaderStatus.setTextColor(Color.parseColor("#9CA3AF"))
+        if (!isStartPage) {
+            activeWebView?.evaluateJavascript(
+                "(function(){var el=document.getElementById('__fokk_reader_overlay');return (el&&el.classList.contains('active'))?'1':'0';})();"
+            ) { res ->
+                val isReaderOn = res?.trim('"', ' ') == "1"
+                sheetBinding.textMenuQuickReaderStatus.text = if (isReaderOn) "On" else "Off"
+                sheetBinding.textMenuQuickReaderStatus.setTextColor(
+                    Color.parseColor(if (isReaderOn) "#38BDF8" else "#9CA3AF")
+                )
+            }
+        }
         sheetBinding.btnMenuQuickReader.setOnClickListener {
             dialog.dismiss()
             openReaderView()
@@ -13590,6 +13738,26 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (bitmap != null && sheetDialog.isShowing) {
                             sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
                             sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
+                            sheetBinding.layoutLeadImageCard.setOnClickListener {
+                                showAiImagePreviewDialog(
+                                    bitmap = bitmap,
+                                    title = title.ifBlank { "Article Image" },
+                                    sourceUrl = activeUrl.takeIf { it.startsWith("http") },
+                                    sourceDomain = sourceHost.ifBlank { publisherName },
+                                    onOpenSource = { urlToOpen ->
+                                        pendingAiReturnState = AiSourceReturnState(
+                                            originalTabIndex = activeTabIndex,
+                                            openedNewTab = true,
+                                            summaryJson = persistedSummaryJson,
+                                            activeAiTab = 0,
+                                            sessionKey = sessionKey
+                                        )
+                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                        sheetDialog.dismiss()
+                                        addNewTab(urlToOpen, isPrivate = activeTab?.isPrivate == true)
+                                    }
+                                )
+                            }
                         } else if (sheetBinding.imgAiSummaryLead.drawable == null) {
                             sheetBinding.layoutLeadImageCard.visibility = View.GONE
                         }
@@ -14161,7 +14329,16 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             // Unboxed premium editorial prompt row renderer
-            fun renderPromptCard(question: String, container: LinearLayout, switchToChat: Boolean) {
+            fun renderPromptCard(
+                question: String,
+                container: LinearLayout,
+                switchToChat: Boolean,
+                queryOverride: String? = null
+            ) {
+                val cleanDisplay = question.trim().trim('[', ']', '"', ' ').replace(Regex("""^\s*[-*•]\s*"""), "")
+                if (cleanDisplay.isBlank()) return
+                val actualQuery = (queryOverride ?: cleanDisplay).trim()
+
                 val typedVal = android.util.TypedValue()
                 theme.resolveAttribute(android.R.attr.selectableItemBackground, typedVal, true)
 
@@ -14186,7 +14363,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     isFocusable = true
                     setOnClickListener {
                         if (switchToChat) switchAiMode(1)
-                        askAiQuestionFunc?.invoke(question)
+                        askAiQuestionFunc?.invoke(actualQuery)
                     }
                 }
 
@@ -14198,7 +14375,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val qTv = TextView(this@MediaHubActivity).apply {
-                    text = question
+                    text = cleanDisplay
                     setTextColor(Color.parseColor(if (isLight) "#334155" else "#F1F5F9"))
                     textSize = 13.5f
                     setLineSpacing(2.5f * density, 1f)
@@ -14231,7 +14408,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
             fun renderFollowUpSection(questions: List<String>) {
                 sheetBinding.layoutFollowUpQuestions.removeAllViews()
-                val validQuestions = questions.filter { it.isNotBlank() }.take(3)
+                val validQuestions = questions
+                    .map { it.trim().trim('[', ']', '"', ' ') }
+                    .filter { it.isNotBlank() }
+                    .take(3)
                 if (validQuestions.isEmpty()) {
                     sheetBinding.textQuestionsLabel.visibility = View.GONE
                     sheetBinding.layoutFollowUpQuestions.visibility = View.GONE
@@ -14251,11 +14431,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val openWebTabs = tabs.filter { !isHomePageUrl(it.url) }.take(4)
                     if (openWebTabs.size >= 2) {
-                        val tabListSummary = openWebTabs.joinToString("; ") { "${it.title.take(40)} (${it.url.take(60)})" }
+                        val cleanTabNames = openWebTabs.map { tabItem ->
+                            val host = runCatching { Uri.parse(tabItem.url).host }.getOrNull().orEmpty()
+                            val pub = if (host.isNotBlank()) FokkSearchAggregator.cleanPublisherName(host) else ""
+                            val shortTitle = tabItem.title.replace(Regex("""\s*[-–|]\s*[^-–|]+$"""), "").trim().take(24)
+                            if (pub.isNotBlank() && shortTitle.isNotBlank()) "$shortTitle ($pub)"
+                            else shortTitle.ifBlank { pub.ifBlank { "Tab" } }
+                        }
+                        val displayPrompt = "Compare my ${openWebTabs.size} open tabs: ${cleanTabNames.joinToString(" · ")}"
+                        val fullQueryPrompt = "Compare my ${openWebTabs.size} open tabs: " +
+                            openWebTabs.joinToString("; ") { "${it.title.take(55)} (${it.url})" }
                         renderPromptCard(
-                            "Compare my ${openWebTabs.size} open tabs: $tabListSummary",
-                            sheetBinding.layoutChatQuickPrompts,
-                            switchToChat = false
+                            question = displayPrompt,
+                            container = sheetBinding.layoutChatQuickPrompts,
+                            switchToChat = false,
+                            queryOverride = fullQueryPrompt
                         )
                     }
                     renderPromptCard(
@@ -14622,20 +14812,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             (156 * density).toInt(),
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         ).apply { marginEnd = (10 * density).toInt() }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            pendingAiReturnState = AiSourceReturnState(
-                                originalTabIndex = activeTabIndex,
-                                openedNewTab = true,
-                                summaryJson = persistedSummaryJson,
-                                activeAiTab = 2,
-                                sessionKey = sessionKey
-                            )
-                            if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                            sheetDialog.dismiss()
-                            addNewTab(item.sourceUrl, isPrivate = activeTab?.isPrivate == true)
-                        }
                     }
 
                     val imgCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
@@ -14657,6 +14833,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     imgCard.addView(iv)
                     card.addView(imgCard)
 
+                    var loadedEvidenceBmp: Bitmap? = null
                     Thread {
                         try {
                             val conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
@@ -14669,6 +14846,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 conn.disconnect()
                             }
                             if (bmp != null) {
+                                loadedEvidenceBmp = bmp
                                 runOnUiThread {
                                     if (sheetDialog.isShowing) iv.setImageBitmap(bmp)
                                 }
@@ -14676,9 +14854,42 @@ open class MediaHubActivity : AppCompatActivity() {
                         } catch (_: Exception) {}
                     }.start()
 
+                    val openSourceAction = {
+                        pendingAiReturnState = AiSourceReturnState(
+                            originalTabIndex = activeTabIndex,
+                            openedNewTab = true,
+                            summaryJson = persistedSummaryJson,
+                            activeAiTab = 2,
+                            sessionKey = sessionKey
+                        )
+                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                        sheetDialog.dismiss()
+                        addNewTab(item.sourceUrl, isPrivate = activeTab?.isPrivate == true)
+                    }
+
+                    imgCard.isClickable = true
+                    imgCard.isFocusable = true
+                    imgCard.setOnClickListener {
+                        val bmp = loadedEvidenceBmp
+                        if (bmp != null) {
+                            showAiImagePreviewDialog(
+                                bitmap = bmp,
+                                title = item.title,
+                                sourceUrl = item.sourceUrl,
+                                sourceDomain = Uri.parse(item.sourceUrl).host?.removePrefix("www.") ?: "Wikipedia",
+                                onOpenSource = { openSourceAction() }
+                            )
+                        } else {
+                            openSourceAction()
+                        }
+                    }
+
                     val textWrap = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { openSourceAction() }
                     }
                     val titleTv = TextView(this@MediaHubActivity).apply {
                         text = item.title
@@ -15197,49 +15408,77 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (!sheetDialog.isShowing) return@withContext
                                 imgStripScroll.visibility = View.VISIBLE
                                 for ((bmp, dom, targetUrl) in loadedCards) {
+                                    val openSourcePage = {
+                                        pendingAiReturnState = AiSourceReturnState(
+                                            originalTabIndex = activeTabIndex,
+                                            openedNewTab = true,
+                                            summaryJson = persistedSummaryJson,
+                                            activeAiTab = 1,
+                                            sessionKey = sessionKey
+                                        )
+                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                        sheetDialog.dismiss()
+                                        addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
+                                    }
                                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                                         radius = 12 * density
                                         cardElevation = 0f
-                                        setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0F172A"))
-                                        layoutParams = LinearLayout.LayoutParams((136 * density).toInt(), (86 * density).toInt()).apply {
+                                        setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
+                                        layoutParams = LinearLayout.LayoutParams((144 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                             marginEnd = (8 * density).toInt()
                                         }
-                                        isClickable = true
-                                        isFocusable = true
-                                        setOnClickListener {
-                                            pendingAiReturnState = AiSourceReturnState(
-                                                originalTabIndex = activeTabIndex,
-                                                openedNewTab = true,
-                                                summaryJson = persistedSummaryJson,
-                                                activeAiTab = 1,
-                                                sessionKey = sessionKey
-                                            )
-                                            if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                            sheetDialog.dismiss()
-                                            addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
-                                        }
                                     }
-                                    val frame = FrameLayout(this@MediaHubActivity)
+                                    val col = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                                    }
                                     val iv = ImageView(this@MediaHubActivity).apply {
                                         setImageBitmap(bmp)
                                         scaleType = ImageView.ScaleType.CENTER_CROP
-                                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                    }
-                                    val trustBadge = getSourceTrustBadge(dom)
-                                    val tag = TextView(this@MediaHubActivity).apply {
-                                        text = if (trustBadge.isNotBlank()) "$dom · $trustBadge" else dom
-                                        textSize = 9.5f
-                                        setTextColor(Color.WHITE)
-                                        setBackgroundColor(Color.parseColor("#99000000"))
-                                        setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
-                                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                            gravity = Gravity.BOTTOM or Gravity.START
-                                            setMargins((4 * density).toInt(), 0, 0, (4 * density).toInt())
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (86 * density).toInt())
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener {
+                                            showAiImagePreviewDialog(
+                                                bitmap = bmp,
+                                                title = FokkSearchAggregator.cleanPublisherName(dom),
+                                                sourceUrl = targetUrl,
+                                                sourceDomain = dom,
+                                                onOpenSource = { openSourcePage() }
+                                            )
                                         }
                                     }
-                                    frame.addView(iv)
-                                    frame.addView(tag)
-                                    card.addView(frame)
+                                    val trustBadge = getSourceTrustBadge(dom)
+                                    val sourceBar = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0C121E"))
+                                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener { openSourcePage() }
+                                    }
+                                    val linkTv = TextView(this@MediaHubActivity).apply {
+                                        text = if (trustBadge.isNotBlank()) "$dom · $trustBadge" else dom
+                                        textSize = 10.5f
+                                        setTypeface(null, Typeface.BOLD)
+                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                    }
+                                    val arrowTv = TextView(this@MediaHubActivity).apply {
+                                        text = "↗"
+                                        textSize = 10.5f
+                                        setTypeface(null, Typeface.BOLD)
+                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                        setPadding((4 * density).toInt(), 0, 0, 0)
+                                    }
+                                    sourceBar.addView(linkTv)
+                                    sourceBar.addView(arrowTv)
+                                    col.addView(iv)
+                                    col.addView(sourceBar)
+                                    card.addView(col)
                                     imgStripRow.addView(card)
                                 }
                             }
@@ -15631,7 +15870,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            fun buildUserTurnContainer(queryText: String, attachedBmp: Bitmap? = null, docName: String? = null): LinearLayout {
+            fun buildUserTurnContainer(
+                queryText: String,
+                attachedBmp: Bitmap? = null,
+                docName: String? = null,
+                attachmentLabel: String = "Attached Image"
+            ): LinearLayout {
                 val turnContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
@@ -15651,12 +15895,20 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 if (attachedBmp != null) {
                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 8 * density
+                        radius = 10 * density
                         cardElevation = 0f
                         setCardBackgroundColor(Color.TRANSPARENT)
-                        layoutParams = LinearLayout.LayoutParams((120 * density).toInt(), (80 * density).toInt()).apply {
+                        layoutParams = LinearLayout.LayoutParams((128 * density).toInt(), (86 * density).toInt()).apply {
                             bottomMargin = (6 * density).toInt()
                             gravity = Gravity.END
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            showAiImagePreviewDialog(
+                                bitmap = attachedBmp,
+                                title = attachmentLabel.ifBlank { "Attached Image" }
+                            )
                         }
                     }
                     val iv = ImageView(this@MediaHubActivity).apply {
@@ -15732,7 +15984,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     return
                 }
 
-                val turnContainer = buildUserTurnContainer(cleanQuery, attachedBmp, attachedLabel)
+                val turnContainer = buildUserTurnContainer(
+                    queryText = cleanQuery,
+                    attachedBmp = attachedBmp,
+                    docName = attachedLabel,
+                    attachmentLabel = attachedLabel ?: "Attached Image"
+                )
 
                 // Clean thinking indicator
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
@@ -15836,7 +16093,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (history.isEmpty() && activePageTopic.isBlank()) return clean
                     val qLower = clean.lowercase(Locale.ROOT)
 
-                    // Detect if the user query is anaphoric, a follow-up, or missing the primary subject
+                    // Detect if the user query is genuinely anaphoric / a follow-up referencing an earlier subject
                     val isAnaphoric = qLower.startsWith("what about") ||
                             qLower.startsWith("how about") ||
                             qLower.startsWith("i mean") ||
@@ -15844,26 +16101,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             qLower.startsWith("who else") ||
                             qLower.startsWith("and ") ||
                             qLower.startsWith("why ") ||
-                            qLower.contains("other ") ||
-                            qLower.contains("others") ||
-                            qLower.contains("they ") ||
-                            qLower.contains("their ") ||
-                            qLower.contains("them ") ||
-                            qLower.contains("his ") ||
-                            qLower.contains("her ") ||
-                            qLower.contains("he ") ||
-                            qLower.contains("she ") ||
-                            qLower.contains("these ") ||
-                            qLower.contains("those ") ||
-                            clean.split("\\s+".toRegex()).size <= 6
+                            Regex("""\b(other|others|they|their|them|his|her|he|she|it|its|these|those|this|that)\b""").containsMatchIn(qLower)
 
-                    if (!isAnaphoric && history.isNotEmpty()) {
-                        // Check if current query has any named entity or if it's completely generic
-                        val hasNamedEntity = clean.split("\\s+".toRegex()).any { w ->
-                            w.length >= 3 && w.first().isUpperCase() &&
-                            !setOf("What", "When", "Where", "Which", "Who", "Why", "How", "Will", "Can", "Could", "Should", "Would", "Does", "Did", "Is", "Are", "Was", "Were", "The", "This", "That").contains(w)
-                        }
-                        if (hasNamedEntity) return clean
+                    if (!isAnaphoric) {
+                        return clean.take(120)
                     }
 
                     // Extract core topic entities from previous user questions and page title
@@ -15947,9 +16188,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
                 )
+                val hasDeicticImageQuery = attachedBmp != null && !needsLiveWeb &&
+                    !Regex("""\b(fact[\s-]?check|verify|source|latest|news|202\d)\b""").containsMatchIn(qLower)
+
+                val savedAttachmentPath = if (attachedBmp != null) {
+                    runCatching {
+                        val dir = File(cacheDir, "ai_attachments").apply { mkdirs() }
+                        val f = File(dir, "img_${System.currentTimeMillis()}.jpg")
+                        FileOutputStream(f).use { fos -> attachedBmp.compress(Bitmap.CompressFormat.JPEG, 88, fos) }
+                        f.absolutePath
+                    }.getOrDefault("")
+                } else ""
 
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val sources = if (isPureReasoningOrCreative) {
+                    val sources = if (isPureReasoningOrCreative || hasDeicticImageQuery) {
                         emptyList()
                     } else if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
                         FokkSearchAggregator.aggregate(
@@ -15997,7 +16249,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             sources = searchSources,
                             followUps = followUps,
                             pageSourceHost = sourceHost,
-                            pageSourceUrl = activeUrl
+                            pageSourceUrl = activeUrl,
+                            attachedImagePath = savedAttachmentPath
                         )
                     )
                     persistAiChatSessions()
@@ -16036,7 +16289,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
                 chatSession.turns.forEach { savedTurn ->
                     chatHistory.add(Pair(savedTurn.question, savedTurn.answer))
-                    val turnBox = buildUserTurnContainer(savedTurn.question)
+                    val savedBmp = if (savedTurn.attachedImagePath.isNotBlank()) {
+                        runCatching {
+                            val f = File(savedTurn.attachedImagePath)
+                            if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+                        }.getOrNull()
+                    } else null
+                    val turnBox = buildUserTurnContainer(
+                        queryText = savedTurn.question,
+                        attachedBmp = savedBmp,
+                        attachmentLabel = "Attached Image"
+                    )
                     sheetBinding.layoutAiChatResponses.addView(turnBox)
                     renderChatAnswerCard(
                         container = turnBox,
@@ -16548,6 +16811,230 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun saveBitmapToGallery(bitmap: Bitmap, fileNamePrefix: String = "Fokk_AI") {
+        val fileName = "${fileNamePrefix}_${System.currentTimeMillis()}.jpg"
+        Thread {
+            val saved = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Fokk")
+                        put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    if (uri != null) {
+                        contentResolver.openOutputStream(uri)?.use { out ->
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                        }
+                        values.clear()
+                        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                        true
+                    } else false
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Fokk").apply { mkdirs() }
+                    val file = File(dir, fileName)
+                    FileOutputStream(file).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    android.media.MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/jpeg"), null)
+                    true
+                }
+            } catch (_: Exception) {
+                false
+            }
+            runOnUiThread {
+                Toast.makeText(
+                    this,
+                    if (saved) "Image saved to Pictures/Fokk" else "Could not save image",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }.start()
+    }
+
+    private fun showAiImagePreviewDialog(
+        bitmap: Bitmap,
+        title: String,
+        sourceUrl: String? = null,
+        sourceDomain: String? = null,
+        onOpenSource: ((String) -> Unit)? = null
+    ) {
+        val density = resources.displayMetrics.density
+        val isLight = isAppInLightMode()
+        val previewDialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val bgCol = Color.parseColor(if (isLight) "#F8FAFC" else "#05070C")
+        val fgCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val cardCol = Color.parseColor(if (isLight) "#E2E8F0" else "#121826")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+
+        // Top Header Bar
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((16 * density).toInt(), (14 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+        }
+        val titleTv = TextView(this).apply {
+            text = title.ifBlank { "Image Preview" }
+            setTextColor(fgCol)
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(fgCol)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(cardCol)
+            }
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setOnClickListener { previewDialog.dismiss() }
+        }
+        header.addView(titleTv)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        // Center Image Container
+        val imgWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+        }
+        val fullIv = ImageView(this).apply {
+            setImageBitmap(bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        imgWrap.addView(fullIv)
+        root.addView(imgWrap)
+
+        // Bottom Bar: Source Link (below image) + Download + Share
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((16 * density).toInt(), (10 * density).toInt(), (16 * density).toInt(), (20 * density).toInt())
+        }
+
+        if (!sourceUrl.isNullOrBlank() && sourceUrl.startsWith("http")) {
+            val cleanDom = sourceDomain?.takeIf { it.isNotBlank() }
+                ?: runCatching { Uri.parse(sourceUrl).host?.removePrefix("www.") }.getOrNull()
+                ?: "Source"
+            val sourceLinkRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 12 * density
+                    setColor(cardCol)
+                }
+                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = (10 * density).toInt()
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    previewDialog.dismiss()
+                    if (onOpenSource != null) {
+                        onOpenSource(sourceUrl)
+                    } else {
+                        addNewTab(sourceUrl, isPrivate = activeTab?.isPrivate == true)
+                    }
+                }
+            }
+            val srcText = TextView(this).apply {
+                text = "Source: $cleanDom · ${sourceUrl.removePrefix("https://").removePrefix("http://").take(46)}"
+                setTextColor(accentCol)
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val openIcon = TextView(this).apply {
+                text = "Open ↗"
+                setTextColor(accentCol)
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setPadding((8 * density).toInt(), 0, 0, 0)
+            }
+            sourceLinkRow.addView(srcText)
+            sourceLinkRow.addView(openIcon)
+            bottomBar.addView(sourceLinkRow)
+        }
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val btnDownload = TextView(this).apply {
+            text = "Download Image"
+            setTextColor(Color.parseColor("#06080D"))
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14 * density
+                setColor(Color.parseColor("#38BDF8"))
+            }
+            setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (8 * density).toInt()
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { saveBitmapToGallery(bitmap) }
+        }
+        val btnShare = TextView(this).apply {
+            text = "Share"
+            setTextColor(fgCol)
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14 * density
+                setColor(cardCol)
+            }
+            setPadding((16 * density).toInt(), (12 * density).toInt(), (16 * density).toInt(), (12 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                runCatching {
+                    val dir = File(cacheDir, "shared_images").apply { mkdirs() }
+                    val f = File(dir, "fokk_share_${System.currentTimeMillis()}.jpg")
+                    FileOutputStream(f).use { fos -> bitmap.compress(Bitmap.CompressFormat.JPEG, 92, fos) }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this@MediaHubActivity, "${packageName}.provider", f)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        if (!sourceUrl.isNullOrBlank()) putExtra(Intent.EXTRA_TEXT, sourceUrl)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Share Image"))
+                }.onFailure {
+                    Toast.makeText(this@MediaHubActivity, "Could not share image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        actionsRow.addView(btnDownload)
+        actionsRow.addView(btnShare)
+        bottomBar.addView(actionsRow)
+        root.addView(bottomBar)
+
+        previewDialog.setContentView(root)
+        previewDialog.show()
+    }
+
     private fun stripEmojis(text: String): String {
         if (text.isEmpty()) return ""
         val sb = StringBuilder(text.length)
@@ -16831,16 +17318,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (choices.length() == 0) return ""
                 val message = choices.getJSONObject(0).optJSONObject("message") ?: return ""
 
-                var text = message.optString("content", "").trim()
-                if (text.isBlank() || text == "null") {
-                    text = message.optString("reasoning", "").trim()
-                }
-                if (text.isBlank() || text == "null") {
-                    val details = message.optJSONArray("reasoning_details")
-                    if (details != null && details.length() > 0) {
-                        text = details.getJSONObject(0).optString("text", "").trim()
-                    }
-                }
+                val text = message.optString("content", "").trim()
+                    .takeIf { it.isNotBlank() && it != "null" }.orEmpty()
 
                 if (text.isNotBlank()) {
                     val clean = if (text.startsWith("Here's a thinking process:", ignoreCase = true) ||
