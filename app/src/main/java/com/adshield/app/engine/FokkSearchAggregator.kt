@@ -151,7 +151,8 @@ object FokkSearchAggregator {
         "weren't", "weren", "what", "what's", "when", "when's", "where", "where's", "which", "while", "who", "who's", "whom",
         "why", "why's", "with", "won't", "won", "would", "wouldn't", "wouldn", "you", "you'd", "you'll", "you're", "you've", "your",
         "yours", "yourself", "yourselves", "tell", "explain", "summarize", "page", "article", "post", "posted",
-        "brief", "give", "just", "make", "made", "said", "says", "like", "part"
+        "brief", "give", "just", "make", "made", "said", "says", "like", "part",
+        "ok", "okay", "ook", "alright", "yes", "yeah", "nope", "well", "any", "happened"
     )
 
     fun isFunctionalStopWord(term: String): Boolean {
@@ -530,7 +531,7 @@ object FokkSearchAggregator {
 
         // 1. Strip conversational preamble/fillers
         val conversationalPrefix = Regex(
-            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
+            """^(?:(?:ook|ok|okay|alright|yes|yeah|well|so),?\s+(?:then\s+)?)?(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))?\s*""",
             RegexOption.IGNORE_CASE
         )
         val cleaned = q.replace(conversationalPrefix, "").trim()
@@ -593,6 +594,18 @@ object FokkSearchAggregator {
                 val squadQuery = "$distilled squad roster"
                 if (!variants.contains(squadQuery)) {
                     variants.add(squadQuery)
+                }
+            }
+
+            // 6. Song lyrics / quote lookup expansion (pulls actual verbatim lyrics instead of news commentary)
+            val isLyricsInquiry = keywords.any { it == "lyric" || it == "lyrics" || it == "chorus" || it == "verse" }
+            if (isLyricsInquiry && keywords.size >= 2) {
+                val songTokens = keywords.filterNot { it in setOf("iconic", "memorable", "most", "best", "famous", "lyric", "lyrics", "chorus", "verse", "meaning", "explain") }
+                if (songTokens.isNotEmpty()) {
+                    val lyricTarget = "${songTokens.joinToString(" ")} lyrics"
+                    if (!variants.contains(lyricTarget)) {
+                        variants.add(0, lyricTarget)
+                    }
                 }
             }
         }
