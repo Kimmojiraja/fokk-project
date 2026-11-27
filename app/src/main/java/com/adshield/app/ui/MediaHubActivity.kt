@@ -13743,7 +13743,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     bitmap = bitmap,
                                     title = title.ifBlank { "Article Image" },
                                     sourceUrl = activeUrl.takeIf { it.startsWith("http") },
-                                    sourceDomain = sourceHost.ifBlank { publisherName },
+                                    sourceDomain = sourceHost.ifBlank { "Source" },
                                     onOpenSource = { urlToOpen ->
                                         pendingAiReturnState = AiSourceReturnState(
                                             originalTabIndex = activeTabIndex,
