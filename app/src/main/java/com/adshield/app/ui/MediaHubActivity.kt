@@ -11327,19 +11327,25 @@ open class MediaHubActivity : AppCompatActivity() {
                             "${ms}ms · Kill Switch Armed"
                         }
                         b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
-                    } else {
-                        b.textMeshLatencyPill.text = "Kill Switch · Auto-Failover"
+                    } else if (com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning() &&
+                        com.adshield.app.engine.FokkTunnelEngine.lastRouteError.isNotBlank()
+                    ) {
+                        b.textMeshLatencyPill.text = com.adshield.app.engine.FokkTunnelEngine.lastRouteError.take(36)
                         b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
-                        val fallbackMode = if (com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity) &&
-                            modeCheck != com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
-                        ) {
-                            com.adshield.app.engine.VpnEngine.VpnMode.FAST
-                        } else {
-                            com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
-                        }
-                        com.adshield.app.engine.VpnEngine.applyVpnMode(this@MediaHubActivity, fallbackMode) { _, _ ->
+                    } else if (!com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning()) {
+                        b.textMeshLatencyPill.text = "Kill Switch · Reconnecting"
+                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+                        val savedCustom = com.adshield.app.engine.VpnEngine.getCustomProxy(this@MediaHubActivity)
+                        com.adshield.app.engine.VpnEngine.applyVpnMode(
+                            this@MediaHubActivity,
+                            modeCheck,
+                            if (modeCheck == com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM) savedCustom else null
+                        ) { _, _ ->
                             runOnUiThread { if (sheetDialog.isShowing && !isFinishing && !isDestroyed) refreshUi() }
                         }
+                    } else {
+                        b.textMeshLatencyPill.text = "Ready · Standby"
+                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
                     }
                 }
             }
@@ -11662,15 +11668,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 Toast.makeText(this, "Per-Site Country Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val regions = arrayOf("Auto (Default)", "US", "GB", "DE", "NL", "SG", "JP", "CH")
+            val liveCodes = com.adshield.app.engine.FokkNodeManifest.getNodes()
+                .mapNotNull { it.country.trim().uppercase(Locale.ROOT).takeIf { c -> c.isNotBlank() } }
+                .distinct()
+            val regions = (listOf("Auto (Default)") + (liveCodes.ifEmpty { listOf("DE", "SE", "JP", "HK", "US", "SG") })).toTypedArray()
             MaterialAlertDialogBuilder(this)
                 .setTitle("Route $currentHost via")
                 .setItems(regions) { _, which ->
                     val chosen = if (which == 0) null else regions[which]
                     com.adshield.app.engine.VpnEngine.setDomainCountryRule(this, currentHost, chosen)
-                    if (chosen != null) {
-                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, chosen)
+                    if (com.adshield.app.engine.VpnEngine.getActiveMode(this) == com.adshield.app.engine.VpnEngine.VpnMode.OFF && chosen != null) {
+                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
                     } else {
+                        activeWebView?.reload()
                         refreshUi()
                     }
                     Toast.makeText(
@@ -11706,12 +11716,13 @@ open class MediaHubActivity : AppCompatActivity() {
             if (mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                 Toast.makeText(this, "Connect Fokk Mesh first", Toast.LENGTH_SHORT).show()
             } else {
-                com.adshield.app.engine.VpnEngine.applyVpnMode(this, mode) { _, _ ->
+                com.adshield.app.engine.VpnEngine.rotateActiveCircuit(this) { _, msg ->
                     runOnUiThread {
+                        activeWebView?.reload()
                         if (sheetDialog.isShowing && !isFinishing && !isDestroyed) refreshUi()
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
-                Toast.makeText(this, "Rotating Mesh circuit...", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -12017,7 +12028,8 @@ open class MediaHubActivity : AppCompatActivity() {
             val bestLatencyMs: Long
         )
 
-        // Build location list strictly from LIVE verified Sentinel manifest relays (zero dead/fake countries!)
+        // Build location list strictly from LIVE verified Sentinel manifest relays (trigger background refresh too)
+        com.adshield.app.engine.FokkNodeManifest.refreshIfNeeded()
         val liveManifestNodes = com.adshield.app.engine.FokkNodeManifest.getNodes()
         val groupedByCountry = liveManifestNodes
             .filter { it.country.isNotBlank() }
@@ -12073,7 +12085,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val countryCheckViews = mutableMapOf<String, View>()
         val inflater = layoutInflater
-        val showCountries = countries.size >= 5
+        val showCountries = countries.isNotEmpty()
         b.textProLocationsHeader.visibility = if (showCountries) View.VISIBLE else View.GONE
         b.countryLocationsContainer.visibility = if (showCountries) View.VISIBLE else View.GONE
 
@@ -12081,7 +12093,8 @@ open class MediaHubActivity : AppCompatActivity() {
             val itemBinding = com.adshield.app.databinding.ItemVpnLocationBinding.inflate(inflater, b.countryLocationsContainer, false)
             itemBinding.imgFlag.setImageDrawable(com.adshield.app.engine.VpnEngine.getCountryFlagDrawable(this, country.code))
             itemBinding.textTitle.text = country.name
-            itemBinding.textSubtitle.visibility = View.GONE
+            itemBinding.textSubtitle.text = country.subtitle
+            itemBinding.textSubtitle.visibility = if (country.subtitle.isNotBlank()) View.VISIBLE else View.GONE
             // These rows are created after the sheet-wide light-theme pass. Give
             // their dynamically created labels the same accessible light palette.
             if (isAppInLightMode()) {

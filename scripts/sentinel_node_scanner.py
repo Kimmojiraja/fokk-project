@@ -39,9 +39,11 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST_PATH = os.path.join(REPO_ROOT, "nodes_manifest.json")
 NODES_JSON_PATH = os.path.join(REPO_ROOT, "nodes.json")
 
-CONNECT_TIMEOUT = 5.5          # seconds for TCP/TLS connect to relay
-SSL_TIMEOUT = 7.0              # seconds for TLS handshake + HTTP through relay
-MAX_LATENCY_MS = 6000          # realistic global threshold across continents
+CONNECT_TIMEOUT = 3.5          # seconds for TCP/TLS connect to relay
+SSL_TIMEOUT = 4.5              # seconds for TLS handshake + HTTP through relay
+MAX_LATENCY_MS = 2800          # realistic speed threshold (drops clogged 4-6s relays)
+MAX_MANIFEST_NODES = 24
+MAX_PER_COUNTRY = 4
 
 # Curated Fokk Mesh relay candidate pool (registered/vetted relays only).
 CANDIDATE_POOL = [
@@ -81,17 +83,17 @@ RESIDENTIAL_ISP_KEYWORDS = (
 
 
 def lookup_asn_and_country(ip: str) -> tuple:
-    """Query public ASN/org & country metadata for residential-ISP filtering and GeoIP accuracy."""
+    """Query public ASN/org, country & city metadata for residential-ISP filtering and GeoIP accuracy."""
     try:
         req = urllib.request.Request(
             f"https://ipinfo.io/{ip}/json",
-            headers={"User-Agent": "FokkMeshSentinel/3.1"},
+            headers={"User-Agent": "FokkMeshSentinel/3.2"},
         )
         with urllib.request.urlopen(req, timeout=4) as resp:
             data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-            return str(data.get("org", "")).strip(), str(data.get("country", "")).strip().upper()
+            return str(data.get("org", "")).strip(), str(data.get("country", "")).strip().upper(), str(data.get("city", "")).strip()
     except Exception:
-        return "", ""
+        return "", "", ""
 
 
 def is_residential_isp(org: str) -> bool:
@@ -312,9 +314,11 @@ def test_node(node: dict, scanner_ip: str) -> dict:
         return {"ok": False, "reason": f"TOO_SLOW({avg_latency}ms)"}
 
     # Check 4: ASN / Residential ISP guard + GeoIP country verification
-    asn_org, geo_country = lookup_asn_and_country(exit_ip)
+    asn_org, geo_country, geo_city = lookup_asn_and_country(exit_ip)
     if asn_org and is_residential_isp(asn_org):
         return {"ok": False, "reason": f"RESIDENTIAL_ISP({asn_org})"}
+    if not geo_country and not node.get("country"):
+        return {"ok": False, "reason": "NO_GEO_COUNTRY"}
 
     # Quality score (0-100): favors low latency and clean dual-endpoint pass
     quality_score = max(10, min(100, int(100 - (avg_latency / 30))))
@@ -325,6 +329,7 @@ def test_node(node: dict, scanner_ip: str) -> dict:
         "exit_ip": exit_ip,
         "asn_org": asn_org,
         "geo_country": geo_country,
+        "geo_city": geo_city,
         "quality_score": quality_score,
         "reason": "PASS",
     }
@@ -510,17 +515,51 @@ def write_job_summary(results: list, failed: list, dual_hop_count: int) -> None:
             f.write(text)
 
 
+def discover_live_candidates(limit_per_proto: int = 45) -> list:
+    """
+    Discovers fresh low-latency relay candidates from vetted public monitors.
+    Every single candidate still passes all 6 Sentinel security checks
+    (strict CERT_REQUIRED dual-TLS, transparent-leak rejection, residential-ISP ban).
+    """
+    discovered = []
+    sources = [
+        ("socks5", "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=socks5&timeout=1500&country=all"),
+        ("http", "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=1500&country=all&ssl=yes"),
+    ]
+    for proto, url in sources:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "FokkMeshSentinel/3.2"})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                lines = [ln.strip() for ln in resp.read().decode("utf-8", errors="ignore").splitlines() if ":" in ln]
+                for ln in lines[:limit_per_proto]:
+                    parts = ln.rsplit(":", 1)
+                    if len(parts) == 2 and parts[1].isdigit():
+                        discovered.append({
+                            "host": parts[0].strip(),
+                            "port": int(parts[1]),
+                            "country": "",
+                            "city": "",
+                            "type": proto,
+                            "ingress_relay": False,
+                        })
+        except Exception as e:
+            print(f"Live discovery skipped for {proto}: {e}")
+    return discovered
+
+
 def main() -> None:
-    print(f"[{datetime.now(timezone.utc).isoformat()}] Fokk Mesh 3.0 Sentinel Scanner starting...")
+    print(f"[{datetime.now(timezone.utc).isoformat()}] Fokk Mesh 3.2 Sentinel Scanner starting...")
     scanner_ip = get_scanner_direct_ip()
     print(f"Scanner direct IP baseline: {scanner_ip or 'unavailable'}")
 
     manifest = load_manifest()
     current_nodes = manifest.get("nodes", [])
+    live_discovered = discover_live_candidates()
+    print(f"Discovered {len(live_discovered)} fresh live relay candidates")
 
     seen = set()
     all_candidates = []
-    for n in list(current_nodes) + list(CANDIDATE_POOL):
+    for n in list(current_nodes) + list(CANDIDATE_POOL) + live_discovered:
         key = (n["host"], int(n["port"]))
         if key not in seen:
             seen.add(key)
@@ -546,7 +585,7 @@ def main() -> None:
                     "host": node["host"],
                     "port": int(node["port"]),
                     "country": res.get("geo_country") or str(node.get("country", "")).upper(),
-                    "city": str(node.get("city", "")),
+                    "city": str(node.get("city", "")).strip() or res.get("geo_city", ""),
                     "type": "http" if node.get("type") == "http" else "socks5",
                     "tier": "speed" if res["latency_ms"] < 650 else "balanced",
                     "ingress_relay": bool(node.get("ingress_relay", False)),
@@ -580,12 +619,23 @@ def main() -> None:
         write_job_summary(results, failed, 0)
         sys.exit(1)
 
-    # Sort fastest first before testing dual-hop chaining
+    # Sort fastest first and select diverse top nodes (cap per country for multi-region availability)
     verified.sort(key=lambda n: n["latency_ms"])
+    selected = []
+    country_counts = {}
+    for n in verified:
+        c = n["country"] or "XX"
+        if country_counts.get(c, 0) >= MAX_PER_COUNTRY:
+            continue
+        selected.append(n)
+        country_counts[c] = country_counts.get(c, 0) + 1
+        if len(selected) >= MAX_MANIFEST_NODES:
+            break
+    verified = selected
 
     # Phase 2: Real Dual-Hop Chaining Verification for SOCKS5 ingress relays
     dual_hop_verified = 0
-    socks_nodes = [n for n in verified if n["type"] == "socks5"]
+    socks_nodes = [n for n in verified if n["type"] == "socks5"][:8]
     if len(verified) >= 2 and socks_nodes:
         print("Phase 2: Testing real 2-hop chaining on SOCKS5 relays...")
         for candidate in socks_nodes:

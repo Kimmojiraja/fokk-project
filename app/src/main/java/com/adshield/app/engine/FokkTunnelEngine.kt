@@ -95,6 +95,7 @@ object FokkTunnelEngine {
 
     @Volatile private var currentRegion: String = "AUTO"
     @Volatile var isProMode: Boolean = false
+    @Volatile private var appContextRef: Context? = null
 
     // Live telemetry exposed to Fokk Mesh UI
     @Volatile var activeHopMode: String = "OFFLINE"       // "DUAL_HOP", "SINGLE_HOP", "CONNECTING", "OFFLINE"
@@ -107,23 +108,30 @@ object FokkTunnelEngine {
         private set
     @Volatile var activeTransportEncrypted: Boolean = false
         private set
+    @Volatile var lastRouteError: String = ""
+        private set
     val totalRequestsTunneled = AtomicLong(0L)
 
-    // Sticky fastest-relay cache (avoids flooding 3 sockets per asset once fastest relay is elected)
+    // Sticky fastest-relay cache + single-flight election guard
     @Volatile private var stickyBestNode: PrivacyNode? = null
     @Volatile private var stickyRegion: String = ""
     @Volatile private var stickyUpdatedAt: Long = 0L
-    private const val STICKY_TTL_MS = 90_000L
+    private const val STICKY_TTL_MS = 120_000L
+    private val electionLock = Any()
+    @Volatile private var electionInProgress = false
+    @Volatile private var electionLatch: CountDownLatch? = null
 
     private val threadPool = Executors.newCachedThreadPool { r ->
         Thread(r, "fokk-tunnel-worker").also { it.isDaemon = true }
     }
 
     fun init(context: Context) {
+        appContextRef = context.applicationContext
         FokkNodeManifest.init(context)
     }
 
     fun start(context: Context, region: String = "AUTO") {
+        appContextRef = context.applicationContext
         FokkNodeManifest.init(context)
         startInternal(region)
     }
@@ -208,11 +216,31 @@ object FokkTunnelEngine {
         activeEgressNode = null
         activeLatencyMs = 0L
         activeTransportEncrypted = false
+        lastRouteError = ""
         stickyBestNode = null
         stickyRegion = ""
         FokkCircuitManager.stop()
         FokkNodeProber.stop()
         Log.i(TAG, "Fokk Mesh tunnel stopped")
+    }
+
+    /**
+     * Rotates the active circuit to a fresh relay (marks current relay deprioritized
+     * briefly so the next connection elects a different exit node cleanly).
+     */
+    fun rotateCircuit() {
+        stickyBestNode?.let { NodeRegistry.markDead(it, 120_000L) }
+        activeEgressNode?.let { NodeRegistry.markDead(it, 120_000L) }
+        stickyBestNode = null
+        stickyRegion = ""
+        activeIngressNode = null
+        activeEgressNode = null
+        activeLatencyMs = 0L
+        lastRouteError = ""
+        if (currentRegion != "SMART_CLOAK") {
+            FokkCircuitManager.forceRotate(currentRegion)
+            FokkNodeManifest.refreshIfNeeded()
+        }
     }
 
     fun isTunnelRunning(): Boolean = isRunning.get() && localPort > 0
@@ -536,14 +564,29 @@ object FokkTunnelEngine {
 
     @Volatile private var edgeUnavailableUntil: Long = 0L
 
+    /**
+     * Generates an RFC 6455 Sec-WebSocket-Key and establishes an encrypted TLS 1.3 WebSocket
+     * binary tunnel to `edge/cloudflare-worker.js` (`GET /connect?target=host:port`).
+     */
     private fun connectEdgeRelay(targetHost: String, targetPort: Int): Socket? {
         if (System.currentTimeMillis() < edgeUnavailableUntil) return null
         val t0 = System.currentTimeMillis()
-        val edgeCandidates = listOf(
-            "edge-relay.fokkbrowser.workers.dev",
-            "fokk-edge.cloudflareworkers.com"
-        )
-        for (edgeHost in edgeCandidates) {
+        val configuredUrl = appContextRef?.let { VpnEngine.getEdgeWorkerUrl(it) }.orEmpty().trim()
+        val manifestEdges = FokkNodeManifest.getEdgeUrls()
+        val rawCandidates = buildList {
+            if (configuredUrl.isNotBlank()) add(configuredUrl)
+            addAll(manifestEdges)
+            add("https://edge-relay.fokkbrowser.workers.dev")
+            add("https://fokk-edge.cloudflareworkers.com")
+        }.distinct()
+
+        for (rawCandidate in rawCandidates) {
+            val edgeUri = runCatching {
+                val u = if (rawCandidate.startsWith("http")) rawCandidate else "https://$rawCandidate"
+                URI(u)
+            }.getOrNull() ?: continue
+            val edgeHost = edgeUri.host?.takeIf { it.isNotBlank() } ?: continue
+            val edgePort = if (edgeUri.port in 1..65535) edgeUri.port else 443
             var raw: Socket? = null
             try {
                 val resolvedIps = runCatching { AdShieldApp.instance.dohEngine.resolveSync(edgeHost) }.getOrDefault(emptyList())
@@ -552,40 +595,253 @@ object FokkTunnelEngine {
                 raw.tcpNoDelay = true
                 raw.sendBufferSize = 65536
                 raw.receiveBufferSize = 65536
-                raw.connect(InetSocketAddress(targetIp, 443), 4_500)
+                raw.connect(InetSocketAddress(targetIp, edgePort), 4_000)
 
-                val sslSocket = (javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory)
-                    .createSocket(raw, edgeHost, 443, true) as javax.net.ssl.SSLSocket
+                val sslSocket = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                    .createSocket(raw, edgeHost, edgePort, true) as SSLSocket
                 sslSocket.sslParameters = sslSocket.sslParameters.apply {
                     endpointIdentificationAlgorithm = "HTTPS"
                 }
-                sslSocket.soTimeout = 7_000
+                sslSocket.soTimeout = 6_000
                 sslSocket.startHandshake()
 
-                val req = "CONNECT $targetHost:$targetPort HTTP/1.1\r\n" +
-                          "Host: $targetHost:$targetPort\r\n" +
-                          "User-Agent: FokkBrowser/3.2 (Oblivious-Edge; RFC-9458)\r\n" +
-                          "Proxy-Connection: Keep-Alive\r\n\r\n"
-                sslSocket.getOutputStream().write(req.toByteArray(java.nio.charset.StandardCharsets.ISO_8859_1))
-                sslSocket.getOutputStream().flush()
+                val nonce = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+                val wsKey = Base64.encodeToString(nonce, Base64.NO_WRAP)
+                val targetParam = android.net.Uri.encode("$targetHost:$targetPort")
+                val basePath = edgeUri.rawPath?.trimEnd('/').orEmpty()
+                val req = "GET $basePath/connect?target=$targetParam HTTP/1.1\r\n" +
+                          "Host: $edgeHost\r\n" +
+                          "Upgrade: websocket\r\n" +
+                          "Connection: Upgrade\r\n" +
+                          "Sec-WebSocket-Key: $wsKey\r\n" +
+                          "Sec-WebSocket-Version: 13\r\n" +
+                          "User-Agent: FokkBrowser/3.2 (Oblivious-Edge; RFC-6455)\r\n\r\n"
+                val sslOut = sslSocket.getOutputStream()
+                sslOut.write(req.toByteArray(StandardCharsets.ISO_8859_1))
+                sslOut.flush()
 
-                val line = BufferedReader(InputStreamReader(sslSocket.getInputStream(), java.nio.charset.StandardCharsets.ISO_8859_1)).readLine()
-                if (line != null && (line.contains(" 200 ") || line.endsWith(" 200"))) {
+                // Read HTTP/1.1 101 response headers cleanly byte-by-byte so we never over-read WebSocket payload
+                val sslIn = sslSocket.getInputStream()
+                val hdrBuf = ByteArray(4096)
+                var hdrLen = 0
+                while (hdrLen < hdrBuf.size) {
+                    val b = sslIn.read()
+                    if (b == -1) break
+                    hdrBuf[hdrLen++] = b.toByte()
+                    if (hdrLen >= 4 &&
+                        hdrBuf[hdrLen - 4] == '\r'.code.toByte() && hdrBuf[hdrLen - 3] == '\n'.code.toByte() &&
+                        hdrBuf[hdrLen - 2] == '\r'.code.toByte() && hdrBuf[hdrLen - 1] == '\n'.code.toByte()
+                    ) break
+                }
+                val respHeader = String(hdrBuf, 0, hdrLen, StandardCharsets.ISO_8859_1)
+                val statusLine = respHeader.substringBefore("\r\n")
+                if (statusLine.contains(" 101")) {
                     sslSocket.soTimeout = 30_000
                     activeHopMode = "EDGE_RELAY"
                     activeIngressNode = null
-                    activeEgressNode = null
+                    activeEgressNode = PrivacyNode(host = edgeHost, port = edgePort, country = "EDGE", city = "Cloudflare Edge", useTls = true)
                     activeTransportEncrypted = true
                     activeLatencyMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-                    return sslSocket
+                    lastRouteError = ""
+                    return EdgeWebSocketTcpAdapter(sslSocket, sslIn, sslOut)
                 }
                 runCatching { sslSocket.close() }
             } catch (_: Exception) {
                 runCatching { raw?.close() }
             }
         }
-        edgeUnavailableUntil = System.currentTimeMillis() + 180_000L
+        edgeUnavailableUntil = System.currentTimeMillis() + 60_000L
+        lastRouteError = "Edge Worker unreachable (deploy edge/cloudflare-worker.js or set URL)"
         return null
+    }
+
+    /**
+     * Minimal RFC 6455 binary WebSocket client wrapper implementing Socket streams
+     * for transparent tunneling over Cloudflare Worker Edge WebSockets.
+     */
+    private class EdgeWebSocketTcpAdapter(
+        private val rawSocket: SSLSocket,
+        private val wsIn: InputStream,
+        private val wsOut: OutputStream
+    ) : Socket() {
+        private val writeLock = Any()
+        private val maskRandom = java.security.SecureRandom()
+        private val closed = AtomicBoolean(false)
+
+        private val adaptedIn = object : InputStream() {
+            private var currentFrameRemaining = 0L
+            private var currentBuf = ByteArray(0)
+            private var currentPos = 0
+            private var currentLen = 0
+
+            override fun available(): Int = (currentLen - currentPos).coerceAtLeast(0)
+
+            override fun read(): Int {
+                val b = ByteArray(1)
+                val n = read(b, 0, 1)
+                return if (n <= 0) -1 else (b[0].toInt() and 0xFF)
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (currentPos < currentLen) {
+                    val toCopy = minOf(len, currentLen - currentPos)
+                    System.arraycopy(currentBuf, currentPos, b, off, toCopy)
+                    currentPos += toCopy
+                    return toCopy
+                }
+                while (true) {
+                    if (currentFrameRemaining <= 0L) {
+                        val b0 = wsIn.read()
+                        if (b0 < 0) return -1
+                        val b1 = wsIn.read()
+                        if (b1 < 0) return -1
+                        val opcode = b0 and 0x0F
+                        val masked = (b1 and 0x80) != 0
+                        var payloadLen = (b1 and 0x7F).toLong()
+                        if (payloadLen == 126L) {
+                            val ext = ByteArray(2); readFully(wsIn, ext)
+                            payloadLen = (((ext[0].toInt() and 0xFF) shl 8) or (ext[1].toInt() and 0xFF)).toLong()
+                        } else if (payloadLen == 127L) {
+                            val ext = ByteArray(8); readFully(wsIn, ext)
+                            payloadLen = 0L
+                            for (i in 0 until 8) payloadLen = (payloadLen shl 8) or (ext[i].toInt() and 0xFF).toLong()
+                        }
+                        val maskKey = if (masked) ByteArray(4).also { readFully(wsIn, it) } else null
+
+                        when (opcode) {
+                            0x08 -> {
+                                // Close frame
+                                if (payloadLen in 1..125) {
+                                    runCatching { readFully(wsIn, ByteArray(payloadLen.toInt())) }
+                                }
+                                close()
+                                return -1
+                            }
+                            0x09 -> {
+                                // Ping -> read payload & reply Pong (0x8A)
+                                val pingBytes = if (payloadLen in 1..125) ByteArray(payloadLen.toInt()).also { readFully(wsIn, it) } else ByteArray(0)
+                                if (maskKey != null) for (i in pingBytes.indices) pingBytes[i] = (pingBytes[i].toInt() xor maskKey[i % 4].toInt()).toByte()
+                                sendFrame(0x8A, pingBytes, 0, pingBytes.size)
+                                continue
+                            }
+                            0x0A -> {
+                                // Pong -> discard
+                                if (payloadLen in 1..125) {
+                                    runCatching { readFully(wsIn, ByteArray(payloadLen.toInt())) }
+                                }
+                                continue
+                            }
+                            else -> {
+                                if (payloadLen == 0L) continue
+                                currentFrameRemaining = payloadLen
+                                val chunkSize = minOf(payloadLen, 65536L).toInt()
+                                val tmp = ByteArray(chunkSize)
+                                readFully(wsIn, tmp)
+                                if (maskKey != null) {
+                                    for (i in tmp.indices) tmp[i] = (tmp[i].toInt() xor maskKey[i % 4].toInt()).toByte()
+                                }
+                                currentFrameRemaining -= chunkSize
+                                currentBuf = tmp
+                                currentPos = 0
+                                currentLen = chunkSize
+                                val toCopy = minOf(len, currentLen)
+                                System.arraycopy(currentBuf, 0, b, off, toCopy)
+                                currentPos = toCopy
+                                return toCopy
+                            }
+                        }
+                    } else {
+                        val chunkSize = minOf(currentFrameRemaining, 65536L).toInt()
+                        val tmp = ByteArray(chunkSize)
+                        readFully(wsIn, tmp)
+                        currentFrameRemaining -= chunkSize
+                        currentBuf = tmp
+                        currentPos = 0
+                        currentLen = chunkSize
+                        val toCopy = minOf(len, currentLen)
+                        System.arraycopy(currentBuf, 0, b, off, toCopy)
+                        currentPos = toCopy
+                        return toCopy
+                    }
+                }
+            }
+        }
+
+        private val adaptedOut = object : OutputStream() {
+            override fun write(b: Int) {
+                write(byteArrayOf(b.toByte()), 0, 1)
+            }
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (len <= 0 || closed.get()) return
+                var sent = 0
+                while (sent < len) {
+                    val chunk = minOf(32768, len - sent)
+                    sendFrame(0x82, b, off + sent, chunk)
+                    sent += chunk
+                }
+            }
+            override fun flush() {
+                runCatching { wsOut.flush() }
+            }
+        }
+
+        private fun sendFrame(firstByte: Int, payload: ByteArray, off: Int, len: Int) {
+            synchronized(writeLock) {
+                if (closed.get()) return
+                val mask = ByteArray(4).also { maskRandom.nextBytes(it) }
+                val headerLen = when {
+                    len <= 125 -> 2 + 4
+                    len <= 65535 -> 4 + 4
+                    else -> 10 + 4
+                }
+                val frame = ByteArray(headerLen + len)
+                frame[0] = firstByte.toByte()
+                var pos = 2
+                when {
+                    len <= 125 -> {
+                        frame[1] = (0x80 or len).toByte()
+                    }
+                    len <= 65535 -> {
+                        frame[1] = (0x80 or 126).toByte()
+                        frame[2] = ((len ushr 8) and 0xFF).toByte()
+                        frame[3] = (len and 0xFF).toByte()
+                        pos = 4
+                    }
+                    else -> {
+                        frame[1] = (0x80 or 127).toByte()
+                        val l = len.toLong()
+                        for (i in 0 until 8) {
+                            frame[2 + i] = ((l ushr ((7 - i) * 8)) and 0xFF).toByte()
+                        }
+                        pos = 10
+                    }
+                }
+                System.arraycopy(mask, 0, frame, pos, 4)
+                pos += 4
+                for (i in 0 until len) {
+                    frame[pos + i] = (payload[off + i].toInt() xor mask[i % 4].toInt()).toByte()
+                }
+                wsOut.write(frame)
+                wsOut.flush()
+            }
+        }
+
+        override fun getInputStream(): InputStream = adaptedIn
+        override fun getOutputStream(): OutputStream = adaptedOut
+        override fun setSoTimeout(timeout: Int) { runCatching { rawSocket.soTimeout = timeout } }
+        override fun setTcpNoDelay(on: Boolean) { runCatching { rawSocket.tcpNoDelay = on } }
+        override fun setSendBufferSize(size: Int) { runCatching { rawSocket.sendBufferSize = size } }
+        override fun setReceiveBufferSize(size: Int) { runCatching { rawSocket.receiveBufferSize = size } }
+        override fun shutdownOutput() {
+            if (!closed.get()) runCatching { sendFrame(0x88, ByteArray(0), 0, 0) }
+        }
+        override fun close() {
+            if (closed.compareAndSet(false, true)) {
+                runCatching { sendFrame(0x88, ByteArray(0), 0, 0) }
+                runCatching { rawSocket.close() }
+            }
+        }
     }
 
     private fun connectHomeBase(targetHost: String, targetPort: Int): Socket? {
@@ -658,41 +914,48 @@ object FokkTunnelEngine {
     private fun routeConnect(targetHost: String, targetPort: Int): Socket? {
         if (currentRegion == "SMART_CLOAK" || isSearchEngineOrCaptchaSensitiveHost(targetHost)) {
             val scSock = connectSmartCloak(targetHost, targetPort)
-            if (scSock != null) return scSock
+            if (scSock != null) {
+                lastRouteError = ""
+                return scSock
+            }
         }
-        if (currentRegion == "EDGE") {
+
+        val pinnedCountry = appContextRef?.let { VpnEngine.getDomainCountryRule(it, targetHost) }
+            ?.takeIf { it.isNotBlank() }
+        val effectiveRegion = pinnedCountry ?: currentRegion
+
+        if (effectiveRegion == "EDGE") {
             val edgeSock = connectEdgeRelay(targetHost, targetPort)
             if (edgeSock != null) return edgeSock
+            return null
         }
-        if (currentRegion == "HOME_BASE") {
+        if (effectiveRegion == "HOME_BASE") {
             val hbSock = connectHomeBase(targetHost, targetPort)
-            if (hbSock != null) return hbSock
+            if (hbSock != null) {
+                lastRouteError = ""
+                return hbSock
+            }
+            lastRouteError = "Paired Desktop Home-Base PC unreachable"
+            return null
         }
+
         val t0 = System.currentTimeMillis()
         if (NodeRegistry.getAllNodes().isEmpty()) {
-            FokkNodeManifest.ensureLoadedBlocking(4_500L)
+            FokkNodeManifest.ensureLoadedBlocking(3_500L)
+        }
+        if (NodeRegistry.getAllNodes().isEmpty()) {
+            activeHopMode = "OFFLINE"
+            lastRouteError = "No Fokk Mesh relays loaded yet — refresh manifest or use Smart-Cloak"
+            FokkNodeManifest.forceRefresh()
+            return null
         }
 
-        // Tier 1: Pre-warmed 2-hop circuit (instant 0ms acquire when warm; retry once if an egress flakes)
-        for (attempt in 0 until 2) {
-            val pooled = FokkCircuitManager.acquireCircuit() ?: break
-            val sock = FokkCircuitManager.connectCircuitTo(pooled, targetHost, targetPort)
-            if (sock != null) {
-                activeHopMode = "DUAL_HOP"
-                activeIngressNode = pooled.ingress
-                activeEgressNode = pooled.egress
-                activeTransportEncrypted = pooled.ingress.useTls
-                activeLatencyMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-                return sock
-            }
-            runCatching { pooled.socket.close() }
-            NodeRegistry.markDead(pooled.egress, 45_000L)
-        }
-
-        // Tier 2: Sticky Fastest-Relay Fast-Path (1 direct socket — no 3x socket flood per asset!)
+        // Tier 1: Sticky Fastest-Relay Fast-Path (instant single-hop when warm for the region)
         val sticky = stickyBestNode
+        val stickyMatchesRegion = sticky != null &&
+            (stickyRegion == effectiveRegion || (pinnedCountry != null && sticky.country.equals(pinnedCountry, ignoreCase = true)))
         if (sticky != null &&
-            stickyRegion == currentRegion &&
+            stickyMatchesRegion &&
             System.currentTimeMillis() - stickyUpdatedAt < STICKY_TTL_MS &&
             NodeRegistry.isAlive(sticky)
         ) {
@@ -705,58 +968,145 @@ object FokkTunnelEngine {
                 activeEgressNode = sticky
                 activeTransportEncrypted = sticky.useTls
                 activeLatencyMs = elapsed
+                lastRouteError = ""
                 return sock
             }
-            stickyBestNode = null
-            NodeRegistry.markDead(sticky, 45_000L)
+            if (pinnedCountry == null) {
+                stickyBestNode = null
+                NodeRegistry.markDead(sticky, 45_000L)
+            }
         }
 
-        // Tier 3: Happy-Eyeballs parallel race across top 3 region relays to elect new sticky fastest relay
-        val regionCandidates = NodeRegistry.getNodesForRegion(currentRegion)
+        // Tier 2: Pre-warmed 2-hop circuit ONLY when explicitly in Dual-Hop Auto mode and a warm circuit is already open
+        if (pinnedCountry == null && effectiveRegion == "AUTO" && FokkCircuitManager.hasWarmCircuit()) {
+            val pooled = FokkCircuitManager.acquireCircuit()
+            if (pooled != null) {
+                val sock = FokkCircuitManager.connectCircuitTo(pooled, targetHost, targetPort)
+                if (sock != null) {
+                    activeHopMode = "DUAL_HOP"
+                    activeIngressNode = pooled.ingress
+                    activeEgressNode = pooled.egress
+                    activeTransportEncrypted = pooled.ingress.useTls
+                    activeLatencyMs = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    lastRouteError = ""
+                    return sock
+                }
+                runCatching { pooled.socket.close() }
+                NodeRegistry.markDead(pooled.egress, 45_000L)
+            }
+        }
+
+        // Tier 3: Single-flight relay election (prevents 20 concurrent asset requests from flooding 60 sockets)
+        if (pinnedCountry == null) {
+            var waitLatch: CountDownLatch? = null
+            var isLeader = false
+            synchronized(electionLock) {
+                if (electionInProgress) {
+                    waitLatch = electionLatch
+                } else {
+                    electionInProgress = true
+                    electionLatch = CountDownLatch(1)
+                    isLeader = true
+                }
+            }
+            if (!isLeader) {
+                runCatching { waitLatch?.await(3_500L, TimeUnit.MILLISECONDS) }
+                val elected = stickyBestNode
+                if (elected != null && stickyRegion == effectiveRegion && NodeRegistry.isAlive(elected)) {
+                    val sock = connectSingleHop(targetHost, targetPort, elected)
+                    if (sock != null) {
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        activeHopMode = "SINGLE_HOP"
+                        activeIngressNode = null
+                        activeEgressNode = elected
+                        activeTransportEncrypted = elected.useTls
+                        activeLatencyMs = elapsed
+                        lastRouteError = ""
+                        return sock
+                    }
+                }
+            } else {
+                try {
+                    val regionCandidates = NodeRegistry.getNodesForRegion(effectiveRegion)
+                        .filter { FokkNodeManifest.isSafePublicRelayHost(it.host) }
+                    val firstWave = regionCandidates.take(4)
+                    val race1 = raceSingleHopRelays(firstWave, targetHost, targetPort, 4_000L)
+                    if (race1 != null) {
+                        val (node, sock) = race1
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        NodeRegistry.markAlive(node, elapsed)
+                        stickyBestNode = node
+                        stickyRegion = effectiveRegion
+                        stickyUpdatedAt = System.currentTimeMillis()
+                        activeHopMode = "SINGLE_HOP"
+                        activeIngressNode = null
+                        activeEgressNode = node
+                        activeTransportEncrypted = node.useTls
+                        activeLatencyMs = elapsed
+                        lastRouteError = ""
+                        return sock
+                    }
+
+                    // Tier 4: Second wave fallback across remaining global relays
+                    val triedKeys = firstWave.map { "${it.host}:${it.port}" }.toSet()
+                    val globalCandidates = (regionCandidates.drop(4) + NodeRegistry.getAllNodes())
+                        .distinctBy { "${it.host}:${it.port}" }
+                        .filter { "${it.host}:${it.port}" !in triedKeys && FokkNodeManifest.isSafePublicRelayHost(it.host) }
+                        .take(4)
+                    val race2 = raceSingleHopRelays(globalCandidates, targetHost, targetPort, 4_500L)
+                    if (race2 != null) {
+                        val (node, sock) = race2
+                        val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                        NodeRegistry.markAlive(node, elapsed)
+                        stickyBestNode = node
+                        stickyRegion = effectiveRegion
+                        stickyUpdatedAt = System.currentTimeMillis()
+                        activeHopMode = "SINGLE_HOP"
+                        activeIngressNode = null
+                        activeEgressNode = node
+                        activeTransportEncrypted = node.useTls
+                        activeLatencyMs = elapsed
+                        lastRouteError = ""
+                        return sock
+                    }
+                } finally {
+                    synchronized(electionLock) {
+                        electionInProgress = false
+                        electionLatch?.countDown()
+                    }
+                }
+            }
+        }
+
+        // Direct region lookup (for pinned per-domain route or non-leader fallback)
+        val regionCandidates = NodeRegistry.getNodesForRegion(effectiveRegion)
             .filter { FokkNodeManifest.isSafePublicRelayHost(it.host) }
-        val firstWave = regionCandidates.take(3)
-        val race1 = raceSingleHopRelays(firstWave, targetHost, targetPort, 6_500L)
-        if (race1 != null) {
-            val (node, sock) = race1
-            val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
-            NodeRegistry.markAlive(node, elapsed)
-            stickyBestNode = node
-            stickyRegion = currentRegion
-            stickyUpdatedAt = System.currentTimeMillis()
-            activeHopMode = "SINGLE_HOP"
-            activeIngressNode = null
-            activeEgressNode = node
-            activeTransportEncrypted = node.useTls
-            activeLatencyMs = elapsed
-            return sock
-        }
-
-        // Tier 4: Second wave race across any remaining global relays
-        val triedKeys = firstWave.map { "${it.host}:${it.port}" }.toSet()
-        val globalCandidates = (regionCandidates.drop(3) + NodeRegistry.getAllNodes())
-            .distinctBy { "${it.host}:${it.port}" }
-            .filter { "${it.host}:${it.port}" !in triedKeys && FokkNodeManifest.isSafePublicRelayHost(it.host) }
             .take(4)
-        val race2 = raceSingleHopRelays(globalCandidates, targetHost, targetPort, 7_500L)
-        if (race2 != null) {
-            val (node, sock) = race2
+        val fallbackRace = raceSingleHopRelays(regionCandidates, targetHost, targetPort, 4_500L)
+        if (fallbackRace != null) {
+            val (node, sock) = fallbackRace
             val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
             NodeRegistry.markAlive(node, elapsed)
-            stickyBestNode = node
-            stickyRegion = currentRegion
-            stickyUpdatedAt = System.currentTimeMillis()
+            if (pinnedCountry == null) {
+                stickyBestNode = node
+                stickyRegion = effectiveRegion
+                stickyUpdatedAt = System.currentTimeMillis()
+            }
             activeHopMode = "SINGLE_HOP"
             activeIngressNode = null
             activeEgressNode = node
             activeTransportEncrypted = node.useTls
             activeLatencyMs = elapsed
+            lastRouteError = ""
             return sock
         }
 
-        // Tier 4: Self-healing manifest refresh + strict fail-closed killswitch (never leaks direct)
+        // Strict fail-closed killswitch (never leaks direct) + self-healing manifest refresh
         activeHopMode = "OFFLINE"
+        activeLatencyMs = 0L
+        lastRouteError = "No reachable relays in $effectiveRegion"
         FokkNodeManifest.forceRefresh()
-        Log.w(TAG, "All Fokk Mesh routes exhausted for $targetHost:$targetPort — fail-closed killswitch")
+        Log.w(TAG, "All Fokk Mesh routes exhausted for $targetHost:$targetPort (region=$effectiveRegion) — fail-closed killswitch")
         return null
     }
 
@@ -814,7 +1164,7 @@ object FokkTunnelEngine {
     private fun connectSingleHop(targetHost: String, targetPort: Int, node: PrivacyNode): Socket? {
         var sock: Socket? = null
         try {
-            sock = openRelaySocket(node, connectTimeoutMs = 5_000, ioTimeoutMs = 6_000)
+            sock = openRelaySocket(node, connectTimeoutMs = 3_200, ioTimeoutMs = 4_000)
             val ok = if (node.isHttpConnect) {
                 performHttpConnect(sock, targetHost, targetPort, node)
             } else {
@@ -861,7 +1211,6 @@ object FokkTunnelEngine {
 
     private fun transfer(input: InputStream, output: OutputStream, cloakSni: Boolean = false) {
         val buffer = ByteArray(65536)
-        val random = if (isProMode && !cloakSni) java.util.concurrent.ThreadLocalRandom.current() else null
         var packetsSeen = 0
         try {
             while (true) {
@@ -881,10 +1230,6 @@ object FokkTunnelEngine {
                     continue
                 }
 
-                if (isProMode && random != null && packetsSeen <= 2) {
-                    try { Thread.sleep(random.nextLong(1, 3)) }
-                    catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
-                }
                 output.write(buffer, 0, read)
                 if (input.available() == 0) output.flush()
             }
