@@ -445,11 +445,25 @@ object FokkSearchAggregator {
 
                 var score = baseScore + (coreHits * 18) + (keywordHits * 8)
                 if (isLiveTodayIntent) {
-                    val ts = src.timestamp.lowercase(Locale.ROOT)
-                    when {
-                        ts.contains("m ago") || ts.contains("h ago") || ts.contains("just now") || ts == "today" -> score += 35
-                        ts == "1d ago" || ts == "yesterday" -> score += 20
-                        Regex("""\b([8-9]|[1-9]\d+)d ago\b""").containsMatchIn(ts) || ts.contains("month") || ts.contains("year") -> score -= 40
+                    val ts = src.timestamp.trim()
+                    val tsLower = ts.lowercase(Locale.ROOT)
+                    val parsedMs = runCatching {
+                        java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(ts)?.time
+                            ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(ts.take(10))?.time
+                    }.getOrNull()
+                    if (parsedMs != null) {
+                        val ageDays = ((System.currentTimeMillis() - parsedMs) / 86_400_000L).coerceAtLeast(0L)
+                        when {
+                            ageDays <= 1L -> score += 40
+                            ageDays <= 3L -> score += 20
+                            ageDays >= 8L -> score -= 45
+                        }
+                    } else {
+                        when {
+                            tsLower.contains("m ago") || tsLower.contains("h ago") || tsLower.contains("just now") || tsLower == "today" -> score += 35
+                            tsLower == "1d ago" || tsLower == "yesterday" -> score += 20
+                            Regex("""\b([8-9]|[1-9]\d+)d ago\b""").containsMatchIn(tsLower) || tsLower.contains("month") || tsLower.contains("year") -> score -= 40
+                        }
                     }
                 }
                 if (isReputableDomain(normDomain)) score += 35
@@ -956,7 +970,9 @@ object FokkSearchAggregator {
         var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
-            val rssUrl = "https://news.google.com/rss/search?q=$encodedQuery&hl=en-US&gl=US&ceid=US:en"
+            val country = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase(Locale.US) ?: "US"
+            val lang = Locale.getDefault().language.takeIf { it.length == 2 }?.lowercase(Locale.US) ?: "en"
+            val rssUrl = "https://news.google.com/rss/search?q=$encodedQuery&hl=$lang-$country&gl=$country&ceid=$country:$lang"
             conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
