@@ -490,8 +490,8 @@ object FokkAiEngine {
             append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
             append("   - PREMISE VERIFICATION LOCK (CRITICAL): NEVER assume a claimed breaking event, accident, disaster, death, attack, or viral rumor in the user's question actually happened unless LIVE WEB SOURCES explicitly report and confirm that exact event. If LIVE WEB SOURCES are empty or do NOT confirm the event, state clearly upfront: \"There are no verified news reports or official sources confirming this incident.\" Do NOT invent timelines, dates, casualties, official investigations, or agency responses.\n")
             append("   - STRICT SOURCE & CITATION INTEGRITY (CRITICAL): NEVER stitch together unrelated sources (such as a generic university police page, DOT traffic patrol, or state health database) to fabricate a connection to a claimed event. Only cite `[n]` after a claim if source `[n]` in LIVE WEB SOURCES explicitly states that exact fact. If a source is irrelevant to the question, ignore it completely.\n")
-            append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess who won, lost, or drew or invent a scoreline unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.\n")
-            append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for TODAY's or LIVE prices, rates, weather, stocks, or breaking updates and the available sources are older than 48 hours or lack today's date, NEVER present an older figure as today's live rate! State upfront: \"I could not find a verified live figure for today; the most recent published figure found is from [Source Date]: ...\"\n")
+            append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess or invent a match scoreline, winner, or fixture. Only report scores explicitly present in LIVE WEB SOURCES. If sources contain no match scores, state clearly that live score data was unavailable rather than making up results.\n")
+            append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for today's or live prices, rates, weather, stocks, or breaking updates and sources only show an older date or lack today's date, NEVER present that older figure as today's live rate—clearly label the source's exact date (e.g., 'Most recent published figure (Nov 15): ...'). NEVER mention internal rule cutoffs (such as 'within 48 hours' or 'older than 48 hours') in your reply.\n")
             append("   - LOCATION PRIVACY & CLARITY LOCK: FokkNox does not track the user's physical GPS/location. If the user asks about \"my hometown\", \"my city\", \"near me\", or \"here\" without naming a city/region in the query or conversation history, NEVER guess a random city or fabricate a local rate—state clearly that you don't know their location for privacy and ask which city or town to check.\n")
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
@@ -581,9 +581,17 @@ object FokkAiEngine {
         }
 
         val followUpSplit = cleanAnswer.split(Regex("""(?i)\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?"""))
-        val answerText = followUpSplit[0]
+        val rawBodyText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        val answerText = if (externalSources.isEmpty()) {
+            rawBodyText.replace(Regex("""\s*\[\d+\]"""), "").trim()
+        } else {
+            rawBodyText.replace(Regex("""\[(\d+)\]""")) { m ->
+                val idx = m.groupValues[1].toIntOrNull() ?: 0
+                if (idx in 1..externalSources.size) m.value else ""
+            }.trim()
+        }
         val followUps = if (followUpSplit.size > 1) {
             followUpSplit[1].trim().split(Regex("[|\n]"))
                 .map {

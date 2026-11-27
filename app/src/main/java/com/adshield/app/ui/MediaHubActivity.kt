@@ -7512,16 +7512,19 @@ open class MediaHubActivity : AppCompatActivity() {
         verdict: String,
         summary: String,
         sourcesCount: Int,
-        fullJson: String
+        fullJson: String,
+        historyKey: String = ""
     ) {
         if (isIsolatedPrivateProfile || url.isBlank()) return
         try {
             val historyJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
             val currentArr = JSONArray(historyJson)
             val newArr = JSONArray()
+            val effectiveKey = historyKey.ifBlank { if (verdict == "AI Chat") "chat_${title.hashCode()}" else url }
             val itemObj = JSONObject().apply {
                 put("id", System.currentTimeMillis())
                 put("url", url)
+                put("historyKey", effectiveKey)
                 put("title", title.ifBlank { "Analyzed Webpage" })
                 put("score", score)
                 put("verdict", verdict)
@@ -7533,7 +7536,10 @@ open class MediaHubActivity : AppCompatActivity() {
             newArr.put(itemObj)
             for (i in 0 until currentArr.length()) {
                 val old = currentArr.getJSONObject(i)
-                if (old.optString("url") != url && newArr.length() < 100) {
+                val oldKey = old.optString("historyKey", "").ifBlank {
+                    if (old.optString("verdict") == "AI Chat") "chat_${old.optString("title").hashCode()}" else old.optString("url")
+                }
+                if (oldKey != effectiveKey && newArr.length() < 100) {
                     newArr.put(old)
                 }
             }
@@ -7647,7 +7653,8 @@ open class MediaHubActivity : AppCompatActivity() {
             for (i in 0 until currentArr.length()) {
                 val obj = currentArr.getJSONObject(i)
                 val matchUrl = obj.optString("url", "") == url
-                val matchTs = timestamp <= 0L || obj.optLong("timestamp", 0L) == timestamp
+                val itemTs = obj.optLong("time", 0L).takeIf { it > 0L } ?: obj.optLong("timestamp", 0L)
+                val matchTs = timestamp <= 0L || itemTs == timestamp
                 if (!removed && matchUrl && matchTs) {
                     removed = true
                     continue
@@ -7764,7 +7771,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val obj = jsonArr.getJSONObject(i)
                         val title = obj.optString("title", "Website").ifBlank { "Website" }
                         val url = obj.optString("url", "")
-                        val ts = obj.optLong("timestamp", 0L)
+                        val ts = obj.optLong("time", 0L).takeIf { it > 0L } ?: obj.optLong("timestamp", 0L)
 
                         if (filter.isNotEmpty() && !title.contains(filter, true) && !url.contains(filter, true)) {
                             continue
@@ -7867,8 +7874,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         row.addView(deleteBtn)
 
                         row.setOnClickListener {
-                            loadUrlInActiveWebView(url)
                             dialog.dismiss()
+                            runCatching { activeAiSummarySheetDialog?.dismiss() }
+                            activeAiSummarySheetDialog = null
+                            activeTab?.isOfflineReader = false
+                            activeTab?.url = url
+                            activeTab?.title = title
+                            loadUrlInActiveWebView(url)
+                            updateUrlBar(url, title)
                         }
                         row.setOnLongClickListener {
                             confirmDestructiveAction(
@@ -8043,9 +8056,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         row.setOnClickListener {
                             dialog.dismiss()
+                            runCatching { activeAiSummarySheetDialog?.dismiss() }
+                            activeAiSummarySheetDialog = null
                             if (fullJson.isNotBlank()) {
-                                showAiSummarySheet(fullJson)
+                                val targetTab = if (verdict == "AI Chat") 1 else 0
+                                showAiSummarySheet(fullJson, initialTab = targetTab)
                             } else if (url.isNotBlank()) {
+                                activeTab?.isOfflineReader = false
+                                activeTab?.url = url
                                 loadUrlInActiveWebView(url)
                             }
                         }
@@ -13476,10 +13494,14 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             if (activeAiSummarySheetDialog?.isShowing == true) {
-                return
+                runCatching { activeAiSummarySheetDialog?.dismiss() }
+                activeAiSummarySheetDialog = null
             }
 
-            // Retrieve or create persistent Ask AI chat session for this exact page/post
+            // Retrieve or create persistent Ask AI chat session for this exact page/post or history snapshot
+            val historySessionId = json.optString("historySessionKey", "").trim()
+            val effectiveSessionKey = historySessionId.ifBlank { sessionKey }
+            var currentChatHistoryKey = historySessionId.ifBlank { "chat_${System.currentTimeMillis()}" }
             val persistedSummaryJson = runCatching {
                 JSONObject(summaryJson).apply {
                     if (optString("url", "").isBlank() && activeUrl.isNotBlank()) put("url", activeUrl)
@@ -13487,18 +13509,50 @@ open class MediaHubActivity : AppCompatActivity() {
                 }.toString()
             }.getOrDefault(summaryJson)
             restoreAiChatSessionsIfNeeded()
-            val chatSession = aiChatSessions.getOrPut(sessionKey) {
+            val chatSession = aiChatSessions.getOrPut(effectiveSessionKey) {
                 if (aiChatSessions.size >= 15) {
                     val oldest = aiChatSessions.keys.firstOrNull()
                     if (oldest != null) aiChatSessions.remove(oldest)
                 }
                 AiChatSession(
-                    sessionKey = sessionKey,
+                    sessionKey = effectiveSessionKey,
                     url = activeUrl,
                     title = title,
                     summaryJson = persistedSummaryJson,
                     pageContext = lastAiPageContext
                 )
+            }
+            val embeddedTurnsArr = json.optJSONArray("savedChatTurns")
+            if (embeddedTurnsArr != null && embeddedTurnsArr.length() > 0 && historySessionId.isNotBlank()) {
+                chatSession.turns.clear()
+                for (i in 0 until embeddedTurnsArr.length()) {
+                    val tObj = embeddedTurnsArr.optJSONObject(i) ?: continue
+                    val fArr = tObj.optJSONArray("followUps") ?: JSONArray()
+                    val fUps = (0 until fArr.length()).mapNotNull { k -> fArr.optString(k).takeIf { it.isNotBlank() } }
+                    val sArr = tObj.optJSONArray("sources") ?: JSONArray()
+                    val srcs = (0 until sArr.length()).mapNotNull { k ->
+                        val so = sArr.optJSONObject(k) ?: return@mapNotNull null
+                        BrowserSearchResult(
+                            title = so.optString("title", ""),
+                            url = so.optString("url", ""),
+                            domain = so.optString("domain", ""),
+                            snippet = so.optString("snippet", ""),
+                            sourceType = so.optString("sourceType", "WEB"),
+                            timestamp = so.optString("timestamp", "")
+                        )
+                    }
+                    chatSession.turns.add(
+                        AiChatTurn(
+                            question = tObj.optString("question", ""),
+                            answer = tObj.optString("answer", ""),
+                            sources = srcs,
+                            followUps = fUps,
+                            pageSourceHost = tObj.optString("pageSourceHost", sourceHost),
+                            pageSourceUrl = tObj.optString("pageSourceUrl", activeUrl),
+                            attachedImagePath = tObj.optString("attachedImagePath", "")
+                        )
+                    )
+                }
             }
             chatSession.summaryJson = persistedSummaryJson
             if (lastAiPageContext.isNotBlank()) {
@@ -16254,14 +16308,45 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     )
                     persistAiChatSessions()
+                    val chatSnapshotJson = runCatching {
+                        JSONObject(persistedSummaryJson).apply {
+                            put("historySessionKey", currentChatHistoryKey)
+                            val tArr = JSONArray()
+                            chatSession.turns.takeLast(20).forEach { t ->
+                                tArr.put(JSONObject().apply {
+                                    put("question", t.question)
+                                    put("answer", t.answer)
+                                    put("pageSourceHost", t.pageSourceHost)
+                                    put("pageSourceUrl", t.pageSourceUrl)
+                                    put("attachedImagePath", t.attachedImagePath)
+                                    put("followUps", JSONArray(t.followUps))
+                                    val srcArr = JSONArray()
+                                    t.sources.take(5).forEach { src ->
+                                        srcArr.put(JSONObject().apply {
+                                            put("title", src.title)
+                                            put("url", src.url)
+                                            put("domain", src.domain)
+                                            put("snippet", src.snippet)
+                                            put("sourceType", src.sourceType)
+                                            put("timestamp", src.timestamp)
+                                        })
+                                    }
+                                    put("sources", srcArr)
+                                })
+                            }
+                            put("savedChatTurns", tArr)
+                        }.toString()
+                    }.getOrDefault(persistedSummaryJson)
+                    val firstQ = chatSession.turns.firstOrNull()?.question ?: cleanQuery
                     saveAiHistoryItem(
-                        url = activeUrl.ifBlank { sessionKey.ifBlank { "fokk://chat/${cleanQuery.hashCode()}" } },
-                        title = if (!isInternalOrHomePage && title.isNotBlank()) "$title · ${cleanQuery.take(36)}" else cleanQuery.take(64),
+                        url = activeUrl.ifBlank { sessionKey.ifBlank { "fokk://chat/${firstQ.hashCode()}" } },
+                        title = if (!isInternalOrHomePage && title.isNotBlank()) "$title · ${firstQ.take(36)}" else firstQ.take(64),
                         score = 100,
                         verdict = "AI Chat",
                         summary = answer.take(240),
                         sourcesCount = searchSources.size,
-                        fullJson = persistedSummaryJson
+                        fullJson = chatSnapshotJson,
+                        historyKey = currentChatHistoryKey
                     )
 
                     withContext(Dispatchers.Main) {
@@ -16287,6 +16372,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeStreamHandlers.clear()
                 chatHistory.clear()
                 chatSession.turns.clear()
+                currentChatHistoryKey = "chat_${System.currentTimeMillis()}"
                 lastChatSessionLeftForSource = null
                 persistAiChatSessions()
                 clearStagedAttachment()

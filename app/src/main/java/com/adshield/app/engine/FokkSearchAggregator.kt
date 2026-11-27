@@ -378,6 +378,78 @@ object FokkSearchAggregator {
                 }
             }
         }
+        // 4. Live Sports Scoreboard (ESPN public API — 0 API keys)
+        if (Regex("""\b(score|scores|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football)\b""").containsMatchIn(qLower)) {
+            val feeds = mutableListOf<Pair<String, String>>()
+            if (Regex("""\b(cricket|ipl|t20|odi|test|india|pakistan|australia|england)\b""").containsMatchIn(qLower) || qLower.contains("live sports") || qLower.contains("sports scores")) {
+                feeds.add("Cricket" to "https://site.api.espn.com/apis/site/v2/sports/cricket/8676/scoreboard")
+            }
+            if (qLower.contains("ipl")) {
+                feeds.add("IPL" to "https://site.api.espn.com/apis/site/v2/sports/cricket/8048/scoreboard")
+            }
+            if (Regex("""\b(premier league|epl|arsenal|chelsea|liverpool|man city|man united|tottenham|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
+                feeds.add("Premier League" to "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard")
+            }
+            if (Regex("""\b(la liga|real madrid|barcelona|atletico|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
+                feeds.add("La Liga" to "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard")
+            }
+            if (Regex("""\b(bundesliga|bayern|dortmund|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
+                feeds.add("Bundesliga" to "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard")
+            }
+            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower)) {
+                feeds.add("Champions League" to "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard")
+            }
+            if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
+                feeds.add("NBA" to "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard")
+            }
+            feeds.take(5).forEach { (leagueName, ep) ->
+                runCatching {
+                    val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2200
+                        readTimeout = 2200
+                        setRequestProperty("User-Agent", USER_AGENT)
+                    }
+                    if (conn.responseCode == 200) {
+                        val events = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
+                        val lines = mutableListOf<String>()
+                        if (events != null) {
+                            for (i in 0 until minOf(events.length(), 6)) {
+                                val ev = events.optJSONObject(i) ?: continue
+                                val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+                                val statusType = comp.optJSONObject("status")?.optJSONObject("type")
+                                val statusDesc = statusType?.optString("shortDetail", "").orEmpty()
+                                val comps = comp.optJSONArray("competitors") ?: continue
+                                if (comps.length() >= 2) {
+                                    val c0 = comps.optJSONObject(0) ?: continue
+                                    val c1 = comps.optJSONObject(1) ?: continue
+                                    val t0 = c0.optJSONObject("team")?.optString("shortDisplayName", "").orEmpty()
+                                        .ifBlank { c0.optJSONObject("team")?.optString("name", "Team A").orEmpty() }
+                                    val t1 = c1.optJSONObject("team")?.optString("shortDisplayName", "").orEmpty()
+                                        .ifBlank { c1.optJSONObject("team")?.optString("name", "Team B").orEmpty() }
+                                    val s0 = c0.optString("score", "")
+                                    val s1 = c1.optString("score", "")
+                                    val scorePart = if (s0.isNotBlank() || s1.isNotBlank()) "$t0 $s0 - $s1 $t1" else "$t0 vs $t1"
+                                    lines.add(if (statusDesc.isNotBlank()) "$scorePart ($statusDesc)" else scorePart)
+                                }
+                            }
+                        }
+                        if (lines.isNotEmpty()) {
+                            out.add(
+                                CorroboratedSource(
+                                    title = "ESPN Live $leagueName Scoreboard",
+                                    url = "https://www.espn.com/scoreboard",
+                                    domain = "espn.com",
+                                    snippet = lines.joinToString(" | "),
+                                    sourceType = "FACT_DB",
+                                    timestamp = "Today"
+                                )
+                            )
+                        }
+                    }
+                    conn.disconnect()
+                }
+            }
+        }
         return out
     }
 
@@ -536,6 +608,8 @@ object FokkSearchAggregator {
             "report", "reports", "reported", "update", "updates", "incident", "details", "confirmed",
             "verified", "official", "story", "article", "current", "happening", "live", "video",
             "photo", "photos", "image", "images", "source", "sources", "year", "month", "week",
+            "sports", "score", "scores", "match", "matches", "result", "results", "fixture", "fixtures",
+            "rate", "rates", "price", "prices",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
