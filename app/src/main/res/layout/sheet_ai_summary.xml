@@ -156,6 +156,17 @@
                 android:src="@drawable/ic_clock"
                 android:contentDescription="Fokk AI History" />
 
+            <!-- New Chat (+) -->
+            <ImageButton
+                android:id="@+id/btnAiNewChat"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="2dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_add"
+                app:tint="#94A3B8"
+                android:contentDescription="New Chat" />
+
             <!-- More Actions Menu (Clean Page, Save, Refresh, History) -->
             <ImageButton
                 android:id="@+id/btnAiMoreMenu"

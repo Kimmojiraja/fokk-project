@@ -16282,6 +16282,23 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             askAiQuestionFunc = { q -> askAiQuestion(q) }
 
+            sheetBinding.btnAiNewChat.setOnClickListener {
+                activeStreamHandlers.forEach { (h, r) -> h.removeCallbacks(r) }
+                activeStreamHandlers.clear()
+                chatHistory.clear()
+                chatSession.turns.clear()
+                lastChatSessionLeftForSource = null
+                persistAiChatSessions()
+                clearStagedAttachment()
+                sheetBinding.editAiUserQuestion.text?.clear()
+                sheetBinding.layoutAiChatResponses.removeAllViews()
+                sheetBinding.layoutChatEmptyState.visibility = View.VISIBLE
+                sheetBinding.scrollAiQuickPromptChips.visibility = View.VISIBLE
+                sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
+                switchAiMode(1)
+                Toast.makeText(this@MediaHubActivity, "Started new chat", Toast.LENGTH_SHORT).show()
+            }
+
             // Restore persisted Ask AI conversation turns for this page/session (seamless return after clicking sources!)
             if (chatSession.turns.isNotEmpty()) {
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
