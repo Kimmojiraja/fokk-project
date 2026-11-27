@@ -465,12 +465,15 @@ object FokkAiEngine {
                 pageUrl.contains("fokk_about.html") ||
                 pageUrl.startsWith("file://")
 
+        val isLiveTodayQuery = Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+            .containsMatchIn(userQuery.lowercase(Locale.ROOT))
+        val qaTtl = if (isLiveTodayQuery) 90_000L else RESPONSE_CACHE_TTL_MS
         val qaCacheKey = if (conversationHistory.isEmpty() && attachedImageBase64.isNullOrBlank()) {
             "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${externalSources.size}"
         } else ""
         if (qaCacheKey.isNotEmpty()) {
             qaResponseCache[qaCacheKey]?.let { cached ->
-                if (System.currentTimeMillis() - cached.cachedAtMs <= RESPONSE_CACHE_TTL_MS) {
+                if (System.currentTimeMillis() - cached.cachedAtMs <= qaTtl) {
                     return@withContext Pair(cached.answer, cached.followUps)
                 }
             }
@@ -488,6 +491,8 @@ object FokkAiEngine {
             append("   - PREMISE VERIFICATION LOCK (CRITICAL): NEVER assume a claimed breaking event, accident, disaster, death, attack, or viral rumor in the user's question actually happened unless LIVE WEB SOURCES explicitly report and confirm that exact event. If LIVE WEB SOURCES are empty or do NOT confirm the event, state clearly upfront: \"There are no verified news reports or official sources confirming this incident.\" Do NOT invent timelines, dates, casualties, official investigations, or agency responses.\n")
             append("   - STRICT SOURCE & CITATION INTEGRITY (CRITICAL): NEVER stitch together unrelated sources (such as a generic university police page, DOT traffic patrol, or state health database) to fabricate a connection to a claimed event. Only cite `[n]` after a claim if source `[n]` in LIVE WEB SOURCES explicitly states that exact fact. If a source is irrelevant to the question, ignore it completely.\n")
             append("   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess who won, lost, or drew or invent a scoreline unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.\n")
+            append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for TODAY's or LIVE prices, rates, weather, stocks, or breaking updates and the available sources are older than 48 hours or lack today's date, NEVER present an older figure as today's live rate! State upfront: \"I could not find a verified live figure for today; the most recent published figure found is from [Source Date]: ...\"\n")
+            append("   - LOCATION PRIVACY & CLARITY LOCK: FokkNox does not track the user's physical GPS/location. If the user asks about \"my hometown\", \"my city\", \"near me\", or \"here\" without naming a city/region in the query or conversation history, NEVER guess a random city or fabricate a local rate—state clearly that you don't know their location for privacy and ask which city or town to check.\n")
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
@@ -573,7 +578,7 @@ object FokkAiEngine {
             )
         }
 
-        val followUpSplit = cleanAnswer.split(Regex("(?i)SUGGESTED_FOLLOWUPS:"))
+        val followUpSplit = cleanAnswer.split(Regex("""(?i)\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?"""))
         val answerText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
@@ -1330,7 +1335,7 @@ object FokkAiEngine {
         pageContext: String
     ): FokkAiAnalysis {
         val sanitized = sanitizeLlmOutput(rawOutput)
-        val splitFollowups = sanitized.split(Regex("(?i)SUGGESTED_FOLLOWUPS:"))
+        val splitFollowups = sanitized.split(Regex("""(?i)\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?"""))
         val mainBody = splitFollowups[0].trim()
         val followUps = if (splitFollowups.size > 1) {
             splitFollowups[1].trim().split(Regex("[|\n]"))
@@ -1356,17 +1361,17 @@ object FokkAiEngine {
         val tagExec = extractTag("EXECUTIVE_BRIEF")
         val tagKeyEvidence = extractTag("KEY_EVIDENCE")
         val tagKeyMetrics = extractTag("KEY_METRICS")
-        val tagScore = extractTag("SCORE").filter { it.isDigit() }.toIntOrNull()
+        val tagScore = Regex("""\d+""").find(extractTag("SCORE"))?.value?.toIntOrNull()
         val tagVerdict = extractTag("VERDICT").lines().firstOrNull()?.trim().orEmpty()
         val tagBias = extractTag("BIAS").lines().firstOrNull()?.trim().orEmpty()
-        val tagBiasPos = extractTag("BIAS_POSITION").filter { it.isDigit() }.toIntOrNull()
-        val tagSensationalism = extractTag("SENSATIONALISM").filter { it.isDigit() }.toIntOrNull()
+        val tagBiasPos = Regex("""\d+""").find(extractTag("BIAS_POSITION"))?.value?.toIntOrNull()
+        val tagSensationalism = Regex("""\d+""").find(extractTag("SENSATIONALISM"))?.value?.toIntOrNull()
         val tagL1 = extractTag("LAYER1_DOMAIN")
         val tagL2 = extractTag("LAYER2_STANCE")
         val tagL3 = extractTag("LAYER3_EVIDENCE")
         val tagCounter = extractTag("COUNTER_PERSPECTIVE")
         val tagMissing = extractTag("WHATS_MISSING")
-        val tagAiProb = extractTag("AI_PROBABILITY").filter { it.isDigit() }.toIntOrNull()
+        val tagAiProb = Regex("""\d+""").find(extractTag("AI_PROBABILITY"))?.value?.toIntOrNull()
         val tagAiVerdict = extractTag("AI_VERDICT").lines().firstOrNull()?.trim().orEmpty()
         val tagAiExplanation = extractTag("AI_EXPLANATION")
         val tagVisualEntities = extractTag("VISUAL_ENTITIES")

@@ -328,9 +328,13 @@ object FokkSearchAggregator {
                 pageHost.contains("fokk") ||
                 pageTitle.startsWith("New Tab", ignoreCase = true)
 
+        val qLowerCheck = cleanQuery.lowercase(Locale.ROOT)
+        val isLiveTodayGlobal = Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+            .containsMatchIn(qLowerCheck)
+        val cacheTtl = if (isLiveTodayGlobal) 90_000L else SEARCH_CACHE_TTL_MS
         val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|$maxResults"
         searchCache[cacheKey]?.let { entry ->
-            if (System.currentTimeMillis() - entry.cachedAtMs <= SEARCH_CACHE_TTL_MS && entry.results.isNotEmpty()) {
+            if (System.currentTimeMillis() - entry.cachedAtMs <= cacheTtl && entry.results.isNotEmpty()) {
                 return@withContext entry.results
             }
         }
@@ -370,7 +374,9 @@ object FokkSearchAggregator {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
             val isMatchupQuery = Regex("""\bvs\.?\b""").containsMatchIn(qLower) &&
                 !Regex("""\b(react|vue|angular|python|java|kotlin|android|ios|iphone|samsung|mac|windows|laptop|gpu|cpu|framework|database|sql)\b""").containsMatchIn(qLower)
-            val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prime minister|president|ceo)\b""")
+            val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prices|rate|rates|cost|weather|forecast|petrol|diesel|gold|silver|chicken|mutton|egg|tomato|onion|exchange|currency|live|prime minister|president|ceo)\b""")
+                .containsMatchIn(qLower)
+            val isLiveTodayIntent = isMatchupQuery || Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
                 .containsMatchIn(qLower)
             val isGuideOrListIntent = !isNewsIntent && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
@@ -389,7 +395,7 @@ object FokkSearchAggregator {
                 async { fetchBingNews(q, max = 5) }
             }
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
@@ -438,6 +444,28 @@ object FokkSearchAggregator {
                 }
 
                 var score = baseScore + (coreHits * 18) + (keywordHits * 8)
+                if (isLiveTodayIntent) {
+                    val ts = src.timestamp.trim()
+                    val tsLower = ts.lowercase(Locale.ROOT)
+                    val parsedMs = runCatching {
+                        java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(ts)?.time
+                            ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(ts.take(10))?.time
+                    }.getOrNull()
+                    if (parsedMs != null) {
+                        val ageDays = ((System.currentTimeMillis() - parsedMs) / 86_400_000L).coerceAtLeast(0L)
+                        when {
+                            ageDays <= 1L -> score += 40
+                            ageDays <= 3L -> score += 20
+                            ageDays >= 8L -> score -= 45
+                        }
+                    } else {
+                        when {
+                            tsLower.contains("m ago") || tsLower.contains("h ago") || tsLower.contains("just now") || tsLower == "today" -> score += 35
+                            tsLower == "1d ago" || tsLower == "yesterday" -> score += 20
+                            Regex("""\b([8-9]|[1-9]\d+)d ago\b""").containsMatchIn(tsLower) || tsLower.contains("month") || tsLower.contains("year") -> score -= 40
+                        }
+                    }
+                }
                 if (isReputableDomain(normDomain)) score += 35
                 if (src.sourceType == "NEWS") score += if (isGuideOrListIntent) 5 else 25
                 if (src.sourceType == "ENCYCLOPEDIA") score += 25
@@ -536,7 +564,9 @@ object FokkSearchAggregator {
                     isProviderReady("tavily") &&
                     (isGuideOrListIntent || isIndependentQuery || isInternalPage || pageTitle.isBlank())
                 if (afterNewsCount < minNeeded && canUseTavily) {
-                    val tavilyResults = runCatching { fetchTavilySearch(cleanQuery, max = 4) }.getOrDefault(emptyList())
+                    val tavilyResults = runCatching {
+                        fetchTavilySearch(cleanQuery, max = 4, freshOnly = isLiveTodayIntent, newsTopic = isNewsIntent)
+                    }.getOrDefault(emptyList())
                     tavilyResults.forEach { evaluateAndAdd(it, baseScore = 65, strictRelevance = true) }
                 }
             }
@@ -585,7 +615,7 @@ object FokkSearchAggregator {
     /**
      * AI-native search retrieval via Tavily Search API (returns clean pre-parsed article content).
      */
-    fun fetchTavilySearch(query: String, max: Int = 4): List<CorroboratedSource> {
+    fun fetchTavilySearch(query: String, max: Int = 4, freshOnly: Boolean = false, newsTopic: Boolean = false): List<CorroboratedSource> {
         val apiKey = BuildConfig.FOKK_AI_TAVILY_KEY.trim()
         if (apiKey.isBlank() || !isProviderReady("tavily")) return emptyList()
         val results = mutableListOf<CorroboratedSource>()
@@ -597,6 +627,8 @@ object FokkSearchAggregator {
                 put("search_depth", "basic")
                 put("max_results", max)
                 put("include_answer", false)
+                if (newsTopic) put("topic", "news")
+                if (freshOnly) put("days", 3)
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
             conn = (URL("https://api.tavily.com/search").openConnection() as HttpURLConnection).apply {
@@ -938,7 +970,9 @@ object FokkSearchAggregator {
         var conn: HttpURLConnection? = null
         try {
             val encodedQuery = Uri.encode(query)
-            val rssUrl = "https://news.google.com/rss/search?q=$encodedQuery&hl=en-US&gl=US&ceid=US:en"
+            val country = Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase(Locale.US) ?: "US"
+            val lang = Locale.getDefault().language.takeIf { it.length == 2 }?.lowercase(Locale.US) ?: "en"
+            val rssUrl = "https://news.google.com/rss/search?q=$encodedQuery&hl=$lang-$country&gl=$country&ceid=$country:$lang"
             conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
@@ -1020,11 +1054,15 @@ object FokkSearchAggregator {
      * Fetches real-time web search results via DuckDuckGo Lite (reliable, fast, low-block)
      * with clean snippet extraction and spam domain filtering.
      */
-    fun fetchDuckDuckGoHtml(query: String, max: Int = 6): List<CorroboratedSource> {
+    fun fetchDuckDuckGoHtml(query: String, max: Int = 6, freshOnly: Boolean = false): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
-            val postData = ("q=" + Uri.encode(query)).toByteArray(StandardCharsets.UTF_8)
+            val formBody = buildString {
+                append("q=").append(Uri.encode(query))
+                if (freshOnly) append("&df=w")
+            }
+            val postData = formBody.toByteArray(StandardCharsets.UTF_8)
             val searchUrl = "https://lite.duckduckgo.com/lite/"
             conn = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
