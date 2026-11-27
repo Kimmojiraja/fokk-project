@@ -320,7 +320,8 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?im)^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^In (?:the )?(?:data|information) publicly available[,.]?\s*"""), "")
-        s = s.replace(Regex("""(?i),?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+do\s+not\s+contain\b[^.\n]*"""), "")
+        s = s.replace(Regex("""(?i),?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+contain\b[^.\n]*"""), "")
+        s = s.replace(Regex("""(?im)^(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+(?:contain|mention|include|provide)\b[^.\n]*\.?\s*"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")

@@ -15256,8 +15256,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aiHeaderRow)
 
                 // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
-                // Ensure entities strictly match the active topic/conversation domain (prevents Rodman rule / NBA badges in football chats)
-                val conversationKeywords = (question + " " + title + " " + chatHistory.map { it.first }.joinToString(" "))
+                // Strictly match the current turn & immediately prior turn (prevents stale pills from earlier unrelated turns)
+                val conversationKeywords = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: ""))
                     .lowercase(Locale.ROOT)
                     .split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex())
                     .filter { it.length >= 3 && !setOf("what", "when", "where", "which", "who", "why", "how", "will", "about", "other", "mean", "this", "that", "does", "have").contains(it) }
@@ -15403,8 +15403,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 container.addView(aTv)
 
-                // 2.5 Horizontally Scrollable Relevant Source Image Strip (from live sources / Wikipedia, never AI-generated)
-                val imgCandidates = allSources.distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.take(4)
+                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only cited or topically relevant sources, never random noise)
+                val citedIndices = Regex("""\[(\d+)]""").findAll(answer)
+                    .mapNotNull { it.groupValues[1].toIntOrNull()?.minus(1) }
+                    .toSet()
+                val topicAnchorTokens = (question + " " + answer.take(400))
+                    .lowercase(Locale.ROOT)
+                    .split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                    .toSet()
+                val filteredImgSources = allSources.mapIndexedNotNull { idx, src ->
+                    val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                    val overlap = topicAnchorTokens.count { t -> hay.contains(t) }
+                    val isCited = idx in citedIndices
+                    if (isCited || overlap >= 2) src else null
+                }
+                val imgCandidates = filteredImgSources
+                    .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
+                    .take(4)
                 if (imgCandidates.isNotEmpty()) {
                     val imgStripScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                         visibility = View.GONE
@@ -16159,21 +16175,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     history: List<Pair<String, String>>,
                     activePageTopic: String
                 ): String {
-                    val clean = rawUserQuery.trim()
+                    val hasConversationalThen = Regex("""^(?:(?:ook|ok|okay|alright|so|well),?\s+)?then\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(rawUserQuery.trim())
+                    val clean = rawUserQuery
+                        .replace(Regex("""^(?:ook|ok|okay|alright|so|well),?\s+(?:then\s+)?""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                        .ifBlank { rawUserQuery.trim() }
                     if (history.isEmpty() && activePageTopic.isBlank()) return clean
                     val qLower = clean.lowercase(Locale.ROOT)
 
-                    // Detect if the user query is genuinely anaphoric / a follow-up referencing an earlier subject
+                    // Detect if the user query is genuinely anaphoric / a follow-up referencing the immediately prior subject
                     val qWords = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    val hasPronounFollowup = qLower.startsWith("what about") ||
+                    val hasPronounFollowup = hasConversationalThen ||
+                            qLower.startsWith("what about") ||
                             qLower.startsWith("how about") ||
                             qLower.startsWith("i mean") ||
                             qLower.startsWith("tell me about") ||
                             qLower.startsWith("who else") ||
                             qLower.startsWith("and ") ||
                             qLower.startsWith("why ") ||
+                            qLower.startsWith("then ") ||
                             Regex("""\b(they|their|them|his|her|he|she|its)\b""").containsMatchIn(qLower)
-                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it)\b""").containsMatchIn(qLower) &&
+                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same)\b""").containsMatchIn(qLower) &&
                             qWords.size <= 6
                     val isAnaphoric = hasPronounFollowup || hasLooseDeictic
 
@@ -16181,9 +16204,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         return clean.take(120)
                     }
 
-                    // Extract core topic entities from previous user questions and page title
+                    // Anchor ONLY to the most recent turn (and page topic) so earlier unrelated turns don't pollute search
                     val combinedContext = StringBuilder()
-                    history.forEach { (q, _) -> combinedContext.append(q).append(" ") }
+                    history.takeLast(1).forEach { (q, _) -> combinedContext.append(q).append(" ") }
                     if (activePageTopic.isNotBlank()) combinedContext.append(activePageTopic).append(" ")
 
                     val words = combinedContext.toString().split("[\\s,?.!:;\"'()\\[\\]]+".toRegex()).filter { it.isNotBlank() }
@@ -17313,10 +17336,10 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
-            // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into bullets
+            // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into lists
             .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br><br>[[FOKK_H$1]]")
             .replace(Regex("""\[\[/FOKK_H]]\n+"""), "[[/FOKK_H]]<br>")
-            .replace(Regex("""(?<!<br>)\n(<font color="$mutedColor">&#8226;</font>)"""), "<br><br>$1")
+            .replace(Regex("""(?<!<br>)\n(<font color="$mutedColor">&#8226;</font>|<font color="$bodyColor">\d+\.</font>)"""), "<br><br>$1")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
