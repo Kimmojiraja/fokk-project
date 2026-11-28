@@ -445,6 +445,45 @@ object FokkAiEngine {
     }
 
     /**
+     * Extracts a concise 4-9 word web search query representing the core factual claim, entity,
+     * table title, or topic inside an attached image/screenshot so fact-check queries fetch
+     * relevant live sources instead of searching vague deictic prompts like "are these accurate?".
+     */
+    suspend fun extractSearchQueryFromImage(
+        context: Context,
+        imageBase64: String,
+        userQuery: String
+    ): String = withContext(Dispatchers.IO) {
+        if (imageBase64.isBlank()) return@withContext ""
+        val apiKey = resolveApiKey(context)
+        val isCustomKey = hasCustomOrBuildKey(context)
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val systemPrompt = """
+            Read the attached screenshot/image carefully and extract ONLY a concise 4 to 9 word web search query needed to verify the main factual claim, statistic, ranking, chart title, quote, or news event shown in the image.
+            Rules:
+            - Output ONLY the plain search keywords on one line (no quotes, no explanations, no markdown, no prefixes).
+            - Include key topic words, country/entity names, and year if shown (e.g. `cinema screens by country 2026 China USA India`).
+            - If the image is purely personal artwork, a blank screen, or contains no verifiable public claim/entity/topic, output `NONE`.
+        """.trimIndent()
+        val raw = queryInferencePipeline(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            userQuery = "User question about this image: $userQuery",
+            attachedImageBase64 = imageBase64,
+            isCustomKey = isCustomKey,
+            explicitCustomKey = userCustomKey
+        )
+        val cleaned = raw.lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+            .replace(Regex("""^["'`]+|["'`]+$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleaned.equals("NONE", ignoreCase = true) || cleaned.length < 4) "" else cleaned.take(100)
+    }
+
+    /**
      * Executes an interactive conversational research query with page metadata,
      * multi-turn chat history, and live web grounding.
      */
@@ -511,9 +550,10 @@ object FokkAiEngine {
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
             append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory unless those EXACT lines appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES. If sources only discuss the song/work without printing full verified lyrics, ONLY reference lines explicitly quoted in the sources or state clearly that full verbatim lyrics weren't in the retrieved sources—NEVER guess or fabricate foreign/English lyrics.\n")
-            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, stock quotes, commodity rates, percentages, survey numbers, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra \"Comparison to Prior Releases\" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value (such as OTT status `Yes`/`No` or overseas gross) is missing from LIVE WEB SOURCES, write `—` or omit that column—NEVER guess `No` or estimate figures.\n")
             append("   - NO INVENTED URLs: NEVER fabricate or type `https://` links from memory; cite sources only via inline `[1]`, `[2]` markers.\n")
-            append("   - ROSTER, OFFICEHOLDER & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory if sources don't confirm they still hold it, and never present unconfirmed rumors as fact.\n")
+            append("   - ROSTER, LANGUAGE & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory, never cite a film's original release year or language incorrectly (e.g., never mislabel another industry's film as Tamil/Hindi), and never present unconfirmed rumors as fact.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
             append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
@@ -564,7 +604,7 @@ object FokkAiEngine {
             if (externalSources.isEmpty()) {
                 append("- NO FAKE CITATIONS: No external web sources were attached for this query—answer directly from reasoning and NEVER invent `[1]` or `[2]` brackets.\n")
             } else {
-                append("- INLINE CITATIONS REQUIRED: Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations backed by LIVE WEB SOURCES. Never omit citations when external sources are provided, and never dump standalone `[1] [2]` rows on their own line.\n")
+                append("- INLINE CITATIONS REQUIRED (SOURCE-FAITHFUL): Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations genuinely stated by that exact numbered LIVE WEB SOURCE. NEVER attach `[n]` to a number, row, `Yes`/`No` status, or claim that source `[n]` does not actually say, and never dump standalone `[1] [2]` rows on their own line.\n")
             }
             append("- FORMAT & VISUAL RESTRAINT: Use crisp markdown (`###` section headers, clean `- ` bullet lists, blank line between every quote/section/list — never mix arrows `▸`/`→` with bullets). NEVER bold multi-word phrases inside prose sentences; use `**bold**` ONLY on headings and short `Label:` lead-ins on list items. Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")

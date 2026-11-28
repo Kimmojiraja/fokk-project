@@ -16297,13 +16297,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened)\b""").containsMatchIn(qLower)
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection)\b""").containsMatchIn(qLower)
                 val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
                 )
                 val hasDeicticImageQuery = attachedBmp != null && !needsLiveWeb &&
-                    !Regex("""\b(fact[\s-]?check|verify|source|latest|news|202\d)\b""").containsMatchIn(qLower)
+                    !Regex("""\b(fact[\s-]?check|verify|source|latest|news|202\d|accurate|accuracy|true|false|real|fake|correct|wrong|numbers?|stats?|statistics?|figures?|data|check|confirm|legit|rank|ranking)\b""").containsMatchIn(qLower)
 
                 val savedAttachmentPath = if (attachedBmp != null) {
                     runCatching {
@@ -16317,18 +16317,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically)\b""").containsMatchIn(qLower)
                     val maxSearchResults = if (isMultiComparison) 7 else 5
+                    val effectiveSearchQuery = if (!base64Img.isNullOrBlank() && !isPureReasoningOrCreative && !hasDeicticImageQuery) {
+                        val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
+                            context = this@MediaHubActivity,
+                            imageBase64 = base64Img,
+                            userQuery = cleanQuery
+                        )
+                        if (imageClaimQuery.isNotBlank()) imageClaimQuery else searchQuery
+                    } else {
+                        searchQuery
+                    }
                     val sources = if (isPureReasoningOrCreative || hasDeicticImageQuery) {
                         emptyList()
-                    } else if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
+                    } else if (effectiveSearchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500 || !base64Img.isNullOrBlank())) {
                         FokkSearchAggregator.aggregate(
-                            query = searchQuery,
+                            query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
                             maxResults = maxSearchResults
                         )
-                    } else if (searchQuery.isNotBlank()) {
+                    } else if (effectiveSearchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
-                            query = searchQuery,
+                            query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
                             maxResults = 3
@@ -17259,7 +17269,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (rows.isEmpty()) {
                     out.append(headers.joinToString(" · ")).append("\n")
                 } else {
-                    for (row in rows) {
+                    rows.forEachIndexed { rowIdx, row ->
                         if (headers.size == 2 && row.size >= 2) {
                             out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
                                 .append(row[0]).append(":</font></b> ").append(row[1]).append("<br>")
@@ -17279,6 +17289,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             if (detailParts.isNotEmpty()) {
                                 out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
+                            }
+                            if (rowIdx < rows.lastIndex) {
+                                out.append("<br>")
                             }
                         }
                     }
