@@ -860,26 +860,28 @@ object FokkSearchAggregator {
                 list.take(2).forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = false) }
             }
 
-            wikiResults.forEach { w ->
-                val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
-                val hasHit = if (coreKeywords.isNotEmpty()) {
-                    coreKeywords.any { kw -> haystack.contains(kw) }
-                } else {
-                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+            val nonStopEntityTerms = coreKeywords
+                .filter { it.length >= 4 && !isFunctionalStopWord(it) }
+                .ifEmpty { topicKeywords.filter { it.length >= 4 && !isFunctionalStopWord(it) } }
+            val minEntityHits = if (nonStopEntityTerms.size >= 3) 2 else 1
+            if (nonStopEntityTerms.isNotEmpty()) {
+                wikiResults.forEach { w ->
+                    val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
+                    val hits = nonStopEntityTerms.count { kw ->
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                    }
+                    if (hits >= minEntityHits) {
+                        evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
+                    }
                 }
-                if (hasHit) {
-                    evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
-                }
-            }
-            wikidataResults.forEach { wd ->
-                val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
-                val hasHit = if (coreKeywords.isNotEmpty()) {
-                    coreKeywords.any { kw -> haystack.contains(kw) }
-                } else {
-                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
-                }
-                if (hasHit) {
-                    evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
+                wikidataResults.forEach { wd ->
+                    val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
+                    val hits = nonStopEntityTerms.count { kw ->
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                    }
+                    if (hits >= minEntityHits) {
+                        evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
+                    }
                 }
             }
 

@@ -15256,18 +15256,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aiHeaderRow)
 
                 // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
-                // Strictly match the current turn & immediately prior turn (prevents stale pills from earlier unrelated turns)
-                val conversationKeywords = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: ""))
+                // Strictly require whole-word entity overlap with question/context/answer (never substring noise like "the" in "Panther")
+                val anchorContextTokens = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: "") + " " + answer.take(800))
                     .lowercase(Locale.ROOT)
-                    .split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex())
-                    .filter { it.length >= 3 && !setOf("what", "when", "where", "which", "who", "why", "how", "will", "about", "other", "mean", "this", "that", "does", "have").contains(it) }
+                    .split(Regex("""[^a-z0-9]+"""))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .toSet()
 
+                val badgeNoiseWords = setOf("entity", "record", "wikipedia", "wikidata", "sources", "source", "image", "images", "photo", "photos", "mean")
                 val verifiedFactSources = searchSources.filter { src ->
                     (src.sourceType == "FACT_DB" || src.sourceType == "ENCYCLOPEDIA") && run {
-                        val entityWords = src.title.lowercase(Locale.ROOT).split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex()).filter { it.length >= 3 }
-                        entityWords.any { ew -> conversationKeywords.contains(ew) } ||
-                        conversationKeywords.any { ck -> src.title.contains(ck, ignoreCase = true) }
+                        val cleanTitle = src.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
+                            .trim()
+                        val entityWords = cleanTitle.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+"""))
+                            .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && !badgeNoiseWords.contains(it) }
+                        entityWords.isNotEmpty() && entityWords.all { ew -> anchorContextTokens.contains(ew) }
                     }
                 }.take(3)
                 if (verifiedFactSources.isNotEmpty()) {
@@ -15403,20 +15408,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 container.addView(aTv)
 
-                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only cited or topically relevant sources, never random noise)
-                val citedIndices = Regex("""\[(\d+)]""").findAll(answer)
-                    .mapNotNull { it.groupValues[1].toIntOrNull()?.minus(1) }
+                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only cited or whole-word topically relevant sources)
+                val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
+                    .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
                     .toSet()
                 val topicAnchorTokens = (question + " " + answer.take(400))
                     .lowercase(Locale.ROOT)
                     .split(Regex("[^a-z0-9]+"))
                     .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .toSet()
-                val filteredImgSources = allSources.mapIndexedNotNull { idx, src ->
+                val filteredImgSources = allSources.filter { src ->
                     val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                    val overlap = topicAnchorTokens.count { t -> hay.contains(t) }
-                    val isCited = idx in citedIndices
-                    if (isCited || overlap >= 2) src else null
+                    val overlap = topicAnchorTokens.count { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(hay) }
+                    val isCited = src in citedSearchSet
+                    isCited || overlap >= 2
                 }
                 val imgCandidates = filteredImgSources
                     .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
@@ -15580,42 +15585,45 @@ open class MediaHubActivity : AppCompatActivity() {
                 fun buildInteractiveSpanned(text: String): CharSequence {
                     val spanned = formatMarkdownToSpanned(text)
                     val ssb = SpannableStringBuilder(spanned)
-                    val urlSpans = ssb.getSpans(0, ssb.length, URLSpan::class.java)
-                    for (urlSpan in urlSpans) {
+                    val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java)
+                    for (urlSpan in citedUrls) {
                         val href = urlSpan.url ?: continue
-                        if (href.startsWith("fokkcite://")) {
+                        val targetUrl = if (href.startsWith("fokkcite://")) {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
-                            val targetUrl = searchSources.getOrNull(idx)?.url
+                            searchSources.getOrNull(idx)?.url
                                 ?: allSources.getOrNull(idx)?.url
                                 ?: pageSourceUrl
-                            val start = ssb.getSpanStart(urlSpan)
-                            val end = ssb.getSpanEnd(urlSpan)
-                            val flags = ssb.getSpanFlags(urlSpan)
-                            ssb.removeSpan(urlSpan)
+                        } else if (href.startsWith("http://") || href.startsWith("https://")) {
+                            href
+                        } else null
 
-                            if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
-                                val clickableSpan = object : ClickableSpan() {
-                                    override fun onClick(widget: View) {
-                                        pendingAiReturnState = AiSourceReturnState(
-                                            originalTabIndex = activeTabIndex,
-                                            openedNewTab = true,
-                                            summaryJson = persistedSummaryJson,
-                                            activeAiTab = 1,
-                                            sessionKey = sessionKey
-                                        )
-                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                        sheetDialog.dismiss()
-                                        addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
-                                    }
+                        val start = ssb.getSpanStart(urlSpan)
+                        val end = ssb.getSpanEnd(urlSpan)
+                        val flags = ssb.getSpanFlags(urlSpan)
+                        ssb.removeSpan(urlSpan)
 
-                                    override fun updateDrawState(ds: TextPaint) {
-                                        ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
-                                        ds.isUnderlineText = false
-                                    }
+                        if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
+                            val clickableSpan = object : ClickableSpan() {
+                                override fun onClick(widget: View) {
+                                    pendingAiReturnState = AiSourceReturnState(
+                                        originalTabIndex = activeTabIndex,
+                                        openedNewTab = true,
+                                        summaryJson = persistedSummaryJson,
+                                        activeAiTab = 1,
+                                        sessionKey = sessionKey
+                                    )
+                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                    sheetDialog.dismiss()
+                                    addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                 }
-                                ssb.setSpan(clickableSpan, start, end, flags)
+
+                                override fun updateDrawState(ds: TextPaint) {
+                                    ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                                    ds.isUnderlineText = false
+                                }
                             }
+                            ssb.setSpan(clickableSpan, start, end, flags)
                         }
                     }
                     return ssb
@@ -16227,10 +16235,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
                     )
 
-                    // Extract prominent capitalized words first; fall back to substantive lowercase nouns for mobile typing
+                    // Extract prominent capitalized words from last question + page topic;
+                    // if absent (e.g. X post with title "X" + typoed turn), mine proper-noun entity from previous AI reply
                     val capitalizedEntities = words.filter { w ->
                         w.length >= 3 && w.first().isUpperCase() && !stopWords.contains(w.lowercase(Locale.ROOT))
-                    }.distinct().take(3)
+                    }.distinct().take(3).ifEmpty {
+                        val prevReply = history.lastOrNull()?.second?.take(500).orEmpty()
+                        val propRegex = Regex("""\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2})\b""")
+                        val propMatch = propRegex.findAll(prevReply)
+                            .map { it.groupValues[1] }
+                            .firstOrNull { !Regex("""^(?:The|Here|This|That|However|Official|Google|Based|Although)\b""").containsMatchIn(it) }
+                        if (!propMatch.isNullOrBlank()) listOf(propMatch) else emptyList()
+                    }
                     val entityCandidates = capitalizedEntities.ifEmpty {
                         words.filter { w ->
                             w.length >= 4 &&
@@ -17365,6 +17381,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
+            .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
             // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into lists
             .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br><br>[[FOKK_H$1]]")

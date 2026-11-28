@@ -316,15 +316,21 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
-        // Strip robotic AI preamble openers that leak through despite prompt instructions
+        // Strip robotic AI preamble openers and internal prompt tag leaks
         s = s.replace(Regex("""(?im)^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^In (?:the )?(?:data|information) publicly available[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?i)\b(?:the\s+)?provided\s+LIVE\s+WEB\s+SOURCES\b"""), "the retrieved web results")
+        s = s.replace(Regex("""\bLIVE WEB SOURCES\b"""), "retrieved web results")
+        s = s.replace(Regex("""\bACTIVE WEBPAGE CONTEXT\b"""), "the current page")
+        s = s.replace(Regex("""\bEXTERNAL CORROBORATING SOURCES\b"""), "web sources")
         s = s.replace(Regex("""(?i),?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+contain\b[^.\n]*"""), "")
         s = s.replace(Regex("""(?im)^(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+(?:contain|mention|include|provide)\b[^.\n]*\.?\s*"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
+        // Normalize Unicode arrow separators (→) mixed into bullet lines without touching code snippets
+        s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*"""), "$1: ")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         // Strip any unescaped or leaked raw HTML tags, anchors, fonts, and entities
@@ -533,7 +539,7 @@ object FokkAiEngine {
             append("You are Fokk AI, a flagship research, discovery, and synthesis assistant built into Fokk Browser.\n")
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("RESPONSE STYLE (HIGHEST PRIORITY — OVERRIDES EVERYTHING ELSE):\n")
-            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases anywhere in your response (not at the start AND not at the end): banned phrases include 'Based on the provided', 'Based on the live web sources', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail is missing from sources, state plainly what isn't reported without mentioning 'the provided sources'.\n\n")
+            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases or internal system labels anywhere in your response: banned phrases include 'Based on the provided', 'Based on the live web sources', 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail isn't in retrieved articles, say plainly what isn't reported using natural prose ('Recent reports do not include...').\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
             append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
@@ -552,7 +558,8 @@ object FokkAiEngine {
             append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory unless those EXACT lines appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES. If sources only discuss the song/work without printing full verified lyrics, ONLY reference lines explicitly quoted in the sources or state clearly that full verbatim lyrics weren't in the retrieved sources—NEVER guess or fabricate foreign/English lyrics.\n")
             append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra \"Comparison to Prior Releases\" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value (such as OTT status `Yes`/`No` or overseas gross) is missing from LIVE WEB SOURCES, write `—` or omit that column—NEVER guess `No` or estimate figures.\n")
-            append("   - NO INVENTED URLs: NEVER fabricate or type `https://` links from memory; cite sources only via inline `[1]`, `[2]` markers.\n")
+            append("   - NO INVENTED URLs OR MARKDOWN LINKS: NEVER fabricate, guess, or type `https://` URLs or `[Label](https://...)` markdown links from memory; reference sources ONLY via plain names and inline `[1]`, `[2]` markers.\n")
+            append("   - IMAGE & PHOTO REQUESTS: When the user asks for images or photos, NEVER write 'I cannot provide images' or claim 'sources contain no images'. Fokk Browser automatically attaches verified source photo cards below your reply when available—focus on summarizing the key visual context, archival/official collections (by name, no invented URLs), and verified details.\n")
             append("   - ROSTER, LANGUAGE & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory, never cite a film's original release year or language incorrectly (e.g., never mislabel another industry's film as Tamil/Hindi), and never present unconfirmed rumors as fact.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
@@ -641,10 +648,28 @@ object FokkAiEngine {
         val rawBodyText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
+            listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
+            .filter { it.startsWith("http") }
+            .toSet()
+        val urlValidatedBody = rawBodyText
+            .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)""")) { m ->
+                val label = m.groupValues[1].trim()
+                val rawUrl = m.groupValues[2].trim()
+                val normUrl = rawUrl.trimEnd('/').lowercase(Locale.ROOT)
+                if (normUrl in allowedUrls) "[${label}]($rawUrl)" else label
+            }
+            .replace(Regex("""https?://[^\s)\]>,"']+""")) { m ->
+                val rawUrl = m.value.trimEnd('.', ',', ';')
+                val normUrl = rawUrl.trimEnd('/').lowercase(Locale.ROOT)
+                if (normUrl in allowedUrls) m.value else ""
+            }
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
         val answerText = if (externalSources.isEmpty()) {
-            rawBodyText.replace(Regex("""\s*\[\d+\]"""), "").trim()
+            urlValidatedBody.replace(Regex("""\s*\[\d+\]"""), "").trim()
         } else {
-            rawBodyText.replace(Regex("""\[(\d+)\]""")) { m ->
+            urlValidatedBody.replace(Regex("""\[(\d+)\]""")) { m ->
                 val idx = m.groupValues[1].toIntOrNull() ?: 0
                 if (idx in 1..externalSources.size) m.value else ""
             }.trim()
