@@ -3203,9 +3203,11 @@
             display: flex;
             gap: 10px;
             overflow-x: auto;
-            scroll-snap-type: x mandatory;
+            scroll-snap-type: x proximity;
             scrollbar-width: none;
             -webkit-overflow-scrolling: touch;
+            touch-action: pan-x;
+            overscroll-behavior-x: contain;
             padding: 2px 2px 4px 2px;
         }
         .home-live-sports-scroll::-webkit-scrollbar { display: none; }
@@ -3213,7 +3215,7 @@
             flex: 0 0 280px;
             max-width: 280px;
             scroll-snap-align: start;
-            background: rgba(18, 24, 38, 0.88);
+            background: rgba(18, 24, 38, 0.94);
             border: 1px solid rgba(148, 163, 184, 0.18);
             border-radius: 14px;
             padding: 10px 14px;
@@ -3222,7 +3224,7 @@
             gap: 8px;
             cursor: pointer;
             box-sizing: border-box;
-            backdrop-filter: blur(16px);
+            transform: translateZ(0);
             -webkit-backdrop-filter: blur(16px);
         }
         .home-live-sport-card.single-full {
@@ -3374,11 +3376,11 @@
             display: flex;
             gap: 12px;
             overflow-x: auto;
-            scroll-snap-type: x mandatory;
+            scroll-snap-type: x proximity;
             scrollbar-width: none;
             -webkit-overflow-scrolling: touch;
             padding: 2px 2px 6px 2px;
-            touch-action: pan-x pan-y;
+            touch-action: pan-x;
             overscroll-behavior-x: contain;
         }
         .home-trending-scroll::-webkit-scrollbar {
@@ -5100,10 +5102,50 @@
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
             var _lastMenuTriggerAt = 0;
+            window.addEventListener('pageshow', function() { _lastMenuTriggerAt = 0; });
+            document.addEventListener('visibilitychange', function() { if (!document.hidden) _lastMenuTriggerAt = 0; });
+
+            window.__fokkDismissHomeActiveState = function() {
+                try {
+                    const pulse = document.getElementById('livePulseOverlay');
+                    if (pulse && (pulse.classList.contains('active') || pulse.style.display === 'flex')) {
+                        if (typeof closeLivePulseHub === 'function') closeLivePulseHub();
+                        else pulse.classList.remove('active');
+                        return 'closed';
+                    }
+                    const engPop = document.getElementById('engineDropdownPopover');
+                    if (engPop && engPop.classList.contains('active')) {
+                        engPop.classList.remove('active');
+                        return 'closed';
+                    }
+                    const menuPop = document.getElementById('commandMenuPopover');
+                    if (menuPop && menuPop.classList.contains('active')) {
+                        menuPop.classList.remove('active');
+                        return 'closed';
+                    }
+                    const card = document.getElementById('startCommandCard');
+                    const input = document.getElementById('startCommandInput');
+                    const sugBox = document.getElementById('suggestionsPopover') || document.getElementById('commandSuggestionsDropdown');
+                    const hasSugOpen = sugBox && (sugBox.classList.contains('active') || sugBox.style.display === 'block' || sugBox.style.display === 'flex');
+                    if ((card && card.classList.contains('typing-active')) || (input && document.activeElement === input) || hasSugOpen) {
+                        if (input) {
+                            input.value = '';
+                            input.blur();
+                        }
+                        if (card) card.classList.remove('typing-active');
+                        if (typeof hideSuggestions === 'function') hideSuggestions();
+                        const clearBtn = document.getElementById('commandClearBtn');
+                        if (clearBtn) clearBtn.style.display = 'none';
+                        return 'closed';
+                    }
+                } catch (e) {}
+                return 'none';
+            };
+
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                if (now - _lastMenuTriggerAt < 250) return;
+                if (now - _lastMenuTriggerAt < 180) return;
                 _lastMenuTriggerAt = now;
                 _vibe(15);
                 var engPop = document.getElementById('engineDropdownPopover');
@@ -7610,6 +7652,13 @@
             const sec = document.getElementById('homeLiveSportsSection');
             const scroll = document.getElementById('homeLiveSportsScroll');
             if (!sec || !scroll) return;
+            try {
+                if (Array.isArray(items) && items.length > 0) {
+                    localStorage.setItem('fokk_cached_live_sports', JSON.stringify(items));
+                } else {
+                    localStorage.removeItem('fokk_cached_live_sports');
+                }
+            } catch (_) {}
             if (!Array.isArray(items) || items.length === 0) {
                 sec.style.display = 'none';
                 scroll.innerHTML = '';
@@ -10408,6 +10457,17 @@
             const savedTheme = isGhost ? 'default' : (bridgeTheme || localStorage.getItem('fokk_global_theme') || (isBridgeLight ? 'sail_azure' : 'default'));
             if (window.applyThemeFromNative) {
                 window.applyThemeFromNative(savedTheme, '', isBridgeLight);
+            }
+            if (!isGhost) {
+                try {
+                    const cachedSportsRaw = localStorage.getItem('fokk_cached_live_sports');
+                    if (cachedSportsRaw) {
+                        const cachedSports = JSON.parse(cachedSportsRaw);
+                        if (Array.isArray(cachedSports) && cachedSports.length > 0 && typeof window.renderHomeLiveSports === 'function') {
+                            window.renderHomeLiveSports(cachedSports);
+                        }
+                    }
+                } catch (_) {}
             }
             try {
                 if (typeof checkAndExecuteAutoWallpaper === 'function') {
