@@ -267,8 +267,8 @@ function createTab(url = START_PAGE_URL, options = {}) {
     webview.setAttribute('allowpopups', 'true');
     webview.setAttribute('useragent', PLATFORM_USER_AGENT);
     webview.setAttribute('webpreferences', 'contextIsolation=yes, javascript=yes, backgroundThrottling=no, plugins=yes');
-    const isInternalTarget = !targetUrl || targetUrl.startsWith('file:') || targetUrl.startsWith('fokk:');
-    webview.style.backgroundColor = isInternalTarget ? '#090A0C' : '#ffffff';
+    const isLightThemeActive = localStorage.getItem('fokk_theme') === 'light';
+    webview.style.backgroundColor = isLightThemeActive ? '#ffffff' : '#090A0C';
     if (isPrivate) {
         webview.setAttribute('partition', 'fokk_incognito_' + Date.now());
     } else {
@@ -276,9 +276,8 @@ function createTab(url = START_PAGE_URL, options = {}) {
     }
 
     webview.addEventListener('did-start-navigation', (e) => {
-        const navUrl = e.url || '';
-        const isExt = navUrl.startsWith('http://') || navUrl.startsWith('https://');
-        webview.style.backgroundColor = isExt ? '#ffffff' : '#090A0C';
+        const lightNow = localStorage.getItem('fokk_theme') === 'light';
+        webview.style.backgroundColor = lightNow ? '#ffffff' : '#090A0C';
     });
 
     function recordHistoryItem(navUrl, navTitle) {
@@ -1312,39 +1311,103 @@ function fokkAiEscapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
-function fokkAiRenderMarkdown(md) {
-    let s = fokkAiEscapeHtml(String(md || '').replace(/\r\n/g, '\n'));
-    s = s.replace(/^###\s+(.+)$/gm, '<div style="font-weight:700;color:#F8FAFC;margin:10px 0 4px;">$1</div>');
-    s = s.replace(/^##\s+(.+)$/gm, '<div style="font-weight:700;color:#F8FAFC;font-size:15px;margin:12px 0 6px;">$1</div>');
-    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    s = s.replace(/(?<!\*)\*([^*]+?)\*(?!\*)/g, '<em>$1</em>');
-    s = s.replace(/\[(\d+)\]/g, '<sup style="color:#38BDF8;font-weight:700;">[$1]</sup>');
+function fokkAiRenderMarkdown(md, sources = []) {
+    const formatInline = (text) => {
+        let t = fokkAiEscapeHtml(text);
+        // Markdown links [Label](https://...)
+        t = t.replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
+            return `<a href="#" class="fokk-ai-link" data-url="${url}">${label}</a>`;
+        });
+        t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+        t = t.replace(/(?<!\*)\*([^*]+?)\*(?!\*)/g, '<em>$1</em>');
+        // Clickable inline citations [1], [2]
+        t = t.replace(/\[(\d+)\]/g, (_, numStr) => {
+            const idx = parseInt(numStr, 10) - 1;
+            const srcUrl = (Array.isArray(sources) && sources[idx] && sources[idx].url) ? fokkAiEscapeHtml(sources[idx].url) : '';
+            if (srcUrl) {
+                return `<a href="#" class="fokk-ai-cite" data-url="${srcUrl}" title="Open source [${numStr}]">[${numStr}]</a>`;
+            }
+            return `<sup class="fokk-ai-cite-static">[${numStr}]</sup>`;
+        });
+        return t;
+    };
 
-    const lines = s.split('\n');
+    const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
     const out = [];
     let inUl = false;
     let inOl = false;
+    let tableRows = [];
+
     const closeLists = () => {
         if (inUl) { out.push('</ul>'); inUl = false; }
         if (inOl) { out.push('</ol>'); inOl = false; }
     };
+
+    const flushTable = () => {
+        if (tableRows.length === 0) return;
+        const parseCells = (row) => row.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+        const isSep = (row) => /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(row.trim());
+        let html = '<div class="fokk-ai-table-wrap"><table class="fokk-ai-table">';
+        let bodyStart = 0;
+        if (tableRows.length >= 2 && isSep(tableRows[1])) {
+            const headers = parseCells(tableRows[0]);
+            html += '<thead><tr>' + headers.map(h => `<th>${formatInline(h)}</th>`).join('') + '</tr></thead>';
+            bodyStart = 2;
+        }
+        html += '<tbody>';
+        for (let r = bodyStart; r < tableRows.length; r++) {
+            if (isSep(tableRows[r])) continue;
+            const cells = parseCells(tableRows[r]);
+            html += '<tr>' + cells.map(c => `<td>${formatInline(c)}</td>`).join('') + '</tr>';
+        }
+        html += '</tbody></table></div>';
+        out.push(html);
+        tableRows = [];
+    };
+
     for (const rawLine of lines) {
         const line = rawLine.trim();
+        if (/^\|.+\|$/.test(line)) {
+            closeLists();
+            tableRows.push(line);
+            continue;
+        }
+        flushTable();
+
         if (!line) { closeLists(); continue; }
-        if (/^[-*•]\s+/.test(line)) {
+        if (/^---+$|^\*\*\*+$/.test(line)) {
+            closeLists();
+            out.push('<hr class="fokk-ai-hr">');
+        } else if (/^####\s+/.test(line)) {
+            closeLists();
+            out.push(`<div class="fokk-ai-h4">${formatInline(line.replace(/^####\s+/, ''))}</div>`);
+        } else if (/^###\s+/.test(line)) {
+            closeLists();
+            out.push(`<div class="fokk-ai-h3">${formatInline(line.replace(/^###\s+/, ''))}</div>`);
+        } else if (/^##\s+/.test(line)) {
+            closeLists();
+            out.push(`<div class="fokk-ai-h2">${formatInline(line.replace(/^##\s+/, ''))}</div>`);
+        } else if (/^#\s+/.test(line)) {
+            closeLists();
+            out.push(`<div class="fokk-ai-h1">${formatInline(line.replace(/^#\s+/, ''))}</div>`);
+        } else if (/^>\s+/.test(line)) {
+            closeLists();
+            out.push(`<blockquote class="fokk-ai-quote">${formatInline(line.replace(/^>\s+/, ''))}</blockquote>`);
+        } else if (/^[-*•]\s+/.test(line)) {
             if (inOl) { out.push('</ol>'); inOl = false; }
             if (!inUl) { out.push('<ul>'); inUl = true; }
-            out.push(`<li>${line.replace(/^[-*•]\s+/, '')}</li>`);
+            out.push(`<li>${formatInline(line.replace(/^[-*•]\s+/, ''))}</li>`);
         } else if (/^\d+\.\s+/.test(line)) {
             if (inUl) { out.push('</ul>'); inUl = false; }
             if (!inOl) { out.push('<ol>'); inOl = true; }
-            out.push(`<li>${line.replace(/^\d+\.\s+/, '')}</li>`);
+            out.push(`<li>${formatInline(line.replace(/^\d+\.\s+/, ''))}</li>`);
         } else {
             closeLists();
-            out.push(line.startsWith('<div') ? line : `<p>${line}</p>`);
+            out.push(`<p>${formatInline(line)}</p>`);
         }
     }
+    flushTable();
     closeLists();
     return out.join('');
 }
@@ -1679,8 +1742,15 @@ async function fokkAiAskQuestion(queryText) {
 
     const bodyEl = turn.querySelector('.fokk-ai-reply-body');
     if (bodyEl) {
-        bodyEl.style.color = '#E2E8F0';
-        bodyEl.innerHTML = fokkAiRenderMarkdown(answer);
+        bodyEl.style.color = '';
+        bodyEl.innerHTML = fokkAiRenderMarkdown(answer, extSources);
+        bodyEl.querySelectorAll('a.fokk-ai-cite, a.fokk-ai-link').forEach(a => {
+            a.addEventListener('click', (e) => {
+                e.preventDefault();
+                const targetUrl = a.getAttribute('data-url');
+                if (targetUrl && targetUrl.startsWith('http')) createTab(targetUrl);
+            });
+        });
     }
 
     const actionsRow = document.createElement('div');
@@ -1818,7 +1888,7 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
             'Conversational Ask AI with multi-turn memory and live web search.',
             'Three-layer Truth & Bias Audit with clickable passage highlighting.'
         ];
-        document.getElementById('fokkAiSourceName').textContent = 'Fokk AI';
+        document.getElementById('fokkAiSourceName').textContent = 'Home';
         document.getElementById('fokkAiSourceFavicon').classList.add('hidden');
         document.getElementById('fokkAiLeadWrap').classList.add('hidden');
         document.getElementById('fokkAiTitle').textContent = 'Fokk AI';
@@ -1836,6 +1906,7 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
         document.getElementById('fokkAiMissingCard').classList.add('hidden');
         document.getElementById('fokkAiExploreSection').classList.add('hidden');
         document.getElementById('fokkAiSourcesSection').classList.add('hidden');
+        fokkAiSwitchTab('chat');
         return;
     }
 
@@ -2013,6 +2084,50 @@ if (btnFokkAiCleanPage) {
 if (btnFokkAiRefresh) {
     btnFokkAiRefresh.onclick = () => openFokkAiDrawer('summary', true);
 }
+const btnFokkAiNewChat = document.getElementById('btnFokkAiNewChat');
+if (btnFokkAiNewChat) {
+    btnFokkAiNewChat.onclick = () => {
+        fokkAiState.chatHistory = [];
+        const msgsEl = document.getElementById('fokkAiChatMessages');
+        const emptyEl = document.getElementById('fokkAiChatEmpty');
+        if (msgsEl) msgsEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        fokkAiSwitchTab('chat');
+    };
+}
+const menuBtnAskAi = document.getElementById('menuBtnAskAi');
+if (menuBtnAskAi) {
+    menuBtnAskAi.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        openFokkAiDrawer('chat');
+    };
+}
+const menuBtnFokkMesh = document.getElementById('menuBtnFokkMesh');
+if (menuBtnFokkMesh) {
+    menuBtnFokkMesh.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        if (vpnPopover) {
+            vpnPopover.classList.remove('hidden');
+            if (btnVpnToggle) btnVpnToggle.classList.add('active');
+        }
+    };
+}
+const actFindInPage = document.getElementById('actFindInPage');
+if (actFindInPage) {
+    actFindInPage.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        if (typeof toggleFindBar === 'function') toggleFindBar(true);
+        else if (typeof openFindBar === 'function') openFindBar();
+        else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    };
+}
+const actHistory = document.getElementById('actHistory');
+if (actHistory) {
+    actHistory.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        openFeatureHub('history');
+    };
+}
 if (btnFokkAiTabSummary) btnFokkAiTabSummary.onclick = () => fokkAiSwitchTab('summary');
 if (btnFokkAiTabChat) btnFokkAiTabChat.onclick = () => fokkAiSwitchTab('chat');
 if (btnFokkAiTabAudit) btnFokkAiTabAudit.onclick = () => fokkAiSwitchTab('audit');
@@ -2113,6 +2228,9 @@ const actThemeToggleText = document.getElementById('actThemeToggleText');
 function applyTheme(themeName) {
     const isLight = themeName === 'light';
     document.body.classList.toggle('theme-light', isLight);
+    document.querySelectorAll('webview').forEach(wv => {
+        wv.style.backgroundColor = isLight ? '#ffffff' : '#090A0C';
+    });
     if (actThemeToggleText) {
         actThemeToggleText.textContent = isLight ? 'Dark Mode' : 'Light Mode';
     }
@@ -2261,6 +2379,11 @@ if (btnDownloadsNav) {
 }
 
 function openFeatureHub(hubId) {
+    if (hubId === 'news') {
+        const newsPath = new URL('fokk_news.html', window.location.href).href;
+        createTab(newsPath);
+        return;
+    }
     if (hubId === 'vpn') {
         if (vpnPopover) {
             vpnPopover.classList.toggle('hidden');

@@ -29,6 +29,7 @@ class AdBlockEngine {
     constructor(assetsDir) {
         this.assetsDir = assetsDir;
         this.blockedDomains = new Set();
+        this.thirdPartyBlockedDomains = new Set();
         this.whitelistedDomains = new Set();
         this.customBlockedDomains = new Set();
         this.blockedPaths = new Map(); // Map<domain, string[]>
@@ -255,16 +256,38 @@ class AdBlockEngine {
                         }
                         if (delimIdx === -1) continue;
                         const dom = rule.substring(0, delimIdx).toLowerCase().trim();
-                        // FIX: Only add to blockedDomains when delimiter is '^' (pure domain block)
-                        // Path-based rules (delimiter='/') must NOT pollute blockedDomains with legitimate roots like google.com
+                        // FIX: Respect EasyList/AdGuard modifiers & path suffixes after '^' so rules like
+                        // '||site.com^*/midroll?' or '$domain=...' never turn into global domain blocks.
                         if (rule[delimIdx] === '^') {
-                            if (dom && dom.length > 3 && !dom.includes('*') && dom.includes('.')) {
-                                this.blockedDomains.add(dom);
+                            const afterCaret = rule.substring(delimIdx + 1);
+                            const dollarIdx = afterCaret.indexOf('$');
+                            const pathAfterCaret = (dollarIdx !== -1 ? afterCaret.substring(0, dollarIdx) : afterCaret).toLowerCase().trim();
+                            const modifierStr = (dollarIdx !== -1 ? afterCaret.substring(dollarIdx + 1) : '').toLowerCase();
+                            const hasDomainScope = modifierStr.includes('domain=');
+                            const isPopupOrDocOnly = modifierStr.includes('popup') || modifierStr.includes('document') || modifierStr.includes('elemhide');
+                            const isThirdPartyOnly = modifierStr.includes('third-party') && !modifierStr.includes('~third-party');
+
+                            if (pathAfterCaret.length > 0) {
+                                // Path-scoped rule after '^', e.g. ||hotstar.com^*/midroll? -> store literal path under dom
+                                const cleanPath = pathAfterCaret.replace(/^\*+/, '').replace(/[\^\$].*$/, '').trim();
+                                if (!hasDomainScope && !isPopupOrDocOnly && cleanPath.length > 2 && !cleanPath.includes('*') && dom && dom.includes('.')) {
+                                    let paths = this.blockedPaths.get(dom);
+                                    if (!paths) { paths = []; this.blockedPaths.set(dom, paths); }
+                                    paths.push(cleanPath);
+                                }
+                            } else if (!hasDomainScope && !isPopupOrDocOnly && dom && dom.length > 3 && !dom.includes('*') && dom.includes('.')) {
+                                if (isThirdPartyOnly) {
+                                    this.thirdPartyBlockedDomains.add(dom);
+                                } else {
+                                    this.blockedDomains.add(dom);
+                                }
                             }
                         } else if (rule[delimIdx] === '/') {
+                            const modifierStr = rule.substring(delimIdx + 1).toLowerCase();
+                            const hasDomainScope = modifierStr.includes('domain=');
                             // Store path paired with its domain to avoid false positives on generic paths
                             const pathPart = rule.substring(delimIdx).replace(/[\^\$].*$/, '').toLowerCase().trim();
-                            if (pathPart.length > 2 && !pathPart.includes('*') && dom && dom.includes('.')) {
+                            if (!hasDomainScope && pathPart.length > 2 && !pathPart.includes('*') && dom && dom.includes('.')) {
                                 let paths = this.blockedPaths.get(dom);
                                 if (!paths) { paths = []; this.blockedPaths.set(dom, paths); }
                                 paths.push(pathPart);
@@ -381,12 +404,15 @@ class AdBlockEngine {
         return true;
     }
 
-    shouldBlock(url, resourceType) {
+    shouldBlock(url, resourceType, initiatorUrl = '') {
         if (!url || typeof url !== 'string') return false;
         const lowerUrl = url.toLowerCase();
 
-        // Never block internal app resources
+        // Never block internal app resources or top-level documents/stylesheets/fonts
         if (lowerUrl.startsWith('file:') || lowerUrl.startsWith('data:') || lowerUrl.startsWith('devtools:') || lowerUrl.startsWith('chrome:')) {
+            return false;
+        }
+        if (resourceType === 'mainFrame' || resourceType === 'font') {
             return false;
         }
 
@@ -403,6 +429,20 @@ class AdBlockEngine {
             const parsed = new URL(url);
             host = parsed.hostname.toLowerCase();
         } catch (_) {}
+
+        let initiatorHost = '';
+        if (initiatorUrl && typeof initiatorUrl === 'string') {
+            try {
+                initiatorHost = new URL(initiatorUrl).hostname.toLowerCase();
+            } catch (_) {}
+        }
+        const getRegistrableRoot = (h) => {
+            if (!h) return '';
+            const parts = h.split('.');
+            return parts.length >= 2 ? parts.slice(-2).join('.') : h;
+        };
+        const isFirstParty = Boolean(host && initiatorHost && (host === initiatorHost || getRegistrableRoot(host) === getRegistrableRoot(initiatorHost)));
+        const isThirdParty = Boolean(host && initiatorHost && !isFirstParty);
 
         // YouTube internal requests isolation - MUST run before whitelist walk
         // youtube.com is in the curated whitelist (for video content), but its ad endpoints must still be blocked.
@@ -526,6 +566,9 @@ class AdBlockEngine {
                 if (this.blockedDomains.has(current)) {
                     return this.recordBlock(url);
                 }
+                if (isThirdParty && this.thirdPartyBlockedDomains.has(current)) {
+                    return this.recordBlock(url);
+                }
                 const dotIdx = current.indexOf('.');
                 if (dotIdx === -1) break;
                 current = current.substring(dotIdx + 1);
@@ -550,10 +593,21 @@ class AdBlockEngine {
             }
         }
 
-        // Check ad keyword patterns
-        for (let i = 0; i < this.blockedKeywords.length; i++) {
-            if (lowerUrl.includes(this.blockedKeywords[i])) {
-                return this.recordBlock(url);
+        // Upfront Video Ad / VAST 3.0 / VPAID Preroll Neutralization (third-party or explicit ad endpoints only;
+        // never cancel first-party SPA scripts/APIs whose path/query happens to contain a word like "vast")
+        if (!isFirstParty && (
+            /\/(?:vast|vpaid|preroll|adserver|popunder|exo_vast|tj_vast)(?:[/?&#_.-]|$)/i.test(lowerUrl) ||
+            /(?:exoclick|trafficjunky|juicyads|realsrv|tsyndicate|xhcdn\.com\/.*ad)/i.test(lowerUrl)
+        )) {
+            return this.recordBlock(url);
+        }
+
+        // Check ad keyword patterns (skip on first-party stylesheets/scripts unless explicit tracker path)
+        if (!isFirstParty || resourceType === 'subFrame' || resourceType === 'image') {
+            for (let i = 0; i < this.blockedKeywords.length; i++) {
+                if (lowerUrl.includes(this.blockedKeywords[i])) {
+                    return this.recordBlock(url);
+                }
             }
         }
 

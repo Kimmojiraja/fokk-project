@@ -170,8 +170,32 @@ function sanitizeLlmOutput(raw) {
         .replace(/^we need (to )?answer as fokk ai[\s\S]*?(\n\n|$)/i, '')
         .replace(/^okay, let('s| us) analyze[\s\S]*?(\n\n|$)/i, '')
         .replace(/^let's think step by step[\s\S]*?(\n\n|$)/i, '')
+        // Strip robotic AI preamble openers and internal prompt tag leaks
+        .replace(/^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*/gim, '')
+        .replace(/^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*/gim, '')
+        .replace(/^In (?:the )?(?:data|information) publicly available[,.]?\s*/gim, '')
+        .replace(/\b(?:the\s+)?provided\s+LIVE\s+WEB\s+SOURCES\b/gi, 'the retrieved web results')
+        .replace(/\bLIVE WEB SOURCES\b/g, 'retrieved web results')
+        .replace(/\bACTIVE WEBPAGE CONTEXT\b/g, 'the current page')
+        .replace(/\bEXTERNAL CORROBORATING SOURCES\b/g, 'web sources')
+        .replace(/,?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+contain\b[^.\n]*/gi, '')
+        .replace(/^(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+(?:contain|mention|include|provide)\b[^.\n]*\.?\s*/gim, '')
+        .replace(/\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b/gi, 'the retrieved results')
+        // Strip "I cannot generate/provide/display images" robotic refusals -> clean redirect
+        .replace(/I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\./gim, 'Images are not embedded in these sources directly.')
+        .replace(/^including those of [^.\n]+\.\s*/gim, '')
+        .replace(/\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]/gi, '')
         .replace(/【(\d+)(?:†[^】]*)?】/g, '[$1]')
-        .replace(/^\s*(?:\[\d+\]\s*){2,}$/gm, '');
+        // Normalize Unicode arrow separators mixed into bullet lines without touching code snippets
+        .replace(/^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*/gm, '$1: ')
+        .replace(/^\s*(?:\[\d+\]\s*){2,}$/gm, '')
+        // Strip leaked raw HTML tags/anchors/fonts/entities
+        .replace(/<a\s+href=["'][^"']*["'][^>]*>(.*?)<\/a>/gi, '$1')
+        .replace(/<font[^>]*>(.*?)<\/font>/gi, '$1')
+        .replace(/<[^>]+?>/g, ' ')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"');
     return stripEmojis(cleanDropCaps(s)).trim()
         .replace(/(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$/g, '').trim();
 }
@@ -429,8 +453,10 @@ function extractSearchQueries(rawQuery) {
     const q = String(rawQuery || '').trim();
     if (!q) return [];
 
-    const conversationalPrefix = /^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+/i;
-    const cleaned = q.replace(conversationalPrefix, '').trim();
+    // Strip universal conversational discourse markers & slang openers
+    const discourseOpener = /^(?:(?:ook|ok|okay|alright|right|well|so|anyway|anyways|actually|wait|hey|yo|um+|uh+|hmm+)\s+(?:then\s+)?|(?:then|any)\s+)+/i;
+    const conversationalPrefix = /^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|how\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+/i;
+    const cleaned = q.replace(discourseOpener, '').replace(conversationalPrefix, '').replace(discourseOpener, '').trim();
 
     const variants = [];
     const cleanOneLine = cleaned.replace(/\s+/g, ' ').trim();
@@ -441,7 +467,7 @@ function extractSearchQueries(rawQuery) {
         const distilled = keywords.slice(0, 8).join(' ');
         if (!variants.includes(distilled)) variants.push(distilled);
 
-        const isStatusInquiry = /^(?:who|what|where|when|which|latest|current|who's|whats|how)\b/i.test(q);
+        const isStatusInquiry = /^(?:who|what|where|when|which|latest|current|who's|whats|how)\b/i.test(cleanOneLine);
         if (isStatusInquiry && keywords.length >= 2) {
             const modernQuery = `current ${distilled}`;
             if (!variants.includes(modernQuery)) variants.push(modernQuery);
@@ -735,7 +761,7 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         if (!normUrl || seenUrls.has(normUrl)) return;
         if (normPageHost && normDomain === normPageHost) return;
         if (isBlockedDomain(normDomain)) return;
-        if ((seenDomainCounts[normDomain] || 0) >= 2) return;
+        if ((seenDomainCounts[normDomain] || 0) >= 3) return;
 
         const haystack = `${src.title} ${src.snippet}`.toLowerCase();
         if (haystack.includes('products, competitors, financials') ||
@@ -797,8 +823,15 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         ddgRes.forEach(s => evaluateAndAdd(s, 42, false));
     }
     wikiRes.forEach(w => {
-        const haystack = `${w.title} ${w.snippet}`.toLowerCase();
-        if (topicKeywords.some(kw => haystack.includes(kw))) {
+        const cleanWikiTitle = String(w.title || '').replace(/\s*[-–—]\s*(Wikipedia|Wikidata).*$/i, '').trim();
+        const haystack = `${cleanWikiTitle} ${w.snippet || ''}`.toLowerCase();
+        const entityKeywords = topicKeywords.filter(kw => kw.length >= 3);
+        const hits = entityKeywords.filter(kw => {
+            const esc = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            return new RegExp(`\\b${esc}\\b`, 'i').test(haystack);
+        }).length;
+        const minEntityHits = entityKeywords.length >= 2 ? 2 : 1;
+        if (hits >= minEntityHits) {
             evaluateAndAdd(w, 35, false);
         }
     });
@@ -1278,6 +1311,13 @@ class FokkAiService {
             `URL: ${pageUrl}`,
             '',
             sources.length > 0 ? 'EXTERNAL CORROBORATING SOURCES:\n' + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.domain})${s.snippet ? ' — ' + s.snippet : ''}`).join('\n') + '\n' : '',
+            'RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with "Based on the provided", "According to the sources", "The article states", or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article. NEVER output the internal labels "LIVE WEB SOURCES", "ACTIVE WEBPAGE CONTEXT", or "EXTERNAL CORROBORATING SOURCES" anywhere in your response — these are internal system labels that must never appear in user-visible output.',
+            '',
+            'STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):',
+            '- ONLY state facts, dates, figures, quotes, and names explicitly supported by the article text or EXTERNAL CORROBORATING SOURCES.',
+            '- NEVER invent details, background events, or missing numbers if the page text is sparse.',
+            '- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.',
+            '',
             'STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):',
             '',
             'EXECUTIVE_BRIEF:',
@@ -1493,14 +1533,27 @@ class FokkAiService {
         const searchSubstantive = substantive.filter(w => !PROMPT_NOISE_WORDS.has(w));
         const isOpenDomainQuery = !isReferentialQuery && (substantive.length >= 2 || (substantive.length === 1 && cleanQuery.length > 5));
 
-        // Resolve conversational follow-up pronouns ("who directed it?", "tell me more") using recent history
+        // Resolve conversational follow-up pronouns, discourse markers, or short queries using recent history (including prior AI reply fallback)
         let resolvedQuery = cleanQuery;
         if (Array.isArray(conversationHistory) && conversationHistory.length > 0) {
-            const hasFollowUpPronoun = /\b(it|its|they|them|their|he|she|his|her|that|those|these|more|else|another|second|first|previous)\b/i.test(cleanQuery) || cleanQuery.split(/\s+/).length <= 5;
-            if (hasFollowUpPronoun && !isReferentialQuery) {
+            const isDiscourseFollowUp = /^(?:ook|ok|okay|alright|right|well|so|anyway|actually|wait|i mean|what about|how about|and)\b/i.test(cleanQuery);
+            const hasFollowUpPronoun = /\b(it|its|they|them|their|he|she|his|her|that|those|these|more|else|another|second|first|previous|sources?|images?|photos?|them)\b/i.test(cleanQuery) || cleanQuery.split(/\s+/).length <= 5;
+            if ((hasFollowUpPronoun || isDiscourseFollowUp) && !isReferentialQuery) {
                 const lastTurn = conversationHistory[conversationHistory.length - 1];
-                const prevQ = (lastTurn && (lastTurn.question || lastTurn.user || lastTurn[0])) || '';
-                const prevAnchor = String(prevQ).replace(/[^a-zA-Z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !isFunctionalStopWord(w)).slice(0, 4).join(' ');
+                const prevQ = String((lastTurn && (lastTurn.question || lastTurn.user || lastTurn[0])) || '');
+                const prevA = String((lastTurn && (lastTurn.answer || lastTurn.assistant || lastTurn[1])) || '');
+                let prevAnchor = prevQ
+                    .replace(/^(?:(?:ook|ok|okay|alright|right|well|so|anyway|actually|wait)\s+(?:then\s+)?)+/i, '')
+                    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+                    .split(/\s+/)
+                    .filter(w => w.length > 2 && !isFunctionalStopWord(w))
+                    .slice(0, 4)
+                    .join(' ');
+                if (!prevAnchor && prevA) {
+                    const properMatches = prevA.match(/\b[A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){0,2}\b/g) || [];
+                    const filteredProper = properMatches.filter(p => !isFunctionalStopWord(p.toLowerCase()) && !/^(The|This|That|However|Based|Here|Images|Sources|Note)$/i.test(p));
+                    if (filteredProper.length > 0) prevAnchor = filteredProper[0];
+                }
                 if (prevAnchor && !cleanQuery.toLowerCase().includes(prevAnchor.toLowerCase())) {
                     resolvedQuery = `${prevAnchor} ${cleanQuery}`.trim();
                 }
@@ -1537,13 +1590,27 @@ class FokkAiService {
             'You are Fokk AI, an advanced real-time AI research assistant built into Fokk Browser.',
             `LIVE TEMPORAL BASELINE (EXACT CURRENT TIME): ${fullDateTimeStr}.`,
             '',
+            'RESPONSE STYLE (NON-NEGOTIABLE):',
+            "Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases or internal system labels anywhere in your response: banned phrases include 'Based on the provided', 'Based on the live web sources', 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', 'EXTERNAL CORROBORATING SOURCES', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail isn't in retrieved articles, say plainly what isn't reported using natural prose ('Recent reports do not include...').",
+            '',
             'CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:',
             '1. REAL-TIME WORLD EVOLUTION (UP-TO-THE-MINUTE):',
             '   - Real-world events, government leadership, heads of state, election results, corporate leadership, sports scores, market shifts, viral moments, and social media discussions evolve by the minute.',
             `   - All facts, relative times ('5 mins ago', '1 hour ago', 'today', 'yesterday'), and entity statuses must be anchored against the live timestamp above (${fullDateTimeStr}).`,
             '   - Whenever addressing real-world factual inquiries, ALWAYS prioritize the LIVE WEB SOURCES provided below over static pretraining weights.',
-            '   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess or invent a final scoreline (e.g. 1-0, 2-1, win/loss/draw) unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly.',
+            '   - PREMISE VERIFICATION LOCK (CRITICAL): NEVER assume a claimed breaking event, accident, disaster, death, attack, or viral rumor in the user\'s question actually happened unless LIVE WEB SOURCES explicitly report and confirm that exact event. If LIVE WEB SOURCES are empty or do NOT confirm the event, state clearly upfront: "There are no verified news reports or official sources confirming this incident." Do NOT invent timelines, dates, casualties, official investigations, or agency responses.',
+            '   - STRICT SOURCE & CITATION INTEGRITY (CRITICAL): NEVER stitch together unrelated sources to fabricate a connection to a claimed event. Only cite `[n]` after a claim if source `[n]` in LIVE WEB SOURCES explicitly states that exact fact. If a source is irrelevant to the question, ignore it completely.',
+            '   - STRICT SCORE & RESULT LOCK: For sports or live matches, NEVER guess or invent a final scoreline (e.g. 1-0, 2-1, win/loss/draw) unless that exact score/outcome is explicitly stated in LIVE WEB SOURCES. If sources only show live/pre-match coverage without a confirmed final score, say so clearly. If a headline mentions a result without a numeric score, only state the winner — NEVER invent the numeric scoreline.',
+            '   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source\'s `[Published: ...]` date AND any date inside the title/snippet against the LIVE TEMPORAL BASELINE. If the user asks for today\'s or live prices, rates, weather, stocks, or breaking updates and sources only show an older date, NEVER present that older figure as today\'s live rate — clearly label the source\'s exact date.',
+            '   - LOCATION PRIVACY & CLARITY LOCK: Fokk Browser does not track the user\'s physical GPS/location. If the user asks about "my hometown", "my city", "near me", or "here" without naming a city/region, NEVER guess a random city or fabricate a local rate — ask which city or town to check.',
             '   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical "known for ..." filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.',
+            '   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL — ZERO TOLERANCE): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory. This applies even when the user explicitly asks for lyrics. If the EXACT lines do not appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES, describe what the section is about factually without quoting or reconstructing the actual lines.',
+            '   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`"..."`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.',
+            '   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra "Comparison to Prior Releases" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value is missing, write `—` or omit that column — NEVER guess `No` or estimate figures.',
+            '   - NO INVENTED URLs OR MARKDOWN LINKS: NEVER fabricate, guess, or type `https://` URLs or `[Label](https://...)` markdown links from memory; reference sources ONLY via plain names and inline `[1]`, `[2]` markers.',
+            '   - IMAGE & PHOTO REQUESTS: When the user asks for images or photos, NEVER write "I cannot provide images" or claim "sources contain no images". Focus on summarizing the key visual context, archival/official collections (by name, no invented URLs), and verified details.',
+            '   - ROSTER, LANGUAGE & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory, never cite a film\'s original release year or language incorrectly, and never present unconfirmed rumors as fact.',
+            '   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.',
             '   - If live web sources report a recent transition, appointment, election victory, viral quote, or breaking development, faithfully report the up-to-the-minute reality from the sources. Never revert to outdated pretraining memory.',
             '',
             '2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:',
@@ -1578,10 +1645,46 @@ class FokkAiService {
         ].filter(Boolean).join('\n');
 
         const raw = await this.queryInferencePipeline(systemPrompt, cleanQuery, conversationHistory);
-        const cleanAnswer = raw || this.buildOfflineAnswer(cleanQuery, cleanContext, sources, pageTitle, pageHost, pageAuthor, pagePublished);
+        const cleanAnswer = raw
+            ? sanitizeLlmOutput(raw)
+            : this.buildOfflineAnswer(cleanQuery, cleanContext, sources, pageTitle, pageHost, pageAuthor, pagePublished);
 
-        const parts = cleanAnswer.split(/SUGGESTED_FOLLOWUPS:/i);
-        const answerText = stripEmojis(cleanDropCaps(parts[0])).trim();
+        const parts = cleanAnswer.split(/\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?/i);
+        const rawBodyText = parts[0]
+            .replace(/(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$/s, '')
+            .trim();
+
+        // Lyric-block scrubber: when sources are empty, strip 3+ consecutive italic/quoted lyric lines fabricated from memory
+        const rawBodyTextClean = sources.length === 0
+            ? rawBodyText.replace(/^((?:[ \t]*(?:\*[^\n*]{4,}\*|"[^\n"]{4,}")[ \t]*\r?\n){3,})/gm, '\n*(Verbatim lyrics are not available in the retrieved sources — refer to a licensed lyrics site for exact lines.)*\n\n')
+            : rawBodyText;
+
+        // Strip any fabricated URLs or markdown links not present in retrieved sources or active pageUrl
+        const allowedUrls = new Set(
+            [...sources.map(s => String(s.url || '').trim().replace(/\/+$/, '').toLowerCase()),
+             String(pageUrl || '').trim().replace(/\/+$/, '').toLowerCase()]
+                .filter(u => u.startsWith('http'))
+        );
+        const urlValidatedBody = rawBodyTextClean
+            .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, rawUrl) => {
+                const normUrl = String(rawUrl).trim().replace(/\/+$/, '').toLowerCase();
+                return allowedUrls.has(normUrl) ? `[${label.trim()}](${rawUrl.trim()})` : label.trim();
+            })
+            .replace(/https?:\/\/[^\s)\]>,\"']+/g, (match) => {
+                const normUrl = match.replace(/[.,;]+$/, '').replace(/\/+$/, '').toLowerCase();
+                return allowedUrls.has(normUrl) ? match : '';
+            })
+            // Clean up leftover [Label] bracket fragments after URL stripping (non-citation labels)
+            .replace(/\[([^\]\n\d][^\]\n]*)\](?!\()/g, (_, lbl) => lbl.trim())
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim();
+
+        const answerText = sources.length === 0
+            ? urlValidatedBody.replace(/\s*\[\d+\]/g, '').trim()
+            : urlValidatedBody.replace(/\[(\d+)\]/g, (m, numStr) => {
+                const idx = parseInt(numStr, 10);
+                return (idx >= 1 && idx <= sources.length) ? m : '';
+            }).trim();
         let followUps = [];
         if (parts.length > 1) {
             followUps = parts[1].trim().split(/[|\n]/)
@@ -1762,7 +1865,7 @@ class FokkAiService {
             return this.formatSmartLiveSourcesAnswer(qLower, ordered, sources);
         }
         if (scoredSentences.length > 0) {
-            return `Based on **${publisher}**:\n\n` + scoredSentences.slice(0, 3).map(x => `- ${x.s.replace(/\.$/, '')}.`).join('\n');
+            return scoredSentences.slice(0, 3).map(x => `- ${x.s.replace(/\.$/, '')}.`).join('\n');
         }
         if (sources.length > 0) {
             return this.formatSmartLiveSourcesAnswer(qLower, sources, sources);

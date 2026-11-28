@@ -1271,7 +1271,7 @@
             return `
                 <div class="firefox-card" data-url="${story.url}" style="flex: 0 0 300px !important; width: 300px !important; min-width: 300px !important; max-width: 300px !important; height: 345px !important; flex-shrink: 0 !important; flex-grow: 0 !important; box-sizing: border-box !important;">
                     <div class="card-img-wrap">
-                        <img class="card-img" src="${imgSrc}" alt="News thumbnail" loading="lazy" onerror="this.onerror=null; this.src='${fallbackImg}';">
+                        <img class="card-img" src="${imgSrc}" alt="News thumbnail" loading="lazy" onload="if(this.naturalWidth<10)this.src='${fallbackImg}';" onerror="this.onerror=null; this.src='${fallbackImg}';">
                     </div>
                     <div class="card-body">
                         <h3 class="card-headline" title="${safeTitle}">${safeTitle}</h3>
@@ -1335,10 +1335,19 @@
         setTimeout(updateArrowVisibility, 200);
     }
 
-    // View More Stories Button Handler (Fallback if triggered)
-    if (btnViewMoreStories) {
-        btnViewMoreStories.addEventListener('click', () => {
-            renderStories(liveFetchedStories || ALL_STORIES);
+    // Sync Light/Dark theme on load
+    try {
+        if (localStorage.getItem('fokk_theme') === 'light') {
+            document.body.classList.add('theme-light');
+        }
+    } catch (_) {}
+
+    // Floating Bottom-Right News Button -> Open Dedicated News Hub Page
+    const btnFloatingNews = document.getElementById('btnFloatingNews');
+    if (btnFloatingNews) {
+        btnFloatingNews.addEventListener('click', () => {
+            const region = (storiesRegionSelect && storiesRegionSelect.value) ? storiesRegionSelect.value : 'global';
+            window.location.href = `fokk_news.html?region=${encodeURIComponent(region)}`;
         });
     }
 

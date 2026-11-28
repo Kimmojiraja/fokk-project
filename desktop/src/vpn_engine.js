@@ -192,10 +192,19 @@ function verifyManifestSignature(parsed) {
 }
 
 const MESH_MANIFEST_URLS = [
-    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json',
-    'https://github.com/Kimmojiraja/fokk-project/releases/download/mesh-manifest-live/nodes_manifest.json',
-    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/nodes_manifest.json'
+    'https://raw.githubusercontent.com/fokk-labs/fokknox/mesh-manifest/nodes_manifest.json',
+    'https://github.com/fokk-labs/fokknox/releases/download/mesh-manifest-live/nodes_manifest.json',
+    'https://raw.githubusercontent.com/fokk-labs/fokknox/main/nodes_manifest.json',
+    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json'
 ];
+const BURNED_RELAY_HOSTS = new Set(['69.55.49.177']);
+function isSearchEngineBypassHost(host) {
+    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    return h === 'bing.com' || h.endsWith('.bing.com') ||
+        h === 'duckduckgo.com' || h.endsWith('.duckduckgo.com') ||
+        h === 'search.brave.com' ||
+        /^([a-z0-9-]+\.)*google\.[a-z.]{2,}$/.test(h);
+}
 const AM_COUNTRIES = new Set(['US', 'CA', 'MX', 'BR', 'AR', 'CL', 'CO', 'PE', 'CR', 'PA']);
 const EU_COUNTRIES = new Set(['GB', 'DE', 'NL', 'FR', 'CH', 'SE', 'NO', 'FI', 'ES', 'IT', 'PL', 'IE', 'BE', 'AT', 'CZ', 'DK', 'PT', 'RO']);
 const AS_COUNTRIES = new Set(['JP', 'KR', 'SG', 'HK', 'IN', 'AU', 'NZ', 'TW', 'MY', 'ID', 'TH', 'VN']);
@@ -209,6 +218,7 @@ const COUNTRY_NAMES = {
 function isSafePublicRelayHost(host) {
     const h = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
     if (!h || h === 'localhost' || h === '::1' || h === '0.0.0.0') return false;
+    if (BURNED_RELAY_HOSTS.has(h)) return false;
     if (h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('169.254.') || h.startsWith('0.')) return false;
     const parts = h.split('.');
     if (parts.length === 4 && parts.every(p => /^\d+$/.test(p))) {
@@ -547,14 +557,22 @@ class VpnEngine extends EventEmitter {
     }
 
     loadCachedManifestFromDisk() {
-        try {
-            if (!fs.existsSync(this.manifestCacheFile)) return;
-            const parsed = JSON.parse(fs.readFileSync(this.manifestCacheFile, 'utf8'));
-            const clean = this.parseSafeManifestNodes(parsed);
-            if (clean.length > 0) {
-                this.manifestNodes = clean;
-            }
-        } catch (_) {}
+        const candidates = [
+            this.manifestCacheFile,
+            path.join(__dirname, '..', '..', 'nodes_manifest.json'),
+            process.resourcesPath ? path.join(process.resourcesPath, 'nodes_manifest.json') : ''
+        ].filter(Boolean);
+        for (const filePath of candidates) {
+            try {
+                if (!fs.existsSync(filePath)) continue;
+                const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                const clean = this.parseSafeManifestNodes(parsed);
+                if (clean.length > 0) {
+                    this.manifestNodes = clean;
+                    return;
+                }
+            } catch (_) {}
+        }
     }
 
     saveCachedManifestToDisk(parsed) {
@@ -860,8 +878,11 @@ class VpnEngine extends EventEmitter {
                             const idx = target.lastIndexOf(':');
                             const targetHost = idx > -1 ? target.slice(0, idx) : target;
                             const targetPort = idx > -1 ? Number(target.slice(idx + 1)) || 443 : 443;
+                            // Search Engine DoH Bypass: route search engines via encrypted DoH + SNI cloak
+                            // to prevent shared-relay CAPTCHAs while keeping oblivious proxy on destination sites.
+                            const useDirectCloak = isSmartCloak || isSearchEngineBypassHost(targetHost);
                             let upstream;
-                            if (isSmartCloak) {
+                            if (useDirectCloak) {
                                 upstream = await this.connectSmartCloakSocket(targetHost, targetPort);
                             } else if (isEdge) {
                                 upstream = await this.connectEdgeRelaySocket(targetHost, targetPort);
@@ -870,7 +891,7 @@ class VpnEngine extends EventEmitter {
                             }
                             clientSock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
 
-                            if (isSmartCloak) {
+                            if (useDirectCloak) {
                                 // Fragment initial TLS ClientHello (0x16 0x03) across 2 TCP segments for 0-lag SNI bypass
                                 let cloakedFirstPacket = false;
                                 const writeWithSniCloak = buf => {

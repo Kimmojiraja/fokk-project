@@ -885,6 +885,13 @@ body.incognito-stealth-mode #incognitoStealthHero {
     border-radius: 17px 17px 0 0;
     flex-shrink: 0;
 }
+.firefox-stories-grid {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.firefox-stories-grid::-webkit-scrollbar {
+    display: none;
+}
 
 .card-img {
     width: 100%;
@@ -1334,11 +1341,19 @@ body.incognito-stealth-mode #incognitoStealthHero {
     z-index: 5;
 }
 
-/* Floating Customize Background Button */
-.floating-pencil-btn {
+/* Floating Bottom-Right Actions Container (News + Customize Background) */
+.floating-bottom-right-actions {
     position: fixed;
     bottom: 24px;
     right: 24px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 1000;
+}
+
+/* Floating Customize Background & News Buttons */
+.floating-pencil-btn {
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -1352,7 +1367,20 @@ body.incognito-stealth-mode #incognitoStealthHero {
     cursor: pointer;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    z-index: 1000;
+}
+
+body.theme-light .floating-pencil-btn {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    color: #0F172A;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+body.theme-light .floating-pencil-btn:hover {
+    background: #FFFFFF;
+    border-color: #0284C7;
+    color: #0284C7;
+    box-shadow: 0 6px 22px rgba(2, 132, 199, 0.2);
 }
 
 .floating-pencil-btn:hover {
@@ -1447,26 +1475,36 @@ body.theme-light .shortcut-tile:hover .shortcut-icon-card {
 }
 
 body.theme-light .add-shortcut-card {
-    border: 1.5px dashed rgba(0, 0, 0, 0.22);
-    color: #64748B;
-    background: rgba(255, 255, 255, 0.6);
+    border: 1.5px dashed #94A3B8 !important;
+    color: #0F172A !important;
+    background: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+body.theme-light .add-shortcut-card svg {
+    stroke: #0F172A !important;
 }
 
 body.theme-light .add-shortcut-card:hover {
-    border-color: #0284C7;
-    color: #0284C7;
-    background: #FFFFFF;
+    border-color: #0284C7 !important;
+    color: #0284C7 !important;
+    background: #FFFFFF !important;
+}
+
+body.theme-light .add-shortcut-card:hover svg {
+    stroke: #0284C7 !important;
 }
 
 body.theme-light .shortcut-label {
-    color: #1E293B;
-    font-weight: 600;
-    text-shadow: none;
+    color: #0F172A !important;
+    font-weight: 700;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
 body.theme-light .shortcut-sub {
-    color: #64748B;
+    color: #475569 !important;
     font-weight: 500;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
 body.theme-light .shortcut-letter {
@@ -1511,7 +1549,11 @@ body.theme-light .dropdown-chevron {
 }
 
 body.theme-light .wallpaper-overlay {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.84) 100%);
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.72) 0%, rgba(241, 245, 249, 0.88) 100%);
+}
+
+body.theme-light .card-img-wrap {
+    background: #E2E8F0 !important;
 }
 
 body.theme-light .firefox-card {

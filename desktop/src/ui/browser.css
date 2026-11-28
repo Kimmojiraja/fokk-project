@@ -581,7 +581,7 @@ webview {
     height: 100%;
     display: none;
     border: none;
-    background-color: #FFFFFF;
+    background-color: #090A0C;
 }
 
 webview.active {
@@ -3597,11 +3597,26 @@ body.theme-light .hud-footer-hint strong {
     color: #E2E8F0;
     user-select: text;
 }
-.fokk-ai-reply-body p { margin: 0 0 8px; }
-.fokk-ai-reply-body ul, .fokk-ai-reply-body ol { margin: 4px 0 8px 18px; padding: 0; }
-.fokk-ai-reply-body li { margin-bottom: 5px; }
-.fokk-ai-reply-body strong { color: #FFFFFF; }
+.fokk-ai-reply-body p { margin: 0 0 10px; }
+.fokk-ai-reply-body ul, .fokk-ai-reply-body ol { margin: 6px 0 12px 18px; padding: 0; }
+.fokk-ai-reply-body li { margin-bottom: 6px; line-height: 1.55; }
+.fokk-ai-reply-body strong { color: #FFFFFF; font-weight: 600; }
 .fokk-ai-reply-body code { color: #38BDF8; background: #121926; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+.fokk-ai-h1 { font-size: 17px; font-weight: 700; color: #F8FAFC; margin: 16px 0 8px; line-height: 1.3; }
+.fokk-ai-h2 { font-size: 15.5px; font-weight: 700; color: #F8FAFC; margin: 14px 0 7px; line-height: 1.35; }
+.fokk-ai-h3 { font-size: 14.5px; font-weight: 700; color: #F1F5F9; margin: 12px 0 5px; line-height: 1.35; }
+.fokk-ai-h4 { font-size: 13.5px; font-weight: 700; color: #E2E8F0; margin: 10px 0 4px; }
+.fokk-ai-quote { margin: 8px 0 12px; padding: 8px 12px; border-left: 3px solid #38BDF8; background: rgba(56, 189, 248, 0.06); color: #CBD5E1; font-size: 13px; line-height: 1.5; border-radius: 0 8px 8px 0; }
+.fokk-ai-hr { border: none; border-top: 1px solid #1E293B; margin: 12px 0; }
+.fokk-ai-cite, .fokk-ai-cite-static { color: #38BDF8; font-weight: 700; font-size: 11.5px; text-decoration: none; margin-left: 2px; vertical-align: super; cursor: pointer; }
+.fokk-ai-cite:hover { text-decoration: underline; color: #7DD3FC; }
+.fokk-ai-link { color: #38BDF8; text-decoration: none; border-bottom: 1px solid rgba(56, 189, 248, 0.35); }
+.fokk-ai-link:hover { color: #7DD3FC; border-bottom-color: #7DD3FC; }
+.fokk-ai-table-wrap { overflow-x: auto; margin: 10px 0 14px; border-radius: 10px; border: 1px solid #1E293B; }
+.fokk-ai-table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #0B101A; }
+.fokk-ai-table th { text-align: left; padding: 8px 10px; background: #111827; color: #F8FAFC; font-weight: 700; border-bottom: 1px solid #1E293B; }
+.fokk-ai-table td { padding: 8px 10px; color: #CBD5E1; border-bottom: 1px solid #151F30; vertical-align: top; }
+.fokk-ai-table tr:last-child td { border-bottom: none; }
 .fokk-ai-reply-actions {
     display: flex;
     gap: 8px;
@@ -3626,6 +3641,17 @@ body.theme-light .hud-footer-hint strong {
     border: 1px solid #243146;
     border-radius: 18px;
     padding: 10px 12px 8px 14px;
+}
+.fokk-ai-composer-compact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 24px;
+    padding: 6px 8px 6px 14px;
+}
+.fokk-ai-composer-compact .fokk-ai-chat-input {
+    flex: 1;
+    padding: 4px 0;
 }
 .fokk-ai-chat-input {
     width: 100%;
@@ -4155,4 +4181,259 @@ body.theme-light .hud-footer-hint strong {
 }
 .mesh-loc-row.active .mesh-loc-check {
     opacity: 1;
+}
+
+/* ==========================================================================
+   Menu Quick Pillars (Ask Fokk AI & Fokk Mesh)
+   ========================================================================== */
+.menu-quick-pillars {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 0 0 10px;
+}
+.menu-pillar-btn {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: #0F172A;
+    border: 1px solid #1E293B;
+    color: #F8FAFC;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s, border-color 0.15s;
+}
+.menu-pillar-btn:hover {
+    background: #162033;
+    border-color: #38BDF8;
+}
+.menu-pillar-ai svg { color: #F8FAFC; flex-shrink: 0; }
+.menu-pillar-mesh svg { color: #38BDF8; flex-shrink: 0; }
+.menu-pillar-text { display: flex; flex-direction: column; min-width: 0; }
+.menu-pillar-title { font-size: 12.5px; font-weight: 700; color: #F8FAFC; line-height: 1.2; }
+.menu-pillar-sub { font-size: 10.5px; color: #94A3B8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ==========================================================================
+   Complete Light Theme Parity: Fokk AI Drawer, Fokk Mesh Popover & Menu
+   ========================================================================== */
+body.theme-light .menu-pillar-btn {
+    background: #F8FAFC;
+    border-color: #E2E8F0;
+    color: #0F172A;
+}
+body.theme-light .menu-pillar-btn:hover {
+    background: #F1F5F9;
+    border-color: #0284C7;
+}
+body.theme-light .menu-pillar-ai svg { color: #0F172A; }
+body.theme-light .menu-pillar-mesh svg { color: #0284C7; }
+body.theme-light .menu-pillar-title { color: #0F172A; }
+body.theme-light .menu-pillar-sub { color: #64748B; }
+body.theme-light .action-grid-item svg[stroke="#00E5FF"],
+body.theme-light .shield-icon-badge svg[stroke="#00E5FF"],
+body.theme-light .hub-icon-box svg[stroke="#00E5FF"] {
+    stroke: #0284C7 !important;
+}
+body.theme-light .mesh-pro-card {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
+
+/* Fokk AI Side Drawer - Light Theme */
+body.theme-light .fokk-ai-drawer {
+    background: #FFFFFF !important;
+    border-left: 1px solid #E2E8F0 !important;
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-top {
+    background: #F8FAFC !important;
+    border-bottom: 1px solid #E2E8F0 !important;
+}
+body.theme-light .fokk-ai-logo-svg { fill: #0F172A !important; }
+body.theme-light .fokk-ai-brand-title,
+body.theme-light .fokk-ai-headline,
+body.theme-light .fokk-ai-chat-empty-title,
+body.theme-light .fokk-ai-reply-brand,
+body.theme-light .fokk-ai-audio-title,
+body.theme-light .fokk-ai-layer-title {
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-source-name,
+body.theme-light .fokk-ai-meta-text,
+body.theme-light .fokk-ai-chat-empty-sub,
+body.theme-light .fokk-ai-section-title,
+body.theme-light .fokk-ai-sub-label,
+body.theme-light .fokk-ai-disclaimer,
+body.theme-light .fokk-ai-audit-reason {
+    color: #475569 !important;
+}
+body.theme-light .fokk-ai-icon-btn {
+    background: #F1F5F9 !important;
+    border-color: #E2E8F0 !important;
+    color: #334155 !important;
+}
+body.theme-light .fokk-ai-icon-btn:hover {
+    background: #E2E8F0 !important;
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-tabs {
+    background: #F1F5F9 !important;
+    border: 1px solid #E2E8F0 !important;
+}
+body.theme-light .fokk-ai-tab {
+    color: #475569 !important;
+}
+body.theme-light .fokk-ai-tab.active {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+body.theme-light .fokk-ai-card,
+body.theme-light .fokk-ai-audio-card,
+body.theme-light .fokk-ai-metric-card,
+body.theme-light .fokk-ai-bullet-row,
+body.theme-light .fokk-ai-prompt-card {
+    background: #F8FAFC !important;
+    border-color: #E2E8F0 !important;
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-prompt-card:hover {
+    background: #F1F5F9 !important;
+    border-color: #0284C7 !important;
+}
+body.theme-light .fokk-ai-overview-text,
+body.theme-light .fokk-ai-bullet-text,
+body.theme-light .fokk-ai-layer-text,
+body.theme-light .fokk-ai-reply-body {
+    color: #1E293B !important;
+}
+body.theme-light .fokk-ai-reply-body strong { color: #020617 !important; }
+body.theme-light .fokk-ai-reply-body code {
+    color: #0284C7 !important;
+    background: #F1F5F9 !important;
+}
+body.theme-light .fokk-ai-h1,
+body.theme-light .fokk-ai-h2,
+body.theme-light .fokk-ai-h3,
+body.theme-light .fokk-ai-h4 {
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-quote {
+    border-left-color: #0284C7 !important;
+    background: rgba(2, 132, 199, 0.06) !important;
+    color: #334155 !important;
+}
+body.theme-light .fokk-ai-hr { border-top-color: #E2E8F0 !important; }
+body.theme-light .fokk-ai-cite,
+body.theme-light .fokk-ai-cite-static,
+body.theme-light .fokk-ai-link {
+    color: #0284C7 !important;
+}
+body.theme-light .fokk-ai-table-wrap { border-color: #E2E8F0 !important; }
+body.theme-light .fokk-ai-table { background: #FFFFFF !important; }
+body.theme-light .fokk-ai-table th {
+    background: #F1F5F9 !important;
+    color: #0F172A !important;
+    border-bottom-color: #E2E8F0 !important;
+}
+body.theme-light .fokk-ai-table td {
+    color: #334155 !important;
+    border-bottom-color: #F1F5F9 !important;
+}
+body.theme-light .fokk-ai-turn { border-bottom-color: #E2E8F0 !important; }
+body.theme-light .fokk-ai-user-bubble {
+    background: #E0F2FE !important;
+    border-color: #BAE6FD !important;
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-pill-btn,
+body.theme-light .fokk-ai-source-pill,
+body.theme-light .fokk-ai-pill-static,
+body.theme-light .fokk-ai-trust-pill {
+    background: #F1F5F9 !important;
+    border-color: #E2E8F0 !important;
+    color: #1E293B !important;
+}
+body.theme-light .fokk-ai-source-pill:hover,
+body.theme-light .fokk-ai-pill-btn:hover {
+    background: #E2E8F0 !important;
+}
+body.theme-light .fokk-ai-composer-dock {
+    background: #FFFFFF !important;
+    border-top-color: #E2E8F0 !important;
+}
+body.theme-light .fokk-ai-composer {
+    background: #F1F5F9 !important;
+    border-color: #CBD5E1 !important;
+}
+body.theme-light .fokk-ai-chat-input {
+    color: #0F172A !important;
+}
+body.theme-light .fokk-ai-chat-input::placeholder { color: #64748B !important; }
+body.theme-light .fokk-ai-send-btn {
+    background: #0F172A !important;
+    color: #FFFFFF !important;
+}
+body.theme-light .fokk-ai-send-btn:hover { background: #1E293B !important; }
+body.theme-light .fokk-ai-progress-track { background: #E2E8F0 !important; }
+body.theme-light .fokk-ai-chat-empty svg { fill: #0F172A !important; }
+
+/* Fokk Mesh Gateway Popover - Light Theme */
+body.theme-light .vpn-popover.fokk-mesh-popover {
+    background: #FFFFFF !important;
+    border-color: #CBD5E1 !important;
+    color: #0F172A !important;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.16) !important;
+}
+body.theme-light .mesh-topbar,
+body.theme-light .mesh-loc-picker-header {
+    background: #F8FAFC !important;
+    border-bottom-color: #E2E8F0 !important;
+}
+body.theme-light .mesh-topbar-title,
+body.theme-light .mesh-status-title,
+body.theme-light .mesh-loc-name,
+body.theme-light .mesh-setting-title,
+body.theme-light .mesh-loc-picker-title,
+body.theme-light .mesh-loc-row-title {
+    color: #0F172A !important;
+}
+body.theme-light .mesh-status-sub,
+body.theme-light .mesh-loc-sub,
+body.theme-light .mesh-setting-sub,
+body.theme-light .mesh-tele-label,
+body.theme-light .mesh-loc-picker-sub,
+body.theme-light .mesh-loc-row-sub {
+    color: #64748B !important;
+}
+body.theme-light .mesh-world-map path {
+    fill: #CBD5E1 !important;
+    fill-opacity: 0.75 !important;
+}
+body.theme-light .mesh-location-card,
+body.theme-light .mesh-telemetry-strip,
+body.theme-light .mesh-loc-row {
+    background: #F8FAFC !important;
+    border-color: #E2E8F0 !important;
+}
+body.theme-light .mesh-location-card:hover,
+body.theme-light .mesh-loc-row:hover {
+    background: #F1F5F9 !important;
+    border-color: #0284C7 !important;
+}
+body.theme-light .mesh-divider,
+body.theme-light .mesh-tele-divider {
+    background: #E2E8F0 !important;
+}
+body.theme-light .mesh-icon-btn {
+    background: #F1F5F9 !important;
+    border-color: #E2E8F0 !important;
+    color: #334155 !important;
+}
+body.theme-light .mesh-verify-btn {
+    background: #F1F5F9 !important;
+    border-color: #CBD5E1 !important;
+    color: #0F172A !important;
 }

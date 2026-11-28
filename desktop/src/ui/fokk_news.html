@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FokkNox News</title>
+    <style>
+        :root {
+            --bg-primary: #070A10;
+            --bg-card: #0E131D;
+            --bg-pill: #131A27;
+            --border-subtle: #1C2536;
+            --text-primary: #F8FAFC;
+            --text-secondary: #94A3B8;
+            --accent: #38BDF8;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+        .news-topbar {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            background: rgba(7, 10, 16, 0.92);
+            backdrop-filter: blur(14px);
+            border-bottom: 1px solid var(--border-subtle);
+            padding: 14px 28px;
+        }
+        .news-topbar-inner {
+            max-width: 1240px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .news-brand-group {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+        .btn-back-home {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 13px;
+            border-radius: 999px;
+            background: var(--bg-pill);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-primary);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .btn-back-home:hover {
+            background: #1A2436;
+            border-color: #2B3952;
+        }
+        .news-page-title {
+            font-size: 19px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+        }
+        .news-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .news-select {
+            background: var(--bg-pill);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+            border-radius: 999px;
+            padding: 7px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+        .btn-refresh-news {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 14px;
+            border-radius: 999px;
+            background: var(--bg-pill);
+            border: 1px solid var(--border-subtle);
+            color: var(--accent);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .btn-refresh-news:hover { background: #1A2436; }
+        .news-cats-bar {
+            max-width: 1240px;
+            margin: 14px auto 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+        }
+        .cat-pill {
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: transparent;
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            font-size: 13px;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .cat-pill:hover {
+            color: var(--text-primary);
+            border-color: #334155;
+        }
+        .cat-pill.active {
+            background: var(--text-primary);
+            color: #070A10;
+            border-color: var(--text-primary);
+        }
+        .news-main {
+            max-width: 1240px;
+            margin: 0 auto;
+            padding: 24px 28px 48px;
+        }
+        .news-status-line {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .news-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+            gap: 20px;
+        }
+        .news-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            cursor: pointer;
+            transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .news-card:hover {
+            transform: translateY(-2px);
+            border-color: #2D3D59;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+        }
+        .news-card-img-wrap {
+            width: 100%;
+            height: 176px;
+            background: #0B1018;
+            overflow: hidden;
+        }
+        .news-card-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .news-card-body {
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            gap: 9px;
+        }
+        .news-card-title {
+            font-size: 15.5px;
+            font-weight: 700;
+            line-height: 1.4;
+            color: var(--text-primary);
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .news-card-snippet {
+            font-size: 13px;
+            line-height: 1.5;
+            color: var(--text-secondary);
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            flex: 1;
+        }
+        .news-card-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding-top: 8px;
+            border-top: 1px solid #151E2E;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .news-pub-badge {
+            width: 18px;
+            height: 18px;
+            border-radius: 4px;
+            object-fit: cover;
+            background: #1E293B;
+        }
+        .news-pub-name {
+            font-weight: 600;
+            color: #CBD5E1;
+        }
+        .news-empty {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 64px 20px;
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+        /* Light Theme */
+        body.theme-light {
+            --bg-primary: #F8FAFC;
+            --bg-card: #FFFFFF;
+            --bg-pill: #F1F5F9;
+            --border-subtle: #E2E8F0;
+            --text-primary: #0F172A;
+            --text-secondary: #475569;
+            --accent: #0284C7;
+        }
+        body.theme-light .news-topbar {
+            background: rgba(248, 250, 252, 0.94);
+        }
+        body.theme-light .btn-back-home:hover {
+            background: #E2E8F0;
+            border-color: #CBD5E1;
+        }
+        body.theme-light .btn-refresh-news:hover { background: #E2E8F0; }
+        body.theme-light .cat-pill.active {
+            background: #0F172A;
+            color: #FFFFFF;
+            border-color: #0F172A;
+        }
+        body.theme-light .news-card:hover {
+            border-color: #0284C7;
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+        }
+        body.theme-light .news-card-meta {
+            border-top-color: #F1F5F9;
+        }
+        body.theme-light .news-pub-name {
+            color: #1E293B;
+        }
+    </style>
+</head>
+<body>
+    <header class="news-topbar">
+        <div class="news-topbar-inner">
+            <div class="news-brand-group">
+                <a href="start.html" class="btn-back-home" title="Back to Home">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m15 18-6-6 6-6"/></svg>
+                    <span>Home</span>
+                </a>
+                <h1 class="news-page-title">FokkNox News</h1>
+            </div>
+            <div class="news-controls">
+                <select id="newsRegionSelect" class="news-select" aria-label="News Region">
+                    <option value="global">Global</option>
+                    <option value="in">India</option>
+                    <option value="uk">United Kingdom</option>
+                    <option value="ca">Canada</option>
+                    <option value="au">Australia</option>
+                    <option value="de">Germany</option>
+                </select>
+                <button id="btnRefreshNews" class="btn-refresh-news" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.19"/></svg>
+                    <span>Refresh</span>
+                </button>
+            </div>
+        </div>
+        <div class="news-cats-bar" id="newsCatsBar">
+            <button class="cat-pill active" data-cat="all">Top Stories</button>
+            <button class="cat-pill" data-cat="tech">Technology</button>
+            <button class="cat-pill" data-cat="world">World</button>
+            <button class="cat-pill" data-cat="business">Business</button>
+            <button class="cat-pill" data-cat="science">Science</button>
+            <button class="cat-pill" data-cat="sports">Sports</button>
+            <button class="cat-pill" data-cat="entertainment">Entertainment</button>
+        </div>
+    </header>
+
+    <main class="news-main">
+        <div class="news-status-line">
+            <span id="newsStatusText">Loading live stories...</span>
+        </div>
+        <div class="news-grid" id="newsGrid"></div>
+    </main>
+
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('fokk_theme') === 'light') {
+                    document.body.classList.add('theme-light');
+                }
+            } catch (_) {}
+            const params = new URLSearchParams(window.location.search);
+            let currentRegion = params.get('region') || localStorage.getItem('fokk_news_region') || 'global';
+            let currentCat = 'all';
+
+            const regionSelect = document.getElementById('newsRegionSelect');
+            const newsGrid = document.getElementById('newsGrid');
+            const statusText = document.getElementById('newsStatusText');
+            const btnRefresh = document.getElementById('btnRefreshNews');
+            const catsBar = document.getElementById('newsCatsBar');
+
+            const FALLBACK_IMAGES = [
+                'wallpaper_sailboat.jpg',
+                'wallpaper_sailboat_2.jpg',
+                'wallpaper_sailboat_3.jpg',
+                'wallpaper_sailboat_4.jpg',
+                'wallpaper_sailboat_5.jpg',
+                'wallpaper_sailboat_6.jpg'
+            ];
+
+            if (regionSelect) regionSelect.value = currentRegion;
+
+            function esc(s) {
+                return String(s || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;');
+            }
+
+            function renderArticles(items) {
+                if (!newsGrid) return;
+                if (!Array.isArray(items) || items.length === 0) {
+                    newsGrid.innerHTML = '<div class="news-empty">Fetching live stories for this category and region...</div>';
+                    if (statusText) statusText.textContent = 'Updating feed...';
+                    return;
+                }
+                if (statusText) statusText.textContent = `${items.length} verified stories · ${currentRegion.toUpperCase()}`;
+                newsGrid.innerHTML = items.map((item, idx) => {
+                    const fallbackImg = FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+                    const imgSrc = item.image || item.img || fallbackImg;
+                    let domain = '';
+                    try { domain = new URL(item.url).hostname.replace(/^www\./, ''); } catch (_) {}
+                    const fav = item.sourceIcon || (domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32` : '');
+                    return `
+                        <article class="news-card" data-url="${esc(item.url)}">
+                            <div class="news-card-img-wrap">
+                                <img class="news-card-img" src="${esc(imgSrc)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='${fallbackImg}';">
+                            </div>
+                            <div class="news-card-body">
+                                <h2 class="news-card-title">${esc(item.title)}</h2>
+                                <p class="news-card-snippet">${esc(item.snippet || '')}</p>
+                                <div class="news-card-meta">
+                                    ${fav ? `<img class="news-pub-badge" src="${esc(fav)}" onerror="this.style.display='none'" alt="">` : ''}
+                                    <span class="news-pub-name">${esc(item.source || domain || 'News')}</span>
+                                    <span>•</span>
+                                    <span>${esc(item.time || 'Live')}</span>
+                                </div>
+                            </div>
+                        </article>
+                    `;
+                }).join('');
+
+                newsGrid.querySelectorAll('.news-card').forEach(card => {
+                    card.addEventListener('click', () => {
+                        const url = card.getAttribute('data-url');
+                        if (url) window.location.href = url;
+                    });
+                });
+            }
+
+            function loadNews(forceRefresh = false) {
+                const bridge = window.FokkShieldBridge;
+                if (!bridge) {
+                    renderArticles([]);
+                    return;
+                }
+                if (!forceRefresh && typeof bridge.getLiveNews === 'function') {
+                    try {
+                        const raw = bridge.getLiveNews(currentCat, currentRegion);
+                        const parsed = raw ? JSON.parse(raw) : [];
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            renderArticles(parsed);
+                            return;
+                        }
+                    } catch (_) {}
+                }
+                if (typeof bridge.refreshLiveNews === 'function') {
+                    if (statusText) statusText.textContent = 'Fetching live headlines...';
+                    bridge.refreshLiveNews(currentCat, currentRegion);
+                }
+            }
+
+            window.addEventListener('fokk-live-news-updated', () => {
+                loadNews(false);
+            });
+
+            if (regionSelect) {
+                regionSelect.addEventListener('change', () => {
+                    currentRegion = regionSelect.value;
+                    localStorage.setItem('fokk_news_region', currentRegion);
+                    loadNews(true);
+                });
+            }
+
+            if (btnRefresh) {
+                btnRefresh.addEventListener('click', () => loadNews(true));
+            }
+
+            if (catsBar) {
+                catsBar.querySelectorAll('.cat-pill').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        catsBar.querySelectorAll('.cat-pill').forEach(b => b.classList.remove('active'));
+                        btn.classList.add('active');
+                        currentCat = btn.getAttribute('data-cat') || 'all';
+                        loadNews(true);
+                    });
+                });
+            }
+
+            loadNews(false);
+            setTimeout(() => {
+                if (newsGrid && newsGrid.children.length === 0) loadNews(true);
+            }, 600);
+        })();
+    </script>
+</body>
+</html>

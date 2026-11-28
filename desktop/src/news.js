@@ -121,6 +121,30 @@ class DesktopNewsService {
                     { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
                     { name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' }
                 ],
+                business: [
+                    { name: 'BBC Business', url: 'https://feeds.bbci.co.uk/news/business/rss.xml' },
+                    { name: 'CNBC', url: 'https://www.cnbc.com/id/100003114/device/rss/rss.html' },
+                    { name: 'The Guardian', url: 'https://www.theguardian.com/uk/business/rss' },
+                    { name: 'NPR Business', url: 'https://feeds.npr.org/1006/rss.xml' }
+                ],
+                science: [
+                    { name: 'BBC Science', url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml' },
+                    { name: 'NASA', url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss' },
+                    { name: 'ScienceDaily', url: 'https://www.sciencedaily.com/rss/all.xml' },
+                    { name: 'The Guardian', url: 'https://www.theguardian.com/science/rss' }
+                ],
+                sports: [
+                    { name: 'BBC Sport', url: 'https://feeds.bbci.co.uk/sport/rss.xml' },
+                    { name: 'ESPN', url: 'https://www.espn.com/espn/rss/news' },
+                    { name: 'ESPN Cricinfo', url: 'https://www.espncricinfo.com/rss/content/story/feeds/0.xml' },
+                    { name: 'Sky Sports', url: 'https://www.skysports.com/rss/12040' }
+                ],
+                entertainment: [
+                    { name: 'BBC Entertainment', url: 'https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml' },
+                    { name: 'Variety', url: 'https://variety.com/feed/' },
+                    { name: 'The Guardian', url: 'https://www.theguardian.com/culture/rss' },
+                    { name: 'NPR Culture', url: 'https://feeds.npr.org/1008/rss.xml' }
+                ],
                 all: [
                     { name: 'The Guardian', url: 'https://www.theguardian.com/international/rss' },
                     { name: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
@@ -132,7 +156,7 @@ class DesktopNewsService {
         };
 
         const regObj = regionFeeds[normReg] || regionFeeds.global;
-        return regObj[normCat] || regObj.all || regionFeeds.global.all;
+        return regObj[normCat] || regionFeeds.global[normCat] || regObj.all || regionFeeds.global.all;
     }
 
     fetchUrl(url) {
