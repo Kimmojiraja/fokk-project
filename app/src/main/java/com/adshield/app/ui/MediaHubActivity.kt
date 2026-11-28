@@ -15256,8 +15256,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aiHeaderRow)
 
                 // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
-                // Strictly require whole-word entity overlap with question/context/answer (never substring noise like "the" in "Panther")
-                val anchorContextTokens = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: "") + " " + answer.take(800))
+                // Strictly require whole-word entity overlap with question/prior question ONLY (never the LLM answer,
+                // which could echo entity names from unrelated prior context and produce wrong badges)
+                val anchorContextTokens = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: ""))
                     .lowercase(Locale.ROOT)
                     .split(Regex("""[^a-z0-9]+"""))
                     .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }

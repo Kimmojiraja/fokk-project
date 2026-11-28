@@ -1,4 +1,4 @@
-package com.adshield.app.engine
+﻿package com.adshield.app.engine
 
 import android.content.Context
 import android.util.Base64
@@ -326,6 +326,11 @@ object FokkAiEngine {
         s = s.replace(Regex("""\bEXTERNAL CORROBORATING SOURCES\b"""), "web sources")
         s = s.replace(Regex("""(?i),?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+contain\b[^.\n]*"""), "")
         s = s.replace(Regex("""(?im)^(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+(?:contain|mention|include|provide)\b[^.\n]*\.?\s*"""), "")
+        // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
+        s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
+        s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
+        // Strip stale "The provided LIVE WEB SOURCES do not contain" mid-sentence variants missed by line-start anchors
+        s = s.replace(Regex("""(?i)\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b"""), "the retrieved results")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
@@ -389,7 +394,7 @@ object FokkAiEngine {
                 append("\n")
             }
 
-            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article.\n\n")
+            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article. NEVER output the internal labels 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', or 'EXTERNAL CORROBORATING SOURCES' anywhere in your response — these are internal system labels that must never appear in user-visible output.\n\n")
             append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
             append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
             append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n")
@@ -555,7 +560,7 @@ object FokkAiEngine {
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
-            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory unless those EXACT lines appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES. If sources only discuss the song/work without printing full verified lyrics, ONLY reference lines explicitly quoted in the sources or state clearly that full verbatim lyrics weren't in the retrieved sources—NEVER guess or fabricate foreign/English lyrics.\n")
+            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL — ZERO TOLERANCE): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory. This applies even when the user explicitly asks for lyrics ('what are the iconic lines?', 'give me the chorus', 'translate these lyrics'). If the EXACT lines do not appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES, respond with a factual description of what the section is about (e.g. 'The chorus repeats the title word stretched across four beats') but do NOT quote or reconstruct the actual text. Never invent foreign-language lines or English translations of lyrics from memory.\n")
             append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra \"Comparison to Prior Releases\" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value (such as OTT status `Yes`/`No` or overseas gross) is missing from LIVE WEB SOURCES, write `—` or omit that column—NEVER guess `No` or estimate figures.\n")
             append("   - NO INVENTED URLs OR MARKDOWN LINKS: NEVER fabricate, guess, or type `https://` URLs or `[Label](https://...)` markdown links from memory; reference sources ONLY via plain names and inline `[1]`, `[2]` markers.\n")
@@ -648,11 +653,18 @@ object FokkAiEngine {
         val rawBodyText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        // Lyric-block scrubber: when sources are empty, strip consecutive italic/quoted lyric lines (3+ lines of "*text...*" or "\"text...\"")
+        // that the LLM fabricated from memory and replace with an honest note.
+        val rawBodyTextClean = if (externalSources.isEmpty()) {
+            rawBodyText.replace(Regex("""(?m)((?:^[ \t]*(?:\*[^\n*]{4,}\*|"[^\n"]{4,}")[ \t]*\r?\n){3,})""")) {
+                "\n*(Verbatim lyrics are not available in the retrieved sources — refer to a licensed lyrics site for exact lines.)*\n\n"
+            }
+        } else rawBodyText
         val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
             listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
             .filter { it.startsWith("http") }
             .toSet()
-        val urlValidatedBody = rawBodyText
+        val urlValidatedBody = rawBodyTextClean
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)""")) { m ->
                 val label = m.groupValues[1].trim()
                 val rawUrl = m.groupValues[2].trim()
@@ -664,6 +676,8 @@ object FokkAiEngine {
                 val normUrl = rawUrl.trimEnd('/').lowercase(Locale.ROOT)
                 if (normUrl in allowedUrls) m.value else ""
             }
+            // Clean up leftover [Label] bracket fragments left after URL stripping (non-citation, non-digit labels)
+            .replace(Regex("""\[([^\]\n\d][^\]\n]*)\](?!\()""")) { m -> m.groupValues[1].trim() }
             .replace(Regex("""[ \t]{2,}"""), " ")
             .trim()
         val answerText = if (externalSources.isEmpty()) {
@@ -1809,7 +1823,6 @@ object FokkAiEngine {
                         sb.append(formatSmartLiveSourcesAnswer(qLower, ordered, sources, failureReason))
                     }
                     scoredSentences.isNotEmpty() -> {
-                        sb.append("Based on **$publisher**:\n\n")
                         scoredSentences.map { it.first }.take(3).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
                     }
                     sources.isNotEmpty() -> {
