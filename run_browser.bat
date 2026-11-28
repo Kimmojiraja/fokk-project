@@ -4,13 +4,13 @@ setlocal enabledelayedexpansion
 set "SCRIPT_DIR=%~dp0"
 set "DESKTOP_DIR=%SCRIPT_DIR%desktop"
 
-title Fokk Shield Browser v2.4.3 (Fokk AI Reality Engine & Multi-Source Intelligence)
+title FokkNox Desktop Browser v3.2.6 (Fokk AI Reality Engine ^& Multi-Source Intelligence)
 
 echo ========================================================
-echo             FOKK SHIELD BROWSER v2.4.3
+echo            FOKKNOX DESKTOP BROWSER v3.2.6
 echo       Fast, Zero-Ad, Privacy Desktop Browser
-echo    [Live Dev/Runner: Synced with Release v2.4.3]
-echo    [Fokk AI Multi-Layer Context Intelligence Active]
+echo    [Live Dev/Runner: Synced with Release v3.2.6]
+echo    [Fokk AI Anti-Hallucination ^& Web Intelligence]
 echo ========================================================
 echo.
 
@@ -29,6 +29,7 @@ cd /d "%DESKTOP_DIR%"
 REM 2. Clean up any dangling orphan electron instances to prevent locked cache
 echo [INFO] Terminating any dangling browser processes...
 taskkill /F /IM electron.exe /T >nul 2>&1
+taskkill /F /IM "FokkNox Browser.exe" /T >nul 2>&1
 taskkill /F /IM fokk-desktop.exe /T >nul 2>&1
 taskkill /F /IM fokk.exe /T >nul 2>&1
 timeout /t 2 /nobreak >nul 2>&1
@@ -36,11 +37,13 @@ timeout /t 2 /nobreak >nul 2>&1
 REM 2b. Check for full profile reset switch (--clean or --reset)
 if "%~1"=="--clean" (
     echo [INFO] Performing full profile reset...
+    rmdir /s /q "%APPDATA%\FokkNox Browser" >nul 2>&1
     rmdir /s /q "%APPDATA%\Fokk Browser" >nul 2>&1
     rmdir /s /q "%APPDATA%\Electron" >nul 2>&1
     rmdir /s /q "%APPDATA%\fokk-desktop" >nul 2>&1
 ) else if "%~1"=="--reset" (
     echo [INFO] Performing full profile reset...
+    rmdir /s /q "%APPDATA%\FokkNox Browser" >nul 2>&1
     rmdir /s /q "%APPDATA%\Fokk Browser" >nul 2>&1
     rmdir /s /q "%APPDATA%\Electron" >nul 2>&1
     rmdir /s /q "%APPDATA%\fokk-desktop" >nul 2>&1
@@ -48,6 +51,14 @@ if "%~1"=="--clean" (
 
 REM 2c. Automatically purge stale caches and V8 code cache on launch so updated scripts load fresh
 echo [INFO] Purging browser disk cache, V8 code caches, and session buffers...
+rmdir /s /q "%APPDATA%\FokkNox Browser\Cache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\Code Cache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\GPUCache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\DawnGraphiteCache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\DawnWebGPUCache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\Partitions\persist_fokk_default_session\Cache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\Partitions\persist_fokk_default_session\Code Cache" >nul 2>&1
+rmdir /s /q "%APPDATA%\FokkNox Browser\Partitions\persist_fokk_default_session\GPUCache" >nul 2>&1
 rmdir /s /q "%APPDATA%\Fokk Browser\Cache" >nul 2>&1
 rmdir /s /q "%APPDATA%\Fokk Browser\Code Cache" >nul 2>&1
 rmdir /s /q "%APPDATA%\Fokk Browser\GPUCache" >nul 2>&1
