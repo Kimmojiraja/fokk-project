@@ -19700,9 +19700,9 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            val liveCardsJson = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val liveCardsJson = kotlinx.coroutines.coroutineScope {
                 val perLeague = targetLeagues.map { (key, label, endpoint) ->
-                    async(Dispatchers.IO) {
+                    kotlinx.coroutines.async(Dispatchers.IO) {
                         val list = mutableListOf<JSONObject>()
                         var conn: java.net.HttpURLConnection? = null
                         try {
@@ -19748,9 +19748,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         list
                     }
-                }.awaitAll()
+                }
+                val resolved: List<List<JSONObject>> = kotlinx.coroutines.awaitAll(*perLeague.toTypedArray())
                 val arrOut = JSONArray()
-                for (items in perLeague) {
+                for (items in resolved) {
                     for (obj in items) {
                         if (arrOut.length() >= 8) break
                         arrOut.put(obj)
