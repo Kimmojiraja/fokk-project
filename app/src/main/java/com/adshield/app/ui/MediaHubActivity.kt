@@ -18309,6 +18309,13 @@ open class MediaHubActivity : AppCompatActivity() {
         isActivityResumed = true
         updateMeshStatusNotification()
         updateGhostModeNotification()
+        pinnedMatchRunnable?.let {
+            pinnedMatchHandler.removeCallbacks(it)
+            pinnedMatchHandler.post(it)
+        }
+        if (isHomePageUrl(activeWebView?.url)) {
+            pushHomeLiveSportsToWebView(activeWebView)
+        }
         val routeFingerprint = getVpnRouteFingerprint()
         if (lastVpnRouteFingerprint != null && lastVpnRouteFingerprint != routeFingerprint) {
             activeWebView?.reload()
@@ -19601,9 +19608,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     var c: java.net.HttpURLConnection? = null
                     var isFinishedMatch = false
                     val updated: String? = try {
-                        c = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
+                        val freshEp = if (ep.contains("?")) "$ep&_ts=${System.currentTimeMillis()}" else "$ep?_ts=${System.currentTimeMillis()}"
+                        c = (java.net.URL(freshEp).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 5000; readTimeout = 5000
-                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                            useCaches = false
+                            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                            setRequestProperty("Pragma", "no-cache")
+                            setRequestProperty("User-Agent", "FokkBrowser/2.5")
                         }
                         if (c.responseCode != 200) {
                             null
@@ -19619,7 +19630,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         if (st?.optString("state", "").equals("post", ignoreCase = true)) {
                                             isFinishedMatch = true
                                         }
-                                        val stDetail = st?.optString("shortDetail", "") ?: ""
+                                        val stDetail = (st?.optString("shortDetail", "") ?: "")
+                                            .ifBlank { st?.optString("detail", "") ?: "" }
+                                            .ifBlank { st?.optString("description", "") ?: "" }
                                         val comps = comp.optJSONArray("competitors")
                                         if (comps != null && comps.length() >= 2) {
                                             val c0 = comps.getJSONObject(0)
@@ -19659,12 +19672,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (!isFinishing && !isDestroyed && pinnedMatchEventId == evId) {
-                    pinnedMatchHandler.postDelayed(this, 25_000L)
+                    pinnedMatchHandler.postDelayed(this, 12_000L)
                 }
             }
         }
         pinnedMatchRunnable = refreshTask
-        pinnedMatchHandler.postDelayed(refreshTask, if (showToast) 25_000L else 1500L)
+        pinnedMatchHandler.postDelayed(refreshTask, if (showToast) 12_000L else 500L)
         if (showToast) {
             Toast.makeText(this, "Live score pinned to top bar", Toast.LENGTH_SHORT).show()
         }
@@ -19693,9 +19706,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         val list = mutableListOf<JSONObject>()
                         var conn: java.net.HttpURLConnection? = null
                         try {
-                            conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
+                            val freshEndpoint = if (endpoint.contains("?")) "$endpoint&_ts=${System.currentTimeMillis()}" else "$endpoint?_ts=${System.currentTimeMillis()}"
+                            conn = (java.net.URL(freshEndpoint).openConnection() as java.net.HttpURLConnection).apply {
                                 connectTimeout = 4500; readTimeout = 4500
-                                setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                useCaches = false
+                                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                                setRequestProperty("Pragma", "no-cache")
+                                setRequestProperty("User-Agent", "FokkBrowser/2.5")
                             }
                             if (conn.responseCode == 200) {
                                 val body = conn.inputStream.bufferedReader().use { it.readText() }
