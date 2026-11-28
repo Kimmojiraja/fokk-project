@@ -11224,8 +11224,8 @@ open class MediaHubActivity : AppCompatActivity() {
             applyLightThemeToSheet(b.root, dialog)
         }
 
-        val appVer = AppUpdateManager.getCurrentVersionName(this).ifBlank { "3.2.4" }
-        b.textAboutVersion.text = "Version $appVer (Multi-Platform)"
+        val appVer = AppUpdateManager.getCurrentVersionName(this).ifBlank { "2.5.0" }
+        b.textAboutVersion.text = "Version $appVer (Android · Desktop Alpha)"
 
         b.btnCloseAboutCommunity.setOnClickListener { dialog.dismiss() }
 
