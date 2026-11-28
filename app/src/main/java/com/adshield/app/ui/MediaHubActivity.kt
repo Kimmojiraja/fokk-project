@@ -4229,7 +4229,10 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun createTab(url: String, isPrivate: Boolean = false, tabId: String = UUID.randomUUID().toString()): BrowserTab {
         val webView = FocusedPaneWebView(this)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-        webView.setBackgroundColor(android.graphics.Color.parseColor("#090D14"))
+        webView.setBackgroundColor(
+            if (isAppInLightMode() && !isPrivate) android.graphics.Color.WHITE
+            else android.graphics.Color.parseColor("#090D14")
+        )
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         webView.layoutParams = FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -9351,7 +9354,8 @@ open class MediaHubActivity : AppCompatActivity() {
             b.btnToolSavedSummaries, b.rowBurnSession, b.btnToolDualScreen,
             b.btnToolThemes, b.btnToolAiSummary, b.btnToolAiBlocker,
             b.btnToolDiagnostics, b.btnToolDnsShield, b.btnToolMediaGrabber,
-            b.btnToolReadAloud, b.btnToolQrScanner, b.btnToolLiveSports
+            b.btnToolReadAloud, b.btnToolQrScanner, b.btnToolLiveSports,
+            b.btnToolWatchPage, b.btnToolListenLater
         ).forEach { row ->
             row.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
             for (i in 0 until row.childCount) {
@@ -11452,10 +11456,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     latMs > 0 -> "${latMs}ms · Encrypted"
                     else -> "Encrypted"
                 }
-                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isSmartCloak) "#10B981" else "#1E293B"))
-                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (!isSmartCloak) "#38BDF8" else "#1E293B"))
+                val isLight = isAppInLightMode()
+                val quickBg = android.graphics.Color.parseColor(if (isLight) "#FFFFFF" else "#131D31")
+                val quickFg = android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
+                b.btnMeshQuickSmartCloak.backgroundTintList = ColorStateList.valueOf(quickBg)
+                b.btnMeshQuickDualHop.backgroundTintList = ColorStateList.valueOf(quickBg)
+                b.btnMeshQuickSmartCloak.setTextColor(quickFg)
+                b.btnMeshQuickDualHop.setTextColor(quickFg)
+                b.btnMeshQuickSmartCloak.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isSmartCloak) "#10B981" else if (isLight) "#CBD5E1" else "#1E293B"))
+                b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (!isSmartCloak) "#0284C7" else if (isLight) "#CBD5E1" else "#1E293B"))
             } else {
                 val isLight = isAppInLightMode()
+                val quickBg = android.graphics.Color.parseColor(if (isLight) "#FFFFFF" else "#131D31")
+                val quickFg = android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
+                b.btnMeshQuickSmartCloak.backgroundTintList = ColorStateList.valueOf(quickBg)
+                b.btnMeshQuickDualHop.backgroundTintList = ColorStateList.valueOf(quickBg)
+                b.btnMeshQuickSmartCloak.setTextColor(quickFg)
+                b.btnMeshQuickDualHop.setTextColor(quickFg)
                 b.textVpnPowerLabel.text = "Mesh Standby"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                 b.textVpnPowerSub.text = "Tap to connect"
