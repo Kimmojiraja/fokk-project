@@ -1448,6 +1448,7 @@ ipcMain.handle('fokk-install-update', async (event, { filePath }) => {
 
 // Application Lifecycle
 app.whenReady().then(() => {
+    nativeTheme.themeSource = 'dark';
     app.userAgentFallback = CHROME_USER_AGENT;
     createWindow();
 

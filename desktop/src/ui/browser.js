@@ -267,8 +267,8 @@ function createTab(url = START_PAGE_URL, options = {}) {
     webview.setAttribute('allowpopups', 'true');
     webview.setAttribute('useragent', PLATFORM_USER_AGENT);
     webview.setAttribute('webpreferences', 'contextIsolation=yes, javascript=yes, backgroundThrottling=no, plugins=yes');
-    const isInternalTarget = !targetUrl || targetUrl.startsWith('file:') || targetUrl.startsWith('fokk:');
-    webview.style.backgroundColor = isInternalTarget ? '#090A0C' : '#ffffff';
+    const isLightThemeActive = localStorage.getItem('fokk_theme') === 'light';
+    webview.style.backgroundColor = isLightThemeActive ? '#ffffff' : '#090A0C';
     if (isPrivate) {
         webview.setAttribute('partition', 'fokk_incognito_' + Date.now());
     } else {
@@ -276,9 +276,8 @@ function createTab(url = START_PAGE_URL, options = {}) {
     }
 
     webview.addEventListener('did-start-navigation', (e) => {
-        const navUrl = e.url || '';
-        const isExt = navUrl.startsWith('http://') || navUrl.startsWith('https://');
-        webview.style.backgroundColor = isExt ? '#ffffff' : '#090A0C';
+        const lightNow = localStorage.getItem('fokk_theme') === 'light';
+        webview.style.backgroundColor = lightNow ? '#ffffff' : '#090A0C';
     });
 
     function recordHistoryItem(navUrl, navTitle) {
@@ -2229,6 +2228,9 @@ const actThemeToggleText = document.getElementById('actThemeToggleText');
 function applyTheme(themeName) {
     const isLight = themeName === 'light';
     document.body.classList.toggle('theme-light', isLight);
+    document.querySelectorAll('webview').forEach(wv => {
+        wv.style.backgroundColor = isLight ? '#ffffff' : '#090A0C';
+    });
     if (actThemeToggleText) {
         actThemeToggleText.textContent = isLight ? 'Dark Mode' : 'Light Mode';
     }
