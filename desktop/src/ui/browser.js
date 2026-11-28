@@ -1743,7 +1743,7 @@ async function fokkAiAskQuestion(queryText) {
 
     const bodyEl = turn.querySelector('.fokk-ai-reply-body');
     if (bodyEl) {
-        bodyEl.style.color = '#E2E8F0';
+        bodyEl.style.color = '';
         bodyEl.innerHTML = fokkAiRenderMarkdown(answer, extSources);
         bodyEl.querySelectorAll('a.fokk-ai-cite, a.fokk-ai-link').forEach(a => {
             a.addEventListener('click', (e) => {
@@ -2083,6 +2083,43 @@ if (btnFokkAiCleanPage) {
 }
 if (btnFokkAiRefresh) {
     btnFokkAiRefresh.onclick = () => openFokkAiDrawer('summary', true);
+}
+const btnFokkAiNewChat = document.getElementById('btnFokkAiNewChat');
+if (btnFokkAiNewChat) {
+    btnFokkAiNewChat.onclick = () => {
+        fokkAiState.chatHistory = [];
+        const msgsEl = document.getElementById('fokkAiChatMessages');
+        const emptyEl = document.getElementById('fokkAiChatEmpty');
+        if (msgsEl) msgsEl.innerHTML = '';
+        if (emptyEl) emptyEl.classList.remove('hidden');
+        fokkAiSwitchTab('chat');
+    };
+}
+const menuBtnAskAi = document.getElementById('menuBtnAskAi');
+if (menuBtnAskAi) {
+    menuBtnAskAi.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        openFokkAiDrawer('chat');
+    };
+}
+const menuBtnFokkMesh = document.getElementById('menuBtnFokkMesh');
+if (menuBtnFokkMesh) {
+    menuBtnFokkMesh.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        if (vpnPopover) {
+            vpnPopover.classList.remove('hidden');
+            if (btnVpnToggle) btnVpnToggle.classList.add('active');
+        }
+    };
+}
+const actFindInPage = document.getElementById('actFindInPage');
+if (actFindInPage) {
+    actFindInPage.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        if (typeof toggleFindBar === 'function') toggleFindBar(true);
+        else if (typeof openFindBar === 'function') openFindBar();
+        else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    };
 }
 if (btnFokkAiTabSummary) btnFokkAiTabSummary.onclick = () => fokkAiSwitchTab('summary');
 if (btnFokkAiTabChat) btnFokkAiTabChat.onclick = () => fokkAiSwitchTab('chat');

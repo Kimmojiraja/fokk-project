@@ -1334,11 +1334,19 @@ body.incognito-stealth-mode #incognitoStealthHero {
     z-index: 5;
 }
 
-/* Floating Customize Background Button */
-.floating-pencil-btn {
+/* Floating Bottom-Right Actions Container (News + Customize Background) */
+.floating-bottom-right-actions {
     position: fixed;
     bottom: 24px;
     right: 24px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 1000;
+}
+
+/* Floating Customize Background & News Buttons */
+.floating-pencil-btn {
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -1352,7 +1360,20 @@ body.incognito-stealth-mode #incognitoStealthHero {
     cursor: pointer;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
     transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-    z-index: 1000;
+}
+
+body.theme-light .floating-pencil-btn {
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    color: #0F172A;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+body.theme-light .floating-pencil-btn:hover {
+    background: #FFFFFF;
+    border-color: #0284C7;
+    color: #0284C7;
+    box-shadow: 0 6px 22px rgba(2, 132, 199, 0.2);
 }
 
 .floating-pencil-btn:hover {

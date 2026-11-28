@@ -1335,9 +1335,17 @@
         setTimeout(updateArrowVisibility, 200);
     }
 
-    // View More Stories Button Handler -> Open Dedicated News Hub Page
-    if (btnViewMoreStories) {
-        btnViewMoreStories.addEventListener('click', () => {
+    // Sync Light/Dark theme on load
+    try {
+        if (localStorage.getItem('fokk_theme') === 'light') {
+            document.body.classList.add('theme-light');
+        }
+    } catch (_) {}
+
+    // Floating Bottom-Right News Button -> Open Dedicated News Hub Page
+    const btnFloatingNews = document.getElementById('btnFloatingNews');
+    if (btnFloatingNews) {
+        btnFloatingNews.addEventListener('click', () => {
             const region = (storiesRegionSelect && storiesRegionSelect.value) ? storiesRegionSelect.value : 'global';
             window.location.href = `fokk_news.html?region=${encodeURIComponent(region)}`;
         });

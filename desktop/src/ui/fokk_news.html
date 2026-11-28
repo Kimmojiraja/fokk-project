@@ -229,6 +229,39 @@
             color: var(--text-secondary);
             font-size: 14px;
         }
+        /* Light Theme */
+        body.theme-light {
+            --bg-primary: #F8FAFC;
+            --bg-card: #FFFFFF;
+            --bg-pill: #F1F5F9;
+            --border-subtle: #E2E8F0;
+            --text-primary: #0F172A;
+            --text-secondary: #475569;
+            --accent: #0284C7;
+        }
+        body.theme-light .news-topbar {
+            background: rgba(248, 250, 252, 0.94);
+        }
+        body.theme-light .btn-back-home:hover {
+            background: #E2E8F0;
+            border-color: #CBD5E1;
+        }
+        body.theme-light .btn-refresh-news:hover { background: #E2E8F0; }
+        body.theme-light .cat-pill.active {
+            background: #0F172A;
+            color: #FFFFFF;
+            border-color: #0F172A;
+        }
+        body.theme-light .news-card:hover {
+            border-color: #0284C7;
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+        }
+        body.theme-light .news-card-meta {
+            border-top-color: #F1F5F9;
+        }
+        body.theme-light .news-pub-name {
+            color: #1E293B;
+        }
     </style>
 </head>
 <body>
@@ -276,6 +309,11 @@
 
     <script>
         (function () {
+            try {
+                if (localStorage.getItem('fokk_theme') === 'light') {
+                    document.body.classList.add('theme-light');
+                }
+            } catch (_) {}
             const params = new URLSearchParams(window.location.search);
             let currentRegion = params.get('region') || localStorage.getItem('fokk_news_region') || 'global';
             let currentCat = 'all';
