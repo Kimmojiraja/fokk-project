@@ -1291,14 +1291,14 @@ ipcMain.handle('fokk-check-update', async () => {
     try {
         let releases = [];
         try {
-            const list = await fetchJson('https://api.github.com/repos/Kimmojiraja/fokk-project/releases?per_page=15');
+            const list = await fetchJson('https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=15');
             if (Array.isArray(list)) releases = list;
         } catch (_) {}
 
         // Fallback to latest single release if list fails
         if (releases.length === 0) {
             try {
-                const single = await fetchJson('https://api.github.com/repos/Kimmojiraja/fokk-project/releases/latest');
+                const single = await fetchJson('https://api.github.com/repos/fokk-labs/fokknox/releases/latest');
                 if (single && single.tag_name) releases = [single];
             } catch (_) {}
         }
@@ -1353,7 +1353,7 @@ ipcMain.handle('fokk-check-update', async () => {
             releaseName: targetRelease.name || rawTag,
             releaseNotes: targetRelease.body || '',
             publishedAt: targetRelease.published_at || '',
-            downloadUrl: matchedAsset ? matchedAsset.browser_download_url : (targetRelease.html_url || 'https://github.com/Kimmojiraja/fokk-project/releases'),
+            downloadUrl: matchedAsset ? matchedAsset.browser_download_url : (targetRelease.html_url || 'https://github.com/fokk-labs/fokknox/releases'),
             fileName: matchedAsset ? matchedAsset.name : `fokk-browser-${latestVersion}`,
             fileSize: matchedAsset ? matchedAsset.size : 0
         };
