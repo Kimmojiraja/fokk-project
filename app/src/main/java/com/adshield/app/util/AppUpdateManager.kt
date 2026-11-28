@@ -14,13 +14,103 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.Socket
 import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.thread
 
 object AppUpdateManager {
 
     private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokknox/main/version.json"
     private const val GITHUB_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=1"
+
+    private fun resolveViaDoh(host: String): String? {
+        val endpoints = listOf(
+            "https://1.1.1.1/dns-query?name=${java.net.URLEncoder.encode(host, "UTF-8")}&type=A",
+            "https://8.8.8.8/resolve?name=${java.net.URLEncoder.encode(host, "UTF-8")}&type=A"
+        )
+        for (ep in endpoints) {
+            var c: HttpURLConnection? = null
+            try {
+                c = (URL(ep).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000; readTimeout = 4000
+                    setRequestProperty("Accept", "application/dns-json")
+                }
+                if (c.responseCode == 200) {
+                    val ans = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).optJSONArray("Answer")
+                    if (ans != null) {
+                        for (i in 0 until ans.length()) {
+                            val item = ans.getJSONObject(i)
+                            if (item.optInt("type") == 1) {
+                                val ip = item.optString("data", "").trim()
+                                if (ip.isNotBlank()) return ip
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { c?.disconnect() }
+            }
+        }
+        return null
+    }
+
+    private fun openWithDohFallback(urlStr: String, connectTimeoutMs: Int, readTimeoutMs: Int, accept: String? = null): HttpURLConnection {
+        try {
+            val direct = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("User-Agent", "FokkShield-App")
+                if (accept != null) setRequestProperty("Accept", accept)
+            }
+            direct.connect()
+            return direct
+        } catch (directErr: Exception) {
+            val parsed = URL(urlStr)
+            if (!parsed.protocol.equals("https", true)) throw directErr
+            val ip = resolveViaDoh(parsed.host) ?: throw directErr
+            val port = if (parsed.port > 0) parsed.port else 443
+            val ipUrl = URL("https", ip, port, parsed.file)
+            val baseFactory = SSLSocketFactory.getDefault() as SSLSocketFactory
+            val sniFactory = object : SSLSocketFactory() {
+                override fun getDefaultCipherSuites() = baseFactory.defaultCipherSuites
+                override fun getSupportedCipherSuites() = baseFactory.supportedCipherSuites
+                override fun createSocket(s: Socket?, host: String?, p: Int, autoClose: Boolean): Socket {
+                    val sock = baseFactory.createSocket(s, parsed.host, p, autoClose) as SSLSocket
+                    val params = sock.sslParameters
+                    params.serverNames = listOf(SNIHostName(parsed.host))
+                    sock.sslParameters = params
+                    return sock
+                }
+                override fun createSocket(h: String?, p: Int) = baseFactory.createSocket(ip, p)
+                override fun createSocket(h: String?, p: Int, lh: InetAddress?, lp: Int) = baseFactory.createSocket(ip, p, lh, lp)
+                override fun createSocket(h: InetAddress?, p: Int) = baseFactory.createSocket(h, p)
+                override fun createSocket(a: InetAddress?, p: Int, la: InetAddress?, lp: Int) = baseFactory.createSocket(a, p, la, lp)
+            }
+            val conn = (ipUrl.openConnection() as HttpsURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                useCaches = false
+                sslSocketFactory = sniFactory
+                setHostnameVerifier { _, session ->
+                    HttpsURLConnection.getDefaultHostnameVerifier().verify(parsed.host, session)
+                }
+                setRequestProperty("Host", parsed.host)
+                setRequestProperty("User-Agent", "FokkShield-App")
+                if (accept != null) setRequestProperty("Accept", accept)
+            }
+            conn.connect()
+            return conn
+        }
+    }
 
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
         val currentCode = getCurrentVersionCode(activity)
@@ -36,17 +126,16 @@ object AppUpdateManager {
             // Try version.json first
             try {
                 val urlWithCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
-                val conn = URL(urlWithCache).openConnection() as HttpURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                conn.useCaches = false
-                conn.setRequestProperty("User-Agent", "FokkShield-App")
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                conn.setRequestProperty("Pragma", "no-cache")
+                val conn = openWithDohFallback(urlWithCache, 5000, 5000)
                 if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                    conn.disconnect()
                     throw IllegalStateException("Version metadata returned HTTP ${conn.responseCode}")
                 }
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
+                val text = try {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    conn.disconnect()
+                }
                 val json = JSONObject(text)
                 latestCode = json.optInt("versionCode", currentCode)
                 latestName = json.optString("versionName", currentName)
@@ -60,12 +149,10 @@ object AppUpdateManager {
             // If version.json did not yield a newer version or failed, check GitHub Release API
             if (latestCode <= currentCode || downloadUrl.isBlank()) {
                 try {
-                    val conn = URL(GITHUB_RELEASE_API).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 5000
-                    conn.readTimeout = 5000
-                    conn.setRequestProperty("User-Agent", "FokkShield-App")
-                    if (conn.responseCode == 200) {
-                        val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val conn = openWithDohFallback(GITHUB_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
+                    try {
+                        if (conn.responseCode == 200) {
+                            val text = conn.inputStream.bufferedReader().use { it.readText() }
                         val releasesArray = org.json.JSONArray(text)
                         if (releasesArray.length() > 0) {
                             val releaseObj = releasesArray.getJSONObject(0)
@@ -87,6 +174,9 @@ object AppUpdateManager {
                                 }
                             }
                         }
+                        }
+                    } finally {
+                        conn.disconnect()
                     }
                 } catch (ex: Exception) {}
             }
@@ -246,16 +336,11 @@ object AppUpdateManager {
                 var redirectCount = 0
                 while (true) {
                     if (isCancelled) return@thread
-                    val url = URL(currentUrl)
-                    conn = url.openConnection() as HttpURLConnection
-                    conn.connectTimeout = 15000
-                    conn.readTimeout = 30000
-                    conn.instanceFollowRedirects = true
-                    conn.setRequestProperty("User-Agent", "FokkShield-App")
-                    conn.connect()
+                    conn = openWithDohFallback(currentUrl, 15000, 30000)
                     val code = conn.responseCode
                     if ((code == HttpURLConnection.HTTP_MOVED_TEMP || code == HttpURLConnection.HTTP_MOVED_PERM || code == 307 || code == 308) && redirectCount < 5) {
                         val newLocation = conn.getHeaderField("Location")
+                        conn.disconnect()
                         if (!newLocation.isNullOrBlank()) {
                             currentUrl = newLocation
                             redirectCount++
