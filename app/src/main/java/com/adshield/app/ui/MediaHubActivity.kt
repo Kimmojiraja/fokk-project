@@ -4,6 +4,9 @@ import android.app.role.RoleManager
 import android.provider.Settings
 import android.widget.RelativeLayout
 import android.widget.HorizontalScrollView
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -19700,9 +19703,9 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
-            val liveCardsJson = kotlinx.coroutines.coroutineScope {
+            val liveCardsJson = coroutineScope {
                 val perLeague = targetLeagues.map { (key, label, endpoint) ->
-                    kotlinx.coroutines.async(Dispatchers.IO) {
+                    async(Dispatchers.IO) {
                         val list = mutableListOf<JSONObject>()
                         var conn: java.net.HttpURLConnection? = null
                         try {
@@ -19749,7 +19752,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         list
                     }
                 }
-                val resolved: List<List<JSONObject>> = kotlinx.coroutines.awaitAll(*perLeague.toTypedArray())
+                val resolved: List<List<JSONObject>> = perLeague.awaitAll()
                 val arrOut = JSONArray()
                 for (items in resolved) {
                     for (obj in items) {
