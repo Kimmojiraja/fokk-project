@@ -174,6 +174,7 @@ object AppUpdateManager {
                                 }
                             }
                         }
+                        }
                     } finally {
                         conn.disconnect()
                     }
