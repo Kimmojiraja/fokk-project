@@ -4,6 +4,9 @@ import android.app.role.RoleManager
 import android.provider.Settings
 import android.widget.RelativeLayout
 import android.widget.HorizontalScrollView
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -311,8 +314,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val now = android.os.SystemClock.uptimeMillis()
         val current = activeBottomSheetDialog
         val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
-        // Only block rapid duplicate taps while the same sheet is actively showing
-        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
+        // Only block rapid duplicate taps while the same sheet is actively showing (never block menu re-open)
+        if (tag != "menu" && isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
         lastBottomSheetOpenTimestamp = now
         if (current != null && current.isShowing) {
             try { current.dismiss() } catch (_: Exception) {}
@@ -325,6 +328,12 @@ open class MediaHubActivity : AppCompatActivity() {
     fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
+        dialog.setOnDismissListener {
+            if (activeBottomSheetDialog === dialog) {
+                activeBottomSheetDialog = null
+                activeBottomSheetTag = null
+            }
+        }
         val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
         if (tag !in compactTags) {
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -1786,6 +1795,7 @@ open class MediaHubActivity : AppCompatActivity() {
         initMediaSession()
         fetchLiveTrendingTopics()
         preloadPulseNews()
+        restorePinnedMatchIfAny()
 
         val initialUrl = incomingWebUrl(intent)
         if (isIsolatedPrivateProfile) {
@@ -18302,6 +18312,13 @@ open class MediaHubActivity : AppCompatActivity() {
         isActivityResumed = true
         updateMeshStatusNotification()
         updateGhostModeNotification()
+        pinnedMatchRunnable?.let {
+            pinnedMatchHandler.removeCallbacks(it)
+            pinnedMatchHandler.post(it)
+        }
+        if (isHomePageUrl(activeWebView?.url)) {
+            pushHomeLiveSportsToWebView(activeWebView)
+        }
         val routeFingerprint = getVpnRouteFingerprint()
         if (lastVpnRouteFingerprint != null && lastVpnRouteFingerprint != routeFingerprint) {
             activeWebView?.reload()
@@ -18764,6 +18781,21 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             } else if (isIsolatedPrivateProfile) {
                 closePrivateBrowser()
+            } else if (isHomePageUrl(currentUrl)) {
+                if (binding.topBar.visibility == View.VISIBLE) {
+                    updateToolbarLayoutForUrl(currentUrl, animated = true)
+                    return
+                }
+                val wv = activeWebView
+                if (wv != null) {
+                    wv.evaluateJavascript("window.__fokkDismissHomeActiveState ? window.__fokkDismissHomeActiveState() : 'none'") { res ->
+                        if (res != "\"closed\"" && !isFinishing && !isDestroyed) {
+                            moveTaskToBack(true)
+                        }
+                    }
+                } else {
+                    moveTaskToBack(true)
+                }
             } else {
                 moveTaskToBack(true)
             }
@@ -19515,13 +19547,32 @@ open class MediaHubActivity : AppCompatActivity() {
     private var pinnedMatchRunnable: Runnable? = null
     private val pinnedMatchHandler = Handler(Looper.getMainLooper())
 
-    private fun unpinMatchFloatingBar() {
+    private fun unpinMatchFloatingBar(clearPrefs: Boolean = true) {
         pinnedMatchRunnable?.let { pinnedMatchHandler.removeCallbacks(it) }
         pinnedMatchRunnable = null
         pinnedMatchEndpoint = null
         pinnedMatchEventId = null
         pinnedMatchLeagueKey = null
         binding.cardPinnedMatch.visibility = View.GONE
+        if (clearPrefs) {
+            prefs.edit()
+                .remove("fokk_pinned_match_league")
+                .remove("fokk_pinned_match_endpoint")
+                .remove("fokk_pinned_match_event_id")
+                .remove("fokk_pinned_match_summary")
+                .remove("fokk_pinned_match_is_live")
+                .apply()
+        }
+    }
+
+    private fun restorePinnedMatchIfAny() {
+        val ep = prefs.getString("fokk_pinned_match_endpoint", null) ?: return
+        val evId = prefs.getString("fokk_pinned_match_event_id", null) ?: return
+        val leagueKey = prefs.getString("fokk_pinned_match_league", null) ?: return
+        val summary = prefs.getString("fokk_pinned_match_summary", null) ?: return
+        val isLive = prefs.getBoolean("fokk_pinned_match_is_live", true)
+        if (ep.isBlank() || evId.isBlank() || summary.isBlank()) return
+        pinMatchToFloatingBar(leagueKey, ep, evId, summary, isLive, showToast = false)
     }
 
     private fun pinMatchToFloatingBar(
@@ -19529,12 +19580,20 @@ open class MediaHubActivity : AppCompatActivity() {
         endpoint: String,
         eventId: String,
         initialSummary: String,
-        isLive: Boolean
+        isLive: Boolean,
+        showToast: Boolean = true
     ) {
-        unpinMatchFloatingBar()
+        unpinMatchFloatingBar(clearPrefs = false)
         pinnedMatchLeagueKey = leagueKey
         pinnedMatchEndpoint = endpoint
         pinnedMatchEventId = eventId
+        prefs.edit()
+            .putString("fokk_pinned_match_league", leagueKey)
+            .putString("fokk_pinned_match_endpoint", endpoint)
+            .putString("fokk_pinned_match_event_id", eventId)
+            .putString("fokk_pinned_match_summary", initialSummary)
+            .putBoolean("fokk_pinned_match_is_live", isLive)
+            .apply()
         binding.textPinnedMatchScore.text = initialSummary
         binding.dotPinnedMatchLive.background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -19550,10 +19609,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 val evId = pinnedMatchEventId ?: return
                 lifecycleScope.launch(Dispatchers.IO) {
                     var c: java.net.HttpURLConnection? = null
+                    var isFinishedMatch = false
                     val updated: String? = try {
-                        c = (java.net.URL(ep).openConnection() as java.net.HttpURLConnection).apply {
+                        val freshEp = if (ep.contains("?")) "$ep&_ts=${System.currentTimeMillis()}" else "$ep?_ts=${System.currentTimeMillis()}"
+                        c = (java.net.URL(freshEp).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 5000; readTimeout = 5000
-                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                            useCaches = false
+                            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                            setRequestProperty("Pragma", "no-cache")
+                            setRequestProperty("User-Agent", "FokkBrowser/2.5")
                         }
                         if (c.responseCode != 200) {
                             null
@@ -19566,7 +19630,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (ev.optString("id", "") == evId) {
                                         val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: break
                                         val st = comp.optJSONObject("status")?.optJSONObject("type")
-                                        val stDetail = st?.optString("shortDetail", "") ?: ""
+                                        if (st?.optString("state", "").equals("post", ignoreCase = true)) {
+                                            isFinishedMatch = true
+                                        }
+                                        val stDetail = (st?.optString("shortDetail", "") ?: "")
+                                            .ifBlank { st?.optString("detail", "") ?: "" }
+                                            .ifBlank { st?.optString("description", "") ?: "" }
                                         val comps = comp.optJSONArray("competitors")
                                         if (comps != null && comps.length() >= 2) {
                                             val c0 = comps.getJSONObject(0)
@@ -19592,22 +19661,29 @@ open class MediaHubActivity : AppCompatActivity() {
                     } finally {
                         runCatching { c?.disconnect() }
                     }
-                    if (!updated.isNullOrBlank() && !isFinishing && !isDestroyed) {
+                    if (!isFinishing && !isDestroyed) {
                         kotlinx.coroutines.withContext(Dispatchers.Main) {
                             if (pinnedMatchEventId == evId) {
-                                binding.textPinnedMatchScore.text = updated
+                                if (isFinishedMatch) {
+                                    unpinMatchFloatingBar()
+                                } else if (!updated.isNullOrBlank()) {
+                                    binding.textPinnedMatchScore.text = updated
+                                    prefs.edit().putString("fokk_pinned_match_summary", updated).apply()
+                                }
                             }
                         }
                     }
                 }
                 if (!isFinishing && !isDestroyed && pinnedMatchEventId == evId) {
-                    pinnedMatchHandler.postDelayed(this, 25_000L)
+                    pinnedMatchHandler.postDelayed(this, 12_000L)
                 }
             }
         }
         pinnedMatchRunnable = refreshTask
-        pinnedMatchHandler.postDelayed(refreshTask, 25_000L)
-        Toast.makeText(this, "Live score pinned to top bar", Toast.LENGTH_SHORT).show()
+        pinnedMatchHandler.postDelayed(refreshTask, if (showToast) 12_000L else 500L)
+        if (showToast) {
+            Toast.makeText(this, "Live score pinned to top bar", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun pushHomeLiveSportsToWebView(webView: WebView?) {
@@ -19621,49 +19697,73 @@ open class MediaHubActivity : AppCompatActivity() {
             ?: setOf("epl", "ucl", "nba", "f1")
         val targetLeagues = sportsLeaguesCatalog.filter { it.first in selectedKeys }.ifEmpty { sportsLeaguesCatalog.take(4) }
 
+        val cachedJson = prefs.getString("fokk_cached_home_live_sports", null)
+        if (!cachedJson.isNullOrBlank()) {
+            webView.evaluateJavascript("if (typeof window.renderHomeLiveSports === 'function') window.renderHomeLiveSports($cachedJson);", null)
+        }
+
         lifecycleScope.launch {
-            val liveCardsJson = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                val arrOut = JSONArray()
-                for ((key, label, endpoint) in targetLeagues) {
-                    if (arrOut.length() >= 8) break
-                    var conn: java.net.HttpURLConnection? = null
-                    try {
-                        conn = (java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 4500; readTimeout = 4500
-                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+            val liveCardsJson = coroutineScope {
+                val perLeague = targetLeagues.map { (key, label, endpoint) ->
+                    async(Dispatchers.IO) {
+                        val list = mutableListOf<JSONObject>()
+                        var conn: java.net.HttpURLConnection? = null
+                        try {
+                            val freshEndpoint = if (endpoint.contains("?")) "$endpoint&_ts=${System.currentTimeMillis()}" else "$endpoint?_ts=${System.currentTimeMillis()}"
+                            conn = (java.net.URL(freshEndpoint).openConnection() as java.net.HttpURLConnection).apply {
+                                connectTimeout = 4500; readTimeout = 4500
+                                useCaches = false
+                                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                                setRequestProperty("Pragma", "no-cache")
+                                setRequestProperty("User-Agent", "FokkBrowser/2.5")
+                            }
+                            if (conn.responseCode == 200) {
+                                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                                val events = JSONObject(body).optJSONArray("events")
+                                if (events != null) {
+                                    for (i in 0 until events.length()) {
+                                        val ev = events.getJSONObject(i)
+                                        val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
+                                        val stType = comp.optJSONObject("status")?.optJSONObject("type") ?: continue
+                                        if (!stType.optString("state", "").equals("in", true)) continue
+                                        val competitors = comp.optJSONArray("competitors") ?: continue
+                                        if (competitors.length() < 2) continue
+                                        val c0 = competitors.getJSONObject(0)
+                                        val c1 = competitors.getJSONObject(1)
+                                        list.add(JSONObject().apply {
+                                            put("leagueKey", key)
+                                            put("league", label)
+                                            put("status", stType.optString("shortDetail", "LIVE"))
+                                            put("team0", c0.optJSONObject("team")?.optString("shortDisplayName", "Home") ?: "Home")
+                                            put("logo0", c0.optJSONObject("team")?.optString("logo", "") ?: "")
+                                            put("score0", c0.optString("score", "0"))
+                                            put("team1", c1.optJSONObject("team")?.optString("shortDisplayName", "Away") ?: "Away")
+                                            put("logo1", c1.optJSONObject("team")?.optString("logo", "") ?: "")
+                                            put("score1", c1.optString("score", "0"))
+                                        })
+                                        if (list.size >= 4) break
+                                    }
+                                }
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            runCatching { conn?.disconnect() }
                         }
-                        if (conn.responseCode != 200) continue
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                        val events = JSONObject(body).optJSONArray("events") ?: continue
-                        for (i in 0 until events.length()) {
-                            if (arrOut.length() >= 8) break
-                            val ev = events.getJSONObject(i)
-                            val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
-                            val stType = comp.optJSONObject("status")?.optJSONObject("type") ?: continue
-                            if (!stType.optString("state", "").equals("in", true)) continue
-                            val competitors = comp.optJSONArray("competitors") ?: continue
-                            if (competitors.length() < 2) continue
-                            val c0 = competitors.getJSONObject(0)
-                            val c1 = competitors.getJSONObject(1)
-                            arrOut.put(JSONObject().apply {
-                                put("leagueKey", key)
-                                put("league", label)
-                                put("status", stType.optString("shortDetail", "LIVE"))
-                                put("team0", c0.optJSONObject("team")?.optString("shortDisplayName", "Home") ?: "Home")
-                                put("logo0", c0.optJSONObject("team")?.optString("logo", "") ?: "")
-                                put("score0", c0.optString("score", "0"))
-                                put("team1", c1.optJSONObject("team")?.optString("shortDisplayName", "Away") ?: "Away")
-                                put("logo1", c1.optJSONObject("team")?.optString("logo", "") ?: "")
-                                put("score1", c1.optString("score", "0"))
-                            })
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        runCatching { conn?.disconnect() }
+                        list
                     }
+                }
+                val resolved: List<List<JSONObject>> = perLeague.awaitAll()
+                val arrOut = JSONArray()
+                for (items in resolved) {
+                    for (obj in items) {
+                        if (arrOut.length() >= 8) break
+                        arrOut.put(obj)
+                    }
+                    if (arrOut.length() >= 8) break
                 }
                 arrOut.toString()
             }
+            prefs.edit().putString("fokk_cached_home_live_sports", liveCardsJson).apply()
             if (!isFinishing && !isDestroyed) {
                 webView.evaluateJavascript("if (typeof window.renderHomeLiveSports === 'function') window.renderHomeLiveSports($liveCardsJson);", null)
             }
