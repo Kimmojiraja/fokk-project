@@ -15256,18 +15256,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aiHeaderRow)
 
                 // 1.5 Interactive Verified Entity Fact Badges with Rich Photo Thumbnails
-                // Strictly match the current turn & immediately prior turn (prevents stale pills from earlier unrelated turns)
-                val conversationKeywords = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: ""))
+                // Strictly require whole-word entity overlap with question/prior question ONLY (never the LLM answer,
+                // which could echo entity names from unrelated prior context and produce wrong badges)
+                val anchorContextTokens = (question + " " + title + " " + (chatHistory.lastOrNull()?.first ?: ""))
                     .lowercase(Locale.ROOT)
-                    .split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex())
-                    .filter { it.length >= 3 && !setOf("what", "when", "where", "which", "who", "why", "how", "will", "about", "other", "mean", "this", "that", "does", "have").contains(it) }
+                    .split(Regex("""[^a-z0-9]+"""))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .toSet()
 
+                val badgeNoiseWords = setOf("entity", "record", "wikipedia", "wikidata", "sources", "source", "image", "images", "photo", "photos", "mean")
                 val verifiedFactSources = searchSources.filter { src ->
                     (src.sourceType == "FACT_DB" || src.sourceType == "ENCYCLOPEDIA") && run {
-                        val entityWords = src.title.lowercase(Locale.ROOT).split("[\\s,?.!:;\"'()\\[\\]-]+".toRegex()).filter { it.length >= 3 }
-                        entityWords.any { ew -> conversationKeywords.contains(ew) } ||
-                        conversationKeywords.any { ck -> src.title.contains(ck, ignoreCase = true) }
+                        val cleanTitle = src.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
+                            .trim()
+                        val entityWords = cleanTitle.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+"""))
+                            .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && !badgeNoiseWords.contains(it) }
+                        entityWords.isNotEmpty() && entityWords.all { ew -> anchorContextTokens.contains(ew) }
                     }
                 }.take(3)
                 if (verifiedFactSources.isNotEmpty()) {
@@ -15403,20 +15409,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 container.addView(aTv)
 
-                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only cited or topically relevant sources, never random noise)
-                val citedIndices = Regex("""\[(\d+)]""").findAll(answer)
-                    .mapNotNull { it.groupValues[1].toIntOrNull()?.minus(1) }
+                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only cited or whole-word topically relevant sources)
+                val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
+                    .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
                     .toSet()
                 val topicAnchorTokens = (question + " " + answer.take(400))
                     .lowercase(Locale.ROOT)
                     .split(Regex("[^a-z0-9]+"))
                     .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .toSet()
-                val filteredImgSources = allSources.mapIndexedNotNull { idx, src ->
+                val filteredImgSources = allSources.filter { src ->
                     val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                    val overlap = topicAnchorTokens.count { t -> hay.contains(t) }
-                    val isCited = idx in citedIndices
-                    if (isCited || overlap >= 2) src else null
+                    val overlap = topicAnchorTokens.count { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(hay) }
+                    val isCited = src in citedSearchSet
+                    isCited || overlap >= 2
                 }
                 val imgCandidates = filteredImgSources
                     .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
@@ -15580,42 +15586,45 @@ open class MediaHubActivity : AppCompatActivity() {
                 fun buildInteractiveSpanned(text: String): CharSequence {
                     val spanned = formatMarkdownToSpanned(text)
                     val ssb = SpannableStringBuilder(spanned)
-                    val urlSpans = ssb.getSpans(0, ssb.length, URLSpan::class.java)
-                    for (urlSpan in urlSpans) {
+                    val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java)
+                    for (urlSpan in citedUrls) {
                         val href = urlSpan.url ?: continue
-                        if (href.startsWith("fokkcite://")) {
+                        val targetUrl = if (href.startsWith("fokkcite://")) {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
-                            val targetUrl = searchSources.getOrNull(idx)?.url
+                            searchSources.getOrNull(idx)?.url
                                 ?: allSources.getOrNull(idx)?.url
                                 ?: pageSourceUrl
-                            val start = ssb.getSpanStart(urlSpan)
-                            val end = ssb.getSpanEnd(urlSpan)
-                            val flags = ssb.getSpanFlags(urlSpan)
-                            ssb.removeSpan(urlSpan)
+                        } else if (href.startsWith("http://") || href.startsWith("https://")) {
+                            href
+                        } else null
 
-                            if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
-                                val clickableSpan = object : ClickableSpan() {
-                                    override fun onClick(widget: View) {
-                                        pendingAiReturnState = AiSourceReturnState(
-                                            originalTabIndex = activeTabIndex,
-                                            openedNewTab = true,
-                                            summaryJson = persistedSummaryJson,
-                                            activeAiTab = 1,
-                                            sessionKey = sessionKey
-                                        )
-                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                        sheetDialog.dismiss()
-                                        addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
-                                    }
+                        val start = ssb.getSpanStart(urlSpan)
+                        val end = ssb.getSpanEnd(urlSpan)
+                        val flags = ssb.getSpanFlags(urlSpan)
+                        ssb.removeSpan(urlSpan)
 
-                                    override fun updateDrawState(ds: TextPaint) {
-                                        ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
-                                        ds.isUnderlineText = false
-                                    }
+                        if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
+                            val clickableSpan = object : ClickableSpan() {
+                                override fun onClick(widget: View) {
+                                    pendingAiReturnState = AiSourceReturnState(
+                                        originalTabIndex = activeTabIndex,
+                                        openedNewTab = true,
+                                        summaryJson = persistedSummaryJson,
+                                        activeAiTab = 1,
+                                        sessionKey = sessionKey
+                                    )
+                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                    sheetDialog.dismiss()
+                                    addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                 }
-                                ssb.setSpan(clickableSpan, start, end, flags)
+
+                                override fun updateDrawState(ds: TextPaint) {
+                                    ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                                    ds.isUnderlineText = false
+                                }
                             }
+                            ssb.setSpan(clickableSpan, start, end, flags)
                         }
                     }
                     return ssb
@@ -16175,30 +16184,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     history: List<Pair<String, String>>,
                     activePageTopic: String
                 ): String {
-                    val hasConversationalThen = Regex("""^(?:(?:ook|ok|okay|alright|so|well),?\s+)?then\b""", RegexOption.IGNORE_CASE)
-                        .containsMatchIn(rawUserQuery.trim())
-                    val clean = rawUserQuery
-                        .replace(Regex("""^(?:ook|ok|okay|alright|so|well),?\s+(?:then\s+)?""", RegexOption.IGNORE_CASE), "")
-                        .trim()
-                        .ifBlank { rawUserQuery.trim() }
+                    val trimmedRaw = rawUserQuery.trim()
+                    // Universally strip leading conversational filler/acknowledgment + connector (e.g. "ok then ...", "hmm, so ...", "cool, any ...")
+                    val discourseRegex = Regex(
+                        """^(?:(?!(?:what|who|when|why|how|did|does|do|is|are|was|were|can|will|has|have|he|she|we|they|it|this|that)\b)[a-z]{1,4},?\s+then\s+|(?:ok|okay|alright|got it|sure|right|fine|cool|nice|hmm+|uh+|ah+|oh+|well|so|btw|anyway|actually|thanks|ty|yep|yup|nah),?\s+(?:then\s+)?)""",
+                        RegexOption.IGNORE_CASE
+                    )
+                    val hadDiscourseTransition = discourseRegex.containsMatchIn(trimmedRaw) ||
+                        Regex("""^(?:then|so|also|and|plus)\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmedRaw)
+                    val clean = trimmedRaw.replace(discourseRegex, "").trim().ifBlank { trimmedRaw }
                     if (history.isEmpty() && activePageTopic.isBlank()) return clean
                     val qLower = clean.lowercase(Locale.ROOT)
 
-                    // Detect if the user query is genuinely anaphoric / a follow-up referencing the immediately prior subject
+                    // Structural anaphora / incomplete follow-up detection (works regardless of capitalization or slang)
                     val qWords = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    val hasPronounFollowup = hasConversationalThen ||
+                    val hasPronounFollowup = hadDiscourseTransition ||
                             qLower.startsWith("what about") ||
                             qLower.startsWith("how about") ||
                             qLower.startsWith("i mean") ||
                             qLower.startsWith("tell me about") ||
                             qLower.startsWith("who else") ||
+                            qLower.startsWith("what else") ||
                             qLower.startsWith("and ") ||
                             qLower.startsWith("why ") ||
                             qLower.startsWith("then ") ||
-                            Regex("""\b(they|their|them|his|her|he|she|its)\b""").containsMatchIn(qLower)
-                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same)\b""").containsMatchIn(qLower) &&
-                            qWords.size <= 6
-                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic
+                            qLower.startsWith("any ") ||
+                            Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
+                    val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
+                            qWords.size <= 7
+                    val substantiveWords = qWords.drop(1).filter { w ->
+                        w.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(w.lowercase(Locale.ROOT))
+                    }
+                    val hasDistinctProperSubject = qWords.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
+                    val looksIncomplete = history.isNotEmpty() && !hasDistinctProperSubject && substantiveWords.size <= 2
+                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic || looksIncomplete
 
                     if (!isAnaphoric) {
                         return clean.take(120)
@@ -16217,10 +16236,25 @@ open class MediaHubActivity : AppCompatActivity() {
                         "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
                     )
 
-                    // Extract prominent capitalized words (e.g. "Arsenal", "Havertz", "Gyökeres", "Chelsea", "Tesla")
-                    val entityCandidates = words.filter { w ->
+                    // Extract prominent capitalized words from last question + page topic;
+                    // if absent (e.g. X post with title "X" + typoed turn), mine proper-noun entity from previous AI reply
+                    val capitalizedEntities = words.filter { w ->
                         w.length >= 3 && w.first().isUpperCase() && !stopWords.contains(w.lowercase(Locale.ROOT))
-                    }.distinct().take(3)
+                    }.distinct().take(3).ifEmpty {
+                        val prevReply = history.lastOrNull()?.second?.take(500).orEmpty()
+                        val propRegex = Regex("""\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2})\b""")
+                        val propMatch = propRegex.findAll(prevReply)
+                            .map { it.groupValues[1] }
+                            .firstOrNull { !Regex("""^(?:The|Here|This|That|However|Official|Google|Based|Although)\b""").containsMatchIn(it) }
+                        if (!propMatch.isNullOrBlank()) listOf(propMatch) else emptyList()
+                    }
+                    val entityCandidates = capitalizedEntities.ifEmpty {
+                        words.filter { w ->
+                            w.length >= 4 &&
+                                !stopWords.contains(w.lowercase(Locale.ROOT)) &&
+                                !FokkSearchAggregator.isFunctionalStopWord(w)
+                        }.distinct().take(3)
+                    }
 
                     val strippedQuery = clean
                         .replace(Regex("(?i)^(what about|how about|i mean|tell me about)\\s*"), "")
@@ -16280,13 +16314,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened)\b""").containsMatchIn(qLower)
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection)\b""").containsMatchIn(qLower)
                 val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
                 )
                 val hasDeicticImageQuery = attachedBmp != null && !needsLiveWeb &&
-                    !Regex("""\b(fact[\s-]?check|verify|source|latest|news|202\d)\b""").containsMatchIn(qLower)
+                    !Regex("""\b(fact[\s-]?check|verify|source|latest|news|202\d|accurate|accuracy|true|false|real|fake|correct|wrong|numbers?|stats?|statistics?|figures?|data|check|confirm|legit|rank|ranking)\b""").containsMatchIn(qLower)
 
                 val savedAttachmentPath = if (attachedBmp != null) {
                     runCatching {
@@ -16300,18 +16334,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically)\b""").containsMatchIn(qLower)
                     val maxSearchResults = if (isMultiComparison) 7 else 5
+                    val effectiveSearchQuery = if (!base64Img.isNullOrBlank() && !isPureReasoningOrCreative && !hasDeicticImageQuery) {
+                        val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
+                            context = this@MediaHubActivity,
+                            imageBase64 = base64Img,
+                            userQuery = cleanQuery
+                        )
+                        if (imageClaimQuery.isNotBlank()) imageClaimQuery else searchQuery
+                    } else {
+                        searchQuery
+                    }
                     val sources = if (isPureReasoningOrCreative || hasDeicticImageQuery) {
                         emptyList()
-                    } else if (searchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500)) {
+                    } else if (effectiveSearchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500 || !base64Img.isNullOrBlank())) {
                         FokkSearchAggregator.aggregate(
-                            query = searchQuery,
+                            query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
                             maxResults = maxSearchResults
                         )
-                    } else if (searchQuery.isNotBlank()) {
+                    } else if (effectiveSearchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
-                            query = searchQuery,
+                            query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
                             maxResults = 3
@@ -17242,7 +17286,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (rows.isEmpty()) {
                     out.append(headers.joinToString(" · ")).append("\n")
                 } else {
-                    for (row in rows) {
+                    rows.forEachIndexed { rowIdx, row ->
                         if (headers.size == 2 && row.size >= 2) {
                             out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
                                 .append(row[0]).append(":</font></b> ").append(row[1]).append("<br>")
@@ -17262,6 +17306,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             if (detailParts.isNotEmpty()) {
                                 out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
+                            }
+                            if (rowIdx < rows.lastIndex) {
+                                out.append("<br>")
                             }
                         }
                     }
@@ -17335,6 +17382,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
+            .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
             // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into lists
             .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br><br>[[FOKK_H$1]]")

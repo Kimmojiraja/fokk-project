@@ -1,4 +1,4 @@
-package com.adshield.app.engine
+﻿package com.adshield.app.engine
 
 import android.content.Context
 import android.util.Base64
@@ -316,15 +316,26 @@ object FokkAiEngine {
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^okay, let('s| us) analyze.*?(\n\n|$)"), "")
         s = s.replace(Regex("(?is)^let's think step by step.*?(\n\n|$)"), "")
-        // Strip robotic AI preamble openers that leak through despite prompt instructions
+        // Strip robotic AI preamble openers and internal prompt tag leaks
         s = s.replace(Regex("""(?im)^Based on (?:the )?(?:provided )?(?:live web sources?|sources?|data|context|information)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^According to (?:the )?(?:provided )?(?:sources?|data|live sources?|web sources?)[,.]?\s*"""), "")
         s = s.replace(Regex("""(?im)^In (?:the )?(?:data|information) publicly available[,.]?\s*"""), "")
+        s = s.replace(Regex("""(?i)\b(?:the\s+)?provided\s+LIVE\s+WEB\s+SOURCES\b"""), "the retrieved web results")
+        s = s.replace(Regex("""\bLIVE WEB SOURCES\b"""), "retrieved web results")
+        s = s.replace(Regex("""\bACTIVE WEBPAGE CONTEXT\b"""), "the current page")
+        s = s.replace(Regex("""\bEXTERNAL CORROBORATING SOURCES\b"""), "web sources")
         s = s.replace(Regex("""(?i),?\s*\bas\s+(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+contain\b[^.\n]*"""), "")
         s = s.replace(Regex("""(?im)^(?:the\s+)?provided\s+(?:live\s+web\s+)?sources?\s+(?:do|did)\s+not\s+(?:contain|mention|include|provide)\b[^.\n]*\.?\s*"""), "")
+        // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
+        s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
+        s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
+        // Strip stale "The provided LIVE WEB SOURCES do not contain" mid-sentence variants missed by line-start anchors
+        s = s.replace(Regex("""(?i)\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b"""), "the retrieved results")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
+        // Normalize Unicode arrow separators (→) mixed into bullet lines without touching code snippets
+        s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*"""), "$1: ")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         // Strip any unescaped or leaked raw HTML tags, anchors, fonts, and entities
@@ -383,7 +394,7 @@ object FokkAiEngine {
                 append("\n")
             }
 
-            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article.\n\n")
+            append("RESPONSE STYLE (NON-NEGOTIABLE): Write every section starting with the content itself — NEVER open a section with 'Based on the provided', 'According to the sources', 'The article states', or similar robotic preambles. Deliver insight directly like a senior editor who has absorbed the article. NEVER output the internal labels 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', or 'EXTERNAL CORROBORATING SOURCES' anywhere in your response — these are internal system labels that must never appear in user-visible output.\n\n")
             append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
             append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
             append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n")
@@ -445,6 +456,45 @@ object FokkAiEngine {
     }
 
     /**
+     * Extracts a concise 4-9 word web search query representing the core factual claim, entity,
+     * table title, or topic inside an attached image/screenshot so fact-check queries fetch
+     * relevant live sources instead of searching vague deictic prompts like "are these accurate?".
+     */
+    suspend fun extractSearchQueryFromImage(
+        context: Context,
+        imageBase64: String,
+        userQuery: String
+    ): String = withContext(Dispatchers.IO) {
+        if (imageBase64.isBlank()) return@withContext ""
+        val apiKey = resolveApiKey(context)
+        val isCustomKey = hasCustomOrBuildKey(context)
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val systemPrompt = """
+            Read the attached screenshot/image carefully and extract ONLY a concise 4 to 9 word web search query needed to verify the main factual claim, statistic, ranking, chart title, quote, or news event shown in the image.
+            Rules:
+            - Output ONLY the plain search keywords on one line (no quotes, no explanations, no markdown, no prefixes).
+            - Include key topic words, country/entity names, and year if shown (e.g. `cinema screens by country 2026 China USA India`).
+            - If the image is purely personal artwork, a blank screen, or contains no verifiable public claim/entity/topic, output `NONE`.
+        """.trimIndent()
+        val raw = queryInferencePipeline(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            userQuery = "User question about this image: $userQuery",
+            attachedImageBase64 = imageBase64,
+            isCustomKey = isCustomKey,
+            explicitCustomKey = userCustomKey
+        )
+        val cleaned = raw.lineSequence()
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+            .replace(Regex("""^["'`]+|["'`]+$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleaned.equals("NONE", ignoreCase = true) || cleaned.length < 4) "" else cleaned.take(100)
+    }
+
+    /**
      * Executes an interactive conversational research query with page metadata,
      * multi-turn chat history, and live web grounding.
      */
@@ -494,7 +544,7 @@ object FokkAiEngine {
             append("You are Fokk AI, a flagship research, discovery, and synthesis assistant built into Fokk Browser.\n")
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("RESPONSE STYLE (HIGHEST PRIORITY — OVERRIDES EVERYTHING ELSE):\n")
-            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases anywhere in your response (not at the start AND not at the end): banned phrases include 'Based on the provided', 'Based on the live web sources', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail is missing from sources, state plainly what isn't reported without mentioning 'the provided sources'.\n\n")
+            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases or internal system labels anywhere in your response: banned phrases include 'Based on the provided', 'Based on the live web sources', 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail isn't in retrieved articles, say plainly what isn't reported using natural prose ('Recent reports do not include...').\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
             append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
@@ -510,10 +560,12 @@ object FokkAiEngine {
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
-            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory unless those EXACT lines appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES. If sources only discuss the song/work without printing full verified lyrics, ONLY reference lines explicitly quoted in the sources or state clearly that full verbatim lyrics weren't in the retrieved sources—NEVER guess or fabricate foreign/English lyrics.\n")
-            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, stock quotes, commodity rates, percentages, survey numbers, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
-            append("   - NO INVENTED URLs: NEVER fabricate or type `https://` links from memory; cite sources only via inline `[1]`, `[2]` markers.\n")
-            append("   - ROSTER, OFFICEHOLDER & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory if sources don't confirm they still hold it, and never present unconfirmed rumors as fact.\n")
+            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL — ZERO TOLERANCE): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory. This applies even when the user explicitly asks for lyrics ('what are the iconic lines?', 'give me the chorus', 'translate these lyrics'). If the EXACT lines do not appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES, respond with a factual description of what the section is about (e.g. 'The chorus repeats the title word stretched across four beats') but do NOT quote or reconstruct the actual text. Never invent foreign-language lines or English translations of lyrics from memory.\n")
+            append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
+            append("   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra \"Comparison to Prior Releases\" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value (such as OTT status `Yes`/`No` or overseas gross) is missing from LIVE WEB SOURCES, write `—` or omit that column—NEVER guess `No` or estimate figures.\n")
+            append("   - NO INVENTED URLs OR MARKDOWN LINKS: NEVER fabricate, guess, or type `https://` URLs or `[Label](https://...)` markdown links from memory; reference sources ONLY via plain names and inline `[1]`, `[2]` markers.\n")
+            append("   - IMAGE & PHOTO REQUESTS: When the user asks for images or photos, NEVER write 'I cannot provide images' or claim 'sources contain no images'. Fokk Browser automatically attaches verified source photo cards below your reply when available—focus on summarizing the key visual context, archival/official collections (by name, no invented URLs), and verified details.\n")
+            append("   - ROSTER, LANGUAGE & MUTABLE FACT INTEGRITY: Never assign a person or player to a position, club, or title from stale memory, never cite a film's original release year or language incorrectly (e.g., never mislabel another industry's film as Tamil/Hindi), and never present unconfirmed rumors as fact.\n")
             append("   - CORRECTION & SCRUTINY: If the user challenges a claim from a prior turn, critically re-examine the sources and immediately correct inaccuracies.\n\n")
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION:\n")
             append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
@@ -564,7 +616,7 @@ object FokkAiEngine {
             if (externalSources.isEmpty()) {
                 append("- NO FAKE CITATIONS: No external web sources were attached for this query—answer directly from reasoning and NEVER invent `[1]` or `[2]` brackets.\n")
             } else {
-                append("- INLINE CITATIONS REQUIRED: Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations backed by LIVE WEB SOURCES. Never omit citations when external sources are provided, and never dump standalone `[1] [2]` rows on their own line.\n")
+                append("- INLINE CITATIONS REQUIRED (SOURCE-FAITHFUL): Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations genuinely stated by that exact numbered LIVE WEB SOURCE. NEVER attach `[n]` to a number, row, `Yes`/`No` status, or claim that source `[n]` does not actually say, and never dump standalone `[1] [2]` rows on their own line.\n")
             }
             append("- FORMAT & VISUAL RESTRAINT: Use crisp markdown (`###` section headers, clean `- ` bullet lists, blank line between every quote/section/list — never mix arrows `▸`/`→` with bullets). NEVER bold multi-word phrases inside prose sentences; use `**bold**` ONLY on headings and short `Label:` lead-ins on list items. Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")
@@ -601,10 +653,37 @@ object FokkAiEngine {
         val rawBodyText = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        // Lyric-block scrubber: when sources are empty, strip consecutive italic/quoted lyric lines (3+ lines of "*text...*" or "\"text...\"")
+        // that the LLM fabricated from memory and replace with an honest note.
+        val rawBodyTextClean = if (externalSources.isEmpty()) {
+            rawBodyText.replace(Regex("""(?m)((?:^[ \t]*(?:\*[^\n*]{4,}\*|"[^\n"]{4,}")[ \t]*\r?\n){3,})""")) {
+                "\n*(Verbatim lyrics are not available in the retrieved sources — refer to a licensed lyrics site for exact lines.)*\n\n"
+            }
+        } else rawBodyText
+        val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
+            listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
+            .filter { it.startsWith("http") }
+            .toSet()
+        val urlValidatedBody = rawBodyTextClean
+            .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)""")) { m ->
+                val label = m.groupValues[1].trim()
+                val rawUrl = m.groupValues[2].trim()
+                val normUrl = rawUrl.trimEnd('/').lowercase(Locale.ROOT)
+                if (normUrl in allowedUrls) "[${label}]($rawUrl)" else label
+            }
+            .replace(Regex("""https?://[^\s)\]>,"']+""")) { m ->
+                val rawUrl = m.value.trimEnd('.', ',', ';')
+                val normUrl = rawUrl.trimEnd('/').lowercase(Locale.ROOT)
+                if (normUrl in allowedUrls) m.value else ""
+            }
+            // Clean up leftover [Label] bracket fragments left after URL stripping (non-citation, non-digit labels)
+            .replace(Regex("""\[([^\]\n\d][^\]\n]*)\](?!\()""")) { m -> m.groupValues[1].trim() }
+            .replace(Regex("""[ \t]{2,}"""), " ")
+            .trim()
         val answerText = if (externalSources.isEmpty()) {
-            rawBodyText.replace(Regex("""\s*\[\d+\]"""), "").trim()
+            urlValidatedBody.replace(Regex("""\s*\[\d+\]"""), "").trim()
         } else {
-            rawBodyText.replace(Regex("""\[(\d+)\]""")) { m ->
+            urlValidatedBody.replace(Regex("""\[(\d+)\]""")) { m ->
                 val idx = m.groupValues[1].toIntOrNull() ?: 0
                 if (idx in 1..externalSources.size) m.value else ""
             }.trim()
@@ -1744,7 +1823,6 @@ object FokkAiEngine {
                         sb.append(formatSmartLiveSourcesAnswer(qLower, ordered, sources, failureReason))
                     }
                     scoredSentences.isNotEmpty() -> {
-                        sb.append("Based on **$publisher**:\n\n")
                         scoredSentences.map { it.first }.take(3).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
                     }
                     sources.isNotEmpty() -> {

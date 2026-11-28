@@ -152,7 +152,8 @@ object FokkSearchAggregator {
         "why", "why's", "with", "won't", "won", "would", "wouldn't", "wouldn", "you", "you'd", "you'll", "you're", "you've", "your",
         "yours", "yourself", "yourselves", "tell", "explain", "summarize", "page", "article", "post", "posted",
         "brief", "give", "just", "make", "made", "said", "says", "like", "part",
-        "ok", "okay", "ook", "alright", "yes", "yeah", "nope", "well", "any", "happened"
+        "ok", "okay", "alright", "yes", "yeah", "no", "nah", "nope", "well", "any",
+        "sure", "right", "cool", "thanks", "thank", "btw", "actually", "really", "wait"
     )
 
     fun isFunctionalStopWord(term: String): Boolean {
@@ -531,7 +532,7 @@ object FokkSearchAggregator {
 
         // 1. Strip conversational preamble/fillers
         val conversationalPrefix = Regex(
-            """^(?:(?:ook|ok|okay|alright|yes|yeah|well|so),?\s+(?:then\s+)?)?(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))?\s*""",
+            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
             RegexOption.IGNORE_CASE
         )
         val cleaned = q.replace(conversationalPrefix, "").trim()
@@ -859,26 +860,28 @@ object FokkSearchAggregator {
                 list.take(2).forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = false) }
             }
 
-            wikiResults.forEach { w ->
-                val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
-                val hasHit = if (coreKeywords.isNotEmpty()) {
-                    coreKeywords.any { kw -> haystack.contains(kw) }
-                } else {
-                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
+            val nonStopEntityTerms = coreKeywords
+                .filter { it.length >= 4 && !isFunctionalStopWord(it) }
+                .ifEmpty { topicKeywords.filter { it.length >= 4 && !isFunctionalStopWord(it) } }
+            val minEntityHits = if (nonStopEntityTerms.size >= 3) 2 else 1
+            if (nonStopEntityTerms.isNotEmpty()) {
+                wikiResults.forEach { w ->
+                    val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
+                    val hits = nonStopEntityTerms.count { kw ->
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                    }
+                    if (hits >= minEntityHits) {
+                        evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
+                    }
                 }
-                if (hasHit) {
-                    evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
-                }
-            }
-            wikidataResults.forEach { wd ->
-                val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
-                val hasHit = if (coreKeywords.isNotEmpty()) {
-                    coreKeywords.any { kw -> haystack.contains(kw) }
-                } else {
-                    topicKeywords.isEmpty() || topicKeywords.any { kw -> haystack.contains(kw) }
-                }
-                if (hasHit) {
-                    evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
+                wikidataResults.forEach { wd ->
+                    val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
+                    val hits = nonStopEntityTerms.count { kw ->
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                    }
+                    if (hits >= minEntityHits) {
+                        evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
+                    }
                 }
             }
 
