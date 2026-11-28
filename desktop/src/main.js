@@ -252,7 +252,7 @@ function setupAdblockingForSession(sess) {
             return;
         }
 
-        if (shieldEnabled && adblock.shouldBlock(details.url, details.resourceType)) {
+        if (shieldEnabled && adblock.shouldBlock(details.url, details.resourceType, details.initiator || details.referrer || '')) {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 try {
                     mainWindow.webContents.send('fokk-blocked-item', {

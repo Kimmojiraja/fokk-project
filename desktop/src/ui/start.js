@@ -1271,7 +1271,7 @@
             return `
                 <div class="firefox-card" data-url="${story.url}" style="flex: 0 0 300px !important; width: 300px !important; min-width: 300px !important; max-width: 300px !important; height: 345px !important; flex-shrink: 0 !important; flex-grow: 0 !important; box-sizing: border-box !important;">
                     <div class="card-img-wrap">
-                        <img class="card-img" src="${imgSrc}" alt="News thumbnail" loading="lazy" onerror="this.onerror=null; this.src='${fallbackImg}';">
+                        <img class="card-img" src="${imgSrc}" alt="News thumbnail" loading="lazy" onload="if(this.naturalWidth<10)this.src='${fallbackImg}';" onerror="this.onerror=null; this.src='${fallbackImg}';">
                     </div>
                     <div class="card-body">
                         <h3 class="card-headline" title="${safeTitle}">${safeTitle}</h3>

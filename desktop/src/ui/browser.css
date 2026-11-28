@@ -4231,6 +4231,15 @@ body.theme-light .menu-pillar-ai svg { color: #0F172A; }
 body.theme-light .menu-pillar-mesh svg { color: #0284C7; }
 body.theme-light .menu-pillar-title { color: #0F172A; }
 body.theme-light .menu-pillar-sub { color: #64748B; }
+body.theme-light .action-grid-item svg[stroke="#00E5FF"],
+body.theme-light .shield-icon-badge svg[stroke="#00E5FF"],
+body.theme-light .hub-icon-box svg[stroke="#00E5FF"] {
+    stroke: #0284C7 !important;
+}
+body.theme-light .mesh-pro-card {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+}
 
 /* Fokk AI Side Drawer - Light Theme */
 body.theme-light .fokk-ai-drawer {

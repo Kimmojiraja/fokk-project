@@ -885,6 +885,13 @@ body.incognito-stealth-mode #incognitoStealthHero {
     border-radius: 17px 17px 0 0;
     flex-shrink: 0;
 }
+.firefox-stories-grid {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+.firefox-stories-grid::-webkit-scrollbar {
+    display: none;
+}
 
 .card-img {
     width: 100%;
@@ -1468,26 +1475,36 @@ body.theme-light .shortcut-tile:hover .shortcut-icon-card {
 }
 
 body.theme-light .add-shortcut-card {
-    border: 1.5px dashed rgba(0, 0, 0, 0.22);
-    color: #64748B;
-    background: rgba(255, 255, 255, 0.6);
+    border: 1.5px dashed #94A3B8 !important;
+    color: #0F172A !important;
+    background: rgba(255, 255, 255, 0.92) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+}
+
+body.theme-light .add-shortcut-card svg {
+    stroke: #0F172A !important;
 }
 
 body.theme-light .add-shortcut-card:hover {
-    border-color: #0284C7;
-    color: #0284C7;
-    background: #FFFFFF;
+    border-color: #0284C7 !important;
+    color: #0284C7 !important;
+    background: #FFFFFF !important;
+}
+
+body.theme-light .add-shortcut-card:hover svg {
+    stroke: #0284C7 !important;
 }
 
 body.theme-light .shortcut-label {
-    color: #1E293B;
-    font-weight: 600;
-    text-shadow: none;
+    color: #0F172A !important;
+    font-weight: 700;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
 body.theme-light .shortcut-sub {
-    color: #64748B;
+    color: #475569 !important;
     font-weight: 500;
+    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.85);
 }
 
 body.theme-light .shortcut-letter {
@@ -1532,7 +1549,11 @@ body.theme-light .dropdown-chevron {
 }
 
 body.theme-light .wallpaper-overlay {
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.65) 0%, rgba(255, 255, 255, 0.84) 100%);
+    background: linear-gradient(180deg, rgba(248, 250, 252, 0.72) 0%, rgba(241, 245, 249, 0.88) 100%);
+}
+
+body.theme-light .card-img-wrap {
+    background: #E2E8F0 !important;
 }
 
 body.theme-light .firefox-card {

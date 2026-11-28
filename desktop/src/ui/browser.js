@@ -1889,7 +1889,7 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
             'Conversational Ask AI with multi-turn memory and live web search.',
             'Three-layer Truth & Bias Audit with clickable passage highlighting.'
         ];
-        document.getElementById('fokkAiSourceName').textContent = 'Fokk AI';
+        document.getElementById('fokkAiSourceName').textContent = 'Home';
         document.getElementById('fokkAiSourceFavicon').classList.add('hidden');
         document.getElementById('fokkAiLeadWrap').classList.add('hidden');
         document.getElementById('fokkAiTitle').textContent = 'Fokk AI';
@@ -1907,6 +1907,7 @@ async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
         document.getElementById('fokkAiMissingCard').classList.add('hidden');
         document.getElementById('fokkAiExploreSection').classList.add('hidden');
         document.getElementById('fokkAiSourcesSection').classList.add('hidden');
+        fokkAiSwitchTab('chat');
         return;
     }
 
@@ -2119,6 +2120,13 @@ if (actFindInPage) {
         if (typeof toggleFindBar === 'function') toggleFindBar(true);
         else if (typeof openFindBar === 'function') openFindBar();
         else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+    };
+}
+const actHistory = document.getElementById('actHistory');
+if (actHistory) {
+    actHistory.onclick = () => {
+        if (desktopBrowserMenu) desktopBrowserMenu.classList.add('hidden');
+        openFeatureHub('history');
     };
 }
 if (btnFokkAiTabSummary) btnFokkAiTabSummary.onclick = () => fokkAiSwitchTab('summary');
