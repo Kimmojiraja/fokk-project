@@ -1,6 +1,6 @@
 {
     "changelog": "- FOKKNOX v2.5.0 Initial Android Release (Desktop Windows/Linux/macOS currently in Alpha / Pre-Beta).\n- Fokk AI Reality & Fact-Check Engine: Zero-hallucination verbatim lyrics lock, strict comparison row & price integrity, live ESPN/RSS sports & news grounding, clean minimalist UI with scalable headings, inline clickable [1] citations, and zero leaked prompt labels.\n- Fokk Mesh Pro & Smart-Cloak: Bundled manifest fallback, burned relay filtering, Search Engine DoH Bypass (zero CAPTCHAs on Google/Bing), RFC 6455 Edge WebSocket, and live circuit latency telemetry.\n- AdShield Engine (Brave adblock-rust): Document-start ad/tracker blocking, upfront VAST 3.0 / VPAID preroll neutralization, and AMOLED pure-black dark mode.\n- Native Media Hub & WebTorrent: Background audio/video playback, MediaStyle lockscreen & Dynamic Island controls, and resumable foreground downloads.",
-    "versionCode": 250,
+    "versionCode": 330,
     "versionName": "2.5.0",
     "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v2.5.0/app-release.apk"
 }
