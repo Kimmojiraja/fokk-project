@@ -11,8 +11,7 @@
     <div class="titlebar" id="titlebar">
         <div class="app-brand-drag">
             <img src="icon.png" class="app-icon" alt="Fokk Logo">
-            <span class="app-title">FOKK</span>
-            <span class="app-version-badge" id="appVersionBadge">v1.2.0</span>
+            <span class="app-title">FOKKNOX</span>
         </div>
         <div class="tab-strip" id="tabStrip">
             <!-- Tabs dynamically injected -->
@@ -189,7 +188,7 @@
                         <span id="btnMenuGetProText">Get Pro</span>
                     </button>
                 </div>
-                <div class="menu-user-edition">Fokk Privacy Vault · Rust Shield Edition</div>
+                <div class="menu-user-edition">FokkNox · Privacy &amp; AI Edition</div>
             </div>
         </div>
 
@@ -405,13 +404,24 @@
             <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
 
+        <div class="menu-hub-item" data-hub="news" id="menuItemNews">
+            <div class="hub-icon-box" style="color: #38BDF8;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8"/><path d="M15 18h-5"/><path d="M10 6h8v4h-8V6Z"/></svg>
+            </div>
+            <div class="hub-text">
+                <div class="hub-title">Live News Hub</div>
+                <div class="hub-sub">Global &amp; regional briefings by category</div>
+            </div>
+            <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
         <div class="menu-hub-item" data-hub="about">
             <div class="hub-icon-box">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             </div>
             <div class="hub-text">
                 <div class="hub-title">About, Privacy & Community</div>
-                <div class="hub-sub" id="aboutHubSub">Manifesto, GitHub, Version 1.2.0</div>
+                <div class="hub-sub" id="aboutHubSub">Manifesto, GitHub, Version 3.2.6</div>
             </div>
             <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
@@ -721,16 +731,13 @@
                 </div>
 
                 <div class="fokk-ai-composer-dock">
-                    <div class="fokk-ai-composer">
+                    <div class="fokk-ai-composer fokk-ai-composer-compact">
                         <textarea id="fokkAiChatInput" class="fokk-ai-chat-input" rows="1" placeholder="Ask Fokk AI anything..."></textarea>
-                        <div class="fokk-ai-composer-footer">
-                            <span class="fokk-ai-composer-hint">Enter to send</span>
-                            <button id="btnFokkAiSend" class="fokk-ai-send-btn" type="button" title="Send">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                            </button>
-                        </div>
+                        <button id="btnFokkAiSend" class="fokk-ai-send-btn" type="button" title="Send (Enter)">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                        </button>
                     </div>
-                    <div class="fokk-ai-disclaimer">Fokk AI can make mistakes. Always verify important claims with primary sources.</div>
+                    <div class="fokk-ai-disclaimer">Fokk AI can make mistakes. Verify important claims.</div>
                 </div>
             </div>
 

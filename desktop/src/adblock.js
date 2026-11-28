@@ -550,6 +550,13 @@ class AdBlockEngine {
             }
         }
 
+        // Upfront Video Ad / VAST 3.0 / VPAID Preroll Neutralization
+        if (/\b(?:vast|vpaid|preroll|midroll|postroll)\b/i.test(lowerUrl) ||
+            /\/(?:vast|vpaid|preroll|adserver|popunder|exo_vast|tj_vast)(?:[/?&#_.-]|$)/i.test(lowerUrl) ||
+            /(?:exoclick|trafficjunky|juicyads|realsrv|tsyndicate|xhcdn\.com\/.*ad)/i.test(lowerUrl)) {
+            return this.recordBlock(url);
+        }
+
         // Check ad keyword patterns
         for (let i = 0; i < this.blockedKeywords.length; i++) {
             if (lowerUrl.includes(this.blockedKeywords[i])) {

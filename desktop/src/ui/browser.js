@@ -2332,6 +2332,11 @@ if (btnDownloadsNav) {
 }
 
 function openFeatureHub(hubId) {
+    if (hubId === 'news') {
+        const newsPath = new URL('fokk_news.html', window.location.href).href;
+        createTab(newsPath);
+        return;
+    }
     if (hubId === 'vpn') {
         if (vpnPopover) {
             vpnPopover.classList.toggle('hidden');

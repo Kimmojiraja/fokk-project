@@ -3642,6 +3642,17 @@ body.theme-light .hud-footer-hint strong {
     border-radius: 18px;
     padding: 10px 12px 8px 14px;
 }
+.fokk-ai-composer-compact {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: 24px;
+    padding: 6px 8px 6px 14px;
+}
+.fokk-ai-composer-compact .fokk-ai-chat-input {
+    flex: 1;
+    padding: 4px 0;
+}
 .fokk-ai-chat-input {
     width: 100%;
     background: transparent;

@@ -1335,10 +1335,11 @@
         setTimeout(updateArrowVisibility, 200);
     }
 
-    // View More Stories Button Handler (Fallback if triggered)
+    // View More Stories Button Handler -> Open Dedicated News Hub Page
     if (btnViewMoreStories) {
         btnViewMoreStories.addEventListener('click', () => {
-            renderStories(liveFetchedStories || ALL_STORIES);
+            const region = (storiesRegionSelect && storiesRegionSelect.value) ? storiesRegionSelect.value : 'global';
+            window.location.href = `fokk_news.html?region=${encodeURIComponent(region)}`;
         });
     }
 
