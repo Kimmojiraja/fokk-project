@@ -138,10 +138,9 @@ object FokkTunnelEngine {
      * triggers auto-rotation when degradation is detected (failure rate >30%
      * or p95 latency >2000ms). Resets on every circuit rotation.
      */
-    val healthMonitor = FokkMeshHealthMonitor { degradationReason ->
+    val healthMonitor: FokkMeshHealthMonitor = FokkMeshHealthMonitor { degradationReason ->
         Log.w(TAG, "Fokk Mesh auto-rotation triggered: $degradationReason")
         rotateCircuit()
-        healthMonitor.reset()
     }
 
     /**
