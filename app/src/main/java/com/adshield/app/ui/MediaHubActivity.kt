@@ -19563,7 +19563,7 @@ open class MediaHubActivity : AppCompatActivity() {
         Triple("seriea", "Serie A", "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard"),
         Triple("bundesliga", "Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard"),
         Triple("ligue1", "Ligue 1", "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard"),
-        Triple("cricket", "Cricket", "https://site.api.espn.com/apis/site/v2/sports/cricket/8676/scoreboard"),
+        Triple("cricket", "Cricket", "https://www.espncricinfo.com/rss/livescores.xml"),
         Triple("ipl", "IPL", "https://site.api.espn.com/apis/site/v2/sports/cricket/8048/scoreboard"),
         Triple("nba", "NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"),
         Triple("nfl", "NFL", "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"),
@@ -19680,10 +19680,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                     put("date", "")
                                     put("links", JSONArray().put(JSONObject().put("href", httpsLink)))
                                     val compObj = JSONObject().apply {
+                                        val isUpcoming = !isLive && s0 == "-" && s1 == "-"
                                         put("status", JSONObject().put("type", JSONObject().apply {
-                                            put("state", if (isLive) "in" else "post")
-                                            put("shortDetail", if (isLive) "In Progress" else "Completed")
-                                            put("detail", desc.ifBlank { if (isLive) "Live Match" else "Match Result" })
+                                            put("state", when { isLive -> "in"; isUpcoming -> "pre"; else -> "post" })
+                                            put("shortDetail", when { isLive -> "In Progress"; isUpcoming -> "Upcoming"; else -> "Completed" })
+                                            put("detail", desc.ifBlank { when { isLive -> "Live Match"; isUpcoming -> "Upcoming Match"; else -> "Match Result" } })
                                         }))
                                         put("competitors", JSONArray().apply {
                                             put(JSONObject().apply {
@@ -20841,6 +20842,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     val eventId = ev.optString("id", "")
                     if ((endpoint.contains("espncricinfo.com") || endpoint.contains("/cricket/")) && competitors != null && competitors.length() >= 2) {
+                        var selectCricketInnings: ((String, Int) -> Unit)? = null
                         // Basic innings scores card — always shown immediately
                         val cricCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
@@ -20883,6 +20885,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val row = LinearLayout(this@MediaHubActivity).apply {
                                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                                     setPadding(0, (4 * density).toInt(), 0, 0)
+                                    setOnClickListener { selectCricketInnings?.invoke(tName, innIdx) }
                                 }
                                 val ovMatch = Regex("""(\d+(?:\.\d+)?)\s*ov""").find(innScore)
                                 val runsMatch = Regex("""^(\d+)""").find(innScore)
@@ -20916,15 +20919,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         summaryContainer.addView(cricCard)
 
-                        // Detailed innings scorecard — fetch ESPN cricket summary (matchcards with batting/bowling)
-                        if (eventId.isNotBlank() && endpoint.contains("/cricket/")) {
+                        // Detailed innings scorecard — fetch ESPN cricket summary (all innings via rosters + matchcards fallback)
+                        if (eventId.isNotBlank() && eventId.all { it.isDigit() }) {
                             lifecycleScope.launch {
                                 val cricSummary = kotlinx.coroutines.withContext(Dispatchers.IO) {
                                     var sc: java.net.HttpURLConnection? = null
                                     try {
-                                        // Extract league segment from endpoint e.g. "/cricket/8676/scoreboard" → "/cricket/8676"
-                                        val leagueSeg = endpoint.substringBefore("/scoreboard")
-                                        val conn = (java.net.URL("$leagueSeg/summary?event=$eventId").openConnection() as java.net.HttpURLConnection).apply {
+                                        val baseUrl = if (endpoint.contains("/cricket/")) endpoint.substringBefore("/scoreboard")
+                                            else "https://site.api.espn.com/apis/site/v2/sports/cricket/8676"
+                                        val conn = (java.net.URL("$baseUrl/summary?event=$eventId").openConnection() as java.net.HttpURLConnection).apply {
                                             connectTimeout = 7000; readTimeout = 7000
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
@@ -20933,41 +20936,168 @@ open class MediaHubActivity : AppCompatActivity() {
                                     } catch (_: Exception) { null } finally { runCatching { sc?.disconnect() } }
                                 }
                                 if (cricSummary == null || !dialog.isShowing) return@launch
-                                val matchcards = cricSummary.optJSONArray("matchcards") ?: return@launch
 
-                                // Group matchcards by inningsNumber — render one full innings card per innings
-                                data class InningsInfo(val num: Int, val battingTeam: String, val runs: String, val total: String, val extras: String, val battingPD: JSONArray?, val bowlingPD: JSONArray?)
-                                val innings = mutableMapOf<Int, InningsInfo>()
-                                for (mcIdx in 0 until matchcards.length()) {
-                                    val mc = matchcards.getJSONObject(mcIdx)
-                                    val innNum = mc.optInt("inningsNumber", 0)
-                                    if (innNum <= 0) continue
-                                    val headline = mc.optString("headline", "").lowercase(Locale.ROOT)
-                                    val existing = innings[innNum]
-                                    val pd = mc.optJSONArray("playerDetails")
-                                    val tName = mc.optString("teamName", "")
-                                    when {
-                                        headline.contains("batting") -> {
-                                            innings[innNum] = InningsInfo(
-                                                innNum, tName,
-                                                mc.optString("runs", ""),
-                                                mc.optString("total", ""),
-                                                mc.optString("extras", ""),
-                                                pd,
-                                                existing?.bowlingPD
-                                            )
+                                data class CricBatter(val order: Int, val name: String, val hs: String, val dis: String, val r: String, val b: String, val f4: String, val s6: String, val sr: String)
+                                data class CricBowler(val order: Int, val name: String, val hs: String, val o: String, val m: String, val r: String, val w: String, val eco: String)
+                                data class CricInnings(
+                                    val period: Int,
+                                    val teamName: String,
+                                    val scoreLine: String,
+                                    val extras: String,
+                                    val batters: List<CricBatter>,
+                                    val bowlers: List<CricBowler>
+                                )
+
+                                fun statsMapFromCat(statsObj: JSONObject?): Map<String, String> {
+                                    val out = HashMap<String, String>()
+                                    val cats = statsObj?.optJSONArray("categories") ?: return out
+                                    for (ci in 0 until cats.length()) {
+                                        val stArr = cats.optJSONObject(ci)?.optJSONArray("stats") ?: continue
+                                        for (si in 0 until stArr.length()) {
+                                            val st = stArr.optJSONObject(si) ?: continue
+                                            val k = st.optString("name", "")
+                                            val v = st.optString("displayValue", "")
+                                            if (k.isNotBlank()) out[k] = v
                                         }
-                                        headline.contains("bowling") -> {
-                                            val curr = innings[innNum]
-                                            if (curr != null) {
-                                                innings[innNum] = curr.copy(bowlingPD = pd)
-                                            } else {
-                                                innings[innNum] = InningsInfo(innNum, tName, "", "", "", null, pd)
+                                    }
+                                    return out
+                                }
+
+                                val inningsList = mutableListOf<CricInnings>()
+                                val hdrComps = cricSummary.optJSONObject("header")?.optJSONArray("competitions")?.optJSONObject(0)?.optJSONArray("competitors")
+                                val rostersArr = cricSummary.optJSONArray("rosters")
+
+                                // Build all innings (1..4) from rosters + header linescores
+                                if (rostersArr != null && rostersArr.length() >= 2) {
+                                    val periodTeamScore = mutableMapOf<Int, Pair<String, String>>()
+                                    if (hdrComps != null) {
+                                        for (ti in 0 until hdrComps.length()) {
+                                            val hc = hdrComps.getJSONObject(ti)
+                                            val tName = resolveTeamName(hc.optJSONObject("team"), "Team ${ti + 1}")
+                                            val lsArr = hc.optJSONArray("linescores") ?: continue
+                                            for (li in 0 until lsArr.length()) {
+                                                val ls = lsArr.getJSONObject(li)
+                                                val p = ls.optInt("period", 0)
+                                                if (p > 0 && ls.optBoolean("isBatting", false)) {
+                                                    val r = ls.optInt("runs", 0)
+                                                    val w = ls.optInt("wickets", 0)
+                                                    val ov = ls.optString("overs", "")
+                                                    val scTxt = ls.optString("score", "").ifBlank { "$r/$w" }
+                                                    val fullTxt = if (ov.isNotBlank() && !scTxt.contains("ov")) "$scTxt ($ov ov)" else scTxt
+                                                    periodTeamScore[p] = tName to fullTxt
+                                                }
                                             }
                                         }
                                     }
+
+                                    val battersByPeriod = mutableMapOf<Int, MutableList<CricBatter>>()
+                                    val bowlersByPeriod = mutableMapOf<Int, MutableList<CricBowler>>()
+                                    val teamNameByPeriod = mutableMapOf<Int, String>()
+
+                                    for (ti in 0 until rostersArr.length()) {
+                                        val rTeam = rostersArr.getJSONObject(ti)
+                                        val tName = resolveTeamName(rTeam.optJSONObject("team"), "Team ${ti + 1}")
+                                        val pArr = rTeam.optJSONArray("roster") ?: continue
+                                        for (pi in 0 until pArr.length()) {
+                                            val pl = pArr.getJSONObject(pi)
+                                            val ath = pl.optJSONObject("athlete") ?: continue
+                                            val pName = ath.optString("battingName", "").ifBlank { ath.optString("displayName", "") }.trim()
+                                            if (pName.isBlank()) continue
+                                            val pHs = ath.optJSONObject("headshot")?.optString("href", "") ?: ""
+                                            val pLines = pl.optJSONArray("linescores") ?: continue
+                                            for (li in 0 until pLines.length()) {
+                                                val ls = pLines.getJSONObject(li)
+                                                val period = ls.optInt("period", 0)
+                                                if (period <= 0) continue
+                                                val stObj = ls.optJSONObject("statistics") ?: continue
+                                                val sm = statsMapFromCat(stObj)
+                                                if (sm["batted"] == "1") {
+                                                    teamNameByPeriod.putIfAbsent(period, tName)
+                                                    val batObj = stObj.optJSONObject("batting")
+                                                    val rawDis = batObj?.optJSONObject("outDetails")?.optString("shortText", "")?.replace("&dagger;", "†")?.trim().orEmpty()
+                                                    val dis = rawDis.ifBlank { if (sm["notouts"] == "1") "not out" else "" }
+                                                    battersByPeriod.getOrPut(period) { mutableListOf() }.add(
+                                                        CricBatter(
+                                                            sm["battingPosition"]?.toIntOrNull() ?: 99,
+                                                            pName, pHs, dis,
+                                                            sm["runs"] ?: "0",
+                                                            sm["ballsFaced"] ?: "0",
+                                                            sm["fours"] ?: "0",
+                                                            sm["sixes"] ?: "0",
+                                                            sm["strikeRate"] ?: "-"
+                                                        )
+                                                    )
+                                                }
+                                                if (sm["bowled"] == "1" || sm["inningsBowled"] == "1") {
+                                                    bowlersByPeriod.getOrPut(period) { mutableListOf() }.add(
+                                                        CricBowler(
+                                                            sm["bowlingPosition"]?.toIntOrNull() ?: 99,
+                                                            pName, pHs,
+                                                            sm["overs"] ?: "0",
+                                                            sm["maidens"] ?: "0",
+                                                            sm["conceded"] ?: "0",
+                                                            sm["wickets"] ?: "0",
+                                                            sm["economyRate"] ?: "-"
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    val allPeriods = (battersByPeriod.keys + bowlersByPeriod.keys).distinct().sorted()
+                                    for (p in allPeriods) {
+                                        val (tHdr, scHdr) = periodTeamScore[p] ?: ((teamNameByPeriod[p] ?: "Innings $p") to "")
+                                        inningsList.add(
+                                            CricInnings(
+                                                p, tHdr, scHdr, "",
+                                                battersByPeriod[p]?.sortedBy { it.order } ?: emptyList(),
+                                                bowlersByPeriod[p]?.sortedBy { it.order } ?: emptyList()
+                                            )
+                                        )
+                                    }
                                 }
-                                if (innings.isEmpty() || !dialog.isShowing) return@launch
+
+                                // Fallback to matchcards if rosters had no per-innings stats
+                                if (inningsList.isEmpty()) {
+                                    val matchcards = cricSummary.optJSONArray("matchcards")
+                                    if (matchcards != null) {
+                                        val batMap = mutableMapOf<Int, Triple<String, String, List<CricBatter>>>()
+                                        val bowlMap = mutableMapOf<Int, List<CricBowler>>()
+                                        val extMap = mutableMapOf<Int, String>()
+                                        for (mcIdx in 0 until matchcards.length()) {
+                                            val mc = matchcards.getJSONObject(mcIdx)
+                                            val innNum = mc.optInt("inningsNumber", 0)
+                                            if (innNum <= 0) continue
+                                            val hl = mc.optString("headline", "").lowercase(Locale.ROOT)
+                                            val pd = mc.optJSONArray("playerDetails") ?: continue
+                                            if (hl.contains("batting")) {
+                                                val listB = (0 until pd.length()).mapNotNull { i ->
+                                                    val p = pd.getJSONObject(i)
+                                                    val nm = p.optString("playerName", "").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                                    val r = p.optString("runs", "-"); val b = p.optString("ballsFaced", "-")
+                                                    val sr = run { val rv = r.toDoubleOrNull(); val bv = b.toDoubleOrNull(); if (rv != null && bv != null && bv > 0) String.format(Locale.US, "%.1f", rv * 100 / bv) else "-" }
+                                                    CricBatter(i, nm, "", p.optString("dismissal", ""), r, b, p.optString("fours", "-"), p.optString("sixes", "-"), sr)
+                                                }
+                                                val scTxt = mc.optString("runs", "") + (mc.optString("total", "").takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
+                                                batMap[innNum] = Triple(mc.optString("teamName", "Innings $innNum"), scTxt, listB)
+                                                extMap[innNum] = mc.optString("extras", "")
+                                            } else if (hl.contains("bowling")) {
+                                                bowlMap[innNum] = (0 until pd.length()).mapNotNull { i ->
+                                                    val p = pd.getJSONObject(i)
+                                                    val nm = p.optString("playerName", "").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                                    CricBowler(i, nm, "", p.optString("overs", "-"), p.optString("maidens", "-"), p.optString("conceded", "-"), p.optString("wickets", "-"), p.optString("economyRate", "-"))
+                                                }
+                                            }
+                                        }
+                                        for (p in (batMap.keys + bowlMap.keys).distinct().sorted()) {
+                                            val bTriple = batMap[p]
+                                            inningsList.add(CricInnings(p, bTriple?.first ?: "Innings $p", bTriple?.second ?: "", extMap[p] ?: "", bTriple?.third ?: emptyList(), bowlMap[p] ?: emptyList()))
+                                        }
+                                    }
+                                }
+
+                                if (inningsList.isEmpty() || !dialog.isShowing) return@launch
 
                                 val detailCard = LinearLayout(this@MediaHubActivity).apply {
                                     orientation = LinearLayout.VERTICAL
@@ -20981,10 +21111,23 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 detailCard.addView(TextView(this@MediaHubActivity).apply {
-                                    text = "Detailed Innings Scorecard"
+                                    text = "Full Innings Scorecard (${inningsList.size} Innings)"
                                     setTextColor(titleCol); textSize = 13.5f; setTypeface(null, Typeface.BOLD)
-                                    setPadding(0, 0, 0, (10 * density).toInt())
+                                    setPadding(0, 0, 0, (8 * density).toInt())
                                 })
+
+                                val innPillsScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                                    isHorizontalScrollBarEnabled = false
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                        bottomMargin = (10 * density).toInt()
+                                    }
+                                }
+                                val innPillsRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                innPillsScroll.addView(innPillsRow)
+                                detailCard.addView(innPillsScroll)
+
+                                val innContentWrap = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                                detailCard.addView(innContentWrap)
 
                                 fun makeColTv(txt: String, weight: Float = 0f, widthDp: Int = 0, bold: Boolean = false, alignEnd: Boolean = false, col: Int = titleCol): TextView {
                                     return TextView(this@MediaHubActivity).apply {
@@ -20997,133 +21140,174 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
 
-                                for ((_, inn) in innings.entries.sortedBy { it.key }) {
-                                    // Innings header
+                                fun renderCricInnings(inn: CricInnings) {
+                                    innContentWrap.removeAllViews()
                                     val innHeader = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                                        setPadding(0, (8 * density).toInt(), 0, (4 * density).toInt())
+                                        setPadding(0, (2 * density).toInt(), 0, (6 * density).toInt())
                                     }
                                     innHeader.addView(TextView(this@MediaHubActivity).apply {
-                                        text = "Innings ${inn.num} — ${inn.battingTeam}"
+                                        text = "Innings ${inn.period} • ${inn.teamName}"
                                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                                         textSize = 12.5f; setTypeface(null, Typeface.BOLD)
                                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                        setOnClickListener { searchInBrowser("${inn.battingTeam} cricket innings ${inn.num}") }
+                                        setOnClickListener { searchInBrowser("${inn.teamName} cricket") }
                                     })
-                                    if (inn.runs.isNotBlank()) {
+                                    if (inn.scoreLine.isNotBlank()) {
                                         innHeader.addView(TextView(this@MediaHubActivity).apply {
-                                            text = inn.runs + if (inn.total.isNotBlank()) " ${inn.total}" else ""
-                                            setTextColor(titleCol); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                                            text = inn.scoreLine; setTextColor(titleCol); textSize = 12f; setTypeface(null, Typeface.BOLD)
                                         })
                                     }
-                                    detailCard.addView(innHeader)
+                                    innContentWrap.addView(innHeader)
 
-                                    // Batting table
-                                    if (inn.battingPD != null && inn.battingPD.length() > 0) {
-                                        // Header
+                                    if (inn.batters.isNotEmpty()) {
                                         val batHdr = LinearLayout(this@MediaHubActivity).apply {
                                             orientation = LinearLayout.HORIZONTAL
-                                            setPadding(0, (4 * density).toInt(), 0, (3 * density).toInt())
+                                            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                                             background = android.graphics.drawable.GradientDrawable().apply {
                                                 setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#0F2235"))
                                                 cornerRadius = 6f * density
                                             }
                                         }
                                         batHdr.addView(makeColTv("Batter", weight = 1f, bold = true, col = subCol))
-                                        for (lbl in listOf("R", "B", "4s", "6s", "SR")) {
-                                            batHdr.addView(makeColTv(lbl, widthDp = 28, bold = true, alignEnd = true, col = subCol))
+                                        listOf("R" to 26, "B" to 26, "4s" to 24, "6s" to 24, "SR" to 40).forEach { (lbl, wDp) ->
+                                            batHdr.addView(makeColTv(lbl, widthDp = wDp, bold = true, alignEnd = true, col = subCol))
                                         }
-                                        detailCard.addView(batHdr)
-                                        for (pIdx in 0 until inn.battingPD.length()) {
-                                            val p = inn.battingPD.getJSONObject(pIdx)
-                                            val pName = p.optString("playerName", "").trim()
-                                            if (pName.isBlank()) continue
-                                            val dis = p.optString("dismissal", "").trim()
-                                            val runs = p.optString("runs", "-")
-                                            val balls = p.optString("ballsFaced", "-")
-                                            val fours = p.optString("fours", "-")
-                                            val sixes = p.optString("sixes", "-")
-                                            val sr = run {
-                                                val r = runs.toDoubleOrNull(); val b = balls.toDoubleOrNull()
-                                                if (r != null && b != null && b > 0) String.format(Locale.US, "%.1f", r * 100 / b) else "-"
-                                            }
+                                        innContentWrap.addView(batHdr)
+                                        for (bt in inn.batters) {
                                             val pRow = LinearLayout(this@MediaHubActivity).apply {
                                                 orientation = LinearLayout.VERTICAL
-                                                setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
-                                                background = android.graphics.drawable.GradientDrawable().apply {
-                                                    setColor(Color.TRANSPARENT)
-                                                }
-                                                setOnClickListener { searchInBrowser("$pName cricket") }
+                                                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                                             }
                                             val statRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                                            statRow.addView(makeColTv(pName, weight = 1f, bold = true))
-                                            for (v in listOf(runs, balls, fours, sixes, sr)) {
-                                                statRow.addView(makeColTv(v, widthDp = 28, alignEnd = true, bold = v == runs))
+                                            val nameTap = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                                setOnClickListener { searchInBrowser("${bt.name} cricket") }
+                                            }
+                                            if (bt.hs.isNotBlank()) {
+                                                val avWrap = FrameLayout(this@MediaHubActivity).apply {
+                                                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply { marginEnd = (6 * density).toInt() }
+                                                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.parseColor("#1E293B")) }
+                                                    clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                                                }
+                                                val avTv = TextView(this@MediaHubActivity).apply { text = bt.name.take(2).uppercase(Locale.ROOT); setTextColor(Color.WHITE); textSize = 8f; gravity = Gravity.CENTER }
+                                                val avImg = ImageView(this@MediaHubActivity).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+                                                avWrap.addView(avTv); avWrap.addView(avImg)
+                                                loadPlayerAvatarAsync(avImg, avTv, bt.name, bt.hs)
+                                                nameTap.addView(avWrap)
+                                            }
+                                            nameTap.addView(makeColTv(bt.name, weight = 1f, bold = true))
+                                            statRow.addView(nameTap)
+                                            listOf(bt.r to 26, bt.b to 26, bt.f4 to 24, bt.s6 to 24, bt.sr to 40).forEachIndexed { idxV, (v, wDp) ->
+                                                statRow.addView(makeColTv(v, widthDp = wDp, alignEnd = true, bold = idxV == 0))
                                             }
                                             pRow.addView(statRow)
-                                            if (dis.isNotBlank()) {
-                                                pRow.addView(makeColTv(dis, weight = 1f, col = subCol).apply { textSize = 10f; setPadding(0, 1, 0, 0) })
+                                            if (bt.dis.isNotBlank()) {
+                                                pRow.addView(makeColTv(bt.dis, weight = 1f, col = subCol).apply { textSize = 10f; setPadding(0, 1, 0, 0) })
                                             }
-                                            detailCard.addView(pRow)
+                                            innContentWrap.addView(pRow)
                                         }
                                         if (inn.extras.isNotBlank()) {
-                                            detailCard.addView(TextView(this@MediaHubActivity).apply {
-                                                text = "Extras: ${inn.extras}"
-                                                setTextColor(subCol); textSize = 10.5f
+                                            innContentWrap.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "Extras: ${inn.extras}"; setTextColor(subCol); textSize = 10.5f
                                                 setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                                             })
                                         }
                                     }
 
-                                    // Bowling table
-                                    if (inn.bowlingPD != null && inn.bowlingPD.length() > 0) {
-                                        detailCard.addView(TextView(this@MediaHubActivity).apply {
-                                            text = "Bowling"
-                                            setTextColor(subCol); textSize = 11f; setTypeface(null, Typeface.BOLD)
-                                            setPadding(0, (8 * density).toInt(), 0, (3 * density).toInt())
+                                    if (inn.bowlers.isNotEmpty()) {
+                                        innContentWrap.addView(TextView(this@MediaHubActivity).apply {
+                                            text = "Bowling"; setTextColor(subCol); textSize = 11f; setTypeface(null, Typeface.BOLD)
+                                            setPadding(0, (8 * density).toInt(), 0, (4 * density).toInt())
                                         })
                                         val bowlHdr = LinearLayout(this@MediaHubActivity).apply {
                                             orientation = LinearLayout.HORIZONTAL
-                                            setPadding(0, (4 * density).toInt(), 0, (3 * density).toInt())
+                                            setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                                             background = android.graphics.drawable.GradientDrawable().apply {
                                                 setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#0F2235"))
                                                 cornerRadius = 6f * density
                                             }
                                         }
                                         bowlHdr.addView(makeColTv("Bowler", weight = 1f, bold = true, col = subCol))
-                                        for (lbl in listOf("O", "M", "R", "W", "Eco")) {
-                                            bowlHdr.addView(makeColTv(lbl, widthDp = 28, bold = true, alignEnd = true, col = subCol))
+                                        listOf("O" to 28, "M" to 24, "R" to 28, "W" to 24, "Eco" to 38).forEach { (lbl, wDp) ->
+                                            bowlHdr.addView(makeColTv(lbl, widthDp = wDp, bold = true, alignEnd = true, col = subCol))
                                         }
-                                        detailCard.addView(bowlHdr)
-                                        for (pIdx in 0 until inn.bowlingPD.length()) {
-                                            val p = inn.bowlingPD.getJSONObject(pIdx)
-                                            val pName = p.optString("playerName", "").trim()
-                                            if (pName.isBlank()) continue
-                                            val overs = p.optString("overs", "-")
-                                            val maidens = p.optString("maidens", "-")
-                                            val conc = p.optString("conceded", "-")
-                                            val wkts = p.optString("wickets", "-")
-                                            val eco = p.optString("economyRate", "-")
+                                        innContentWrap.addView(bowlHdr)
+                                        for (bw in inn.bowlers) {
                                             val bRow = LinearLayout(this@MediaHubActivity).apply {
                                                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                                                 setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
-                                                setOnClickListener { searchInBrowser("$pName cricket") }
                                             }
-                                            bRow.addView(makeColTv(pName, weight = 1f, bold = wkts.toIntOrNull() ?: 0 >= 3))
-                                            for (v in listOf(overs, maidens, conc, wkts, eco)) {
-                                                bRow.addView(makeColTv(v, widthDp = 28, alignEnd = true, bold = v == wkts && (wkts.toIntOrNull() ?: 0) >= 3))
+                                            val nameTap = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                                setOnClickListener { searchInBrowser("${bw.name} cricket") }
                                             }
-                                            detailCard.addView(bRow)
+                                            if (bw.hs.isNotBlank()) {
+                                                val avWrap = FrameLayout(this@MediaHubActivity).apply {
+                                                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply { marginEnd = (6 * density).toInt() }
+                                                    background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.parseColor("#1E293B")) }
+                                                    clipToOutline = true; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+                                                }
+                                                val avTv = TextView(this@MediaHubActivity).apply { text = bw.name.take(2).uppercase(Locale.ROOT); setTextColor(Color.WHITE); textSize = 8f; gravity = Gravity.CENTER }
+                                                val avImg = ImageView(this@MediaHubActivity).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT); scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+                                                avWrap.addView(avTv); avWrap.addView(avImg)
+                                                loadPlayerAvatarAsync(avImg, avTv, bw.name, bw.hs)
+                                                nameTap.addView(avWrap)
+                                            }
+                                            val hiWkt = (bw.w.toIntOrNull() ?: 0) >= 3
+                                            nameTap.addView(makeColTv(bw.name, weight = 1f, bold = hiWkt))
+                                            bRow.addView(nameTap)
+                                            listOf(bw.o to 28, bw.m to 24, bw.r to 28, bw.w to 24, bw.eco to 38).forEachIndexed { idxV, (v, wDp) ->
+                                                bRow.addView(makeColTv(v, widthDp = wDp, alignEnd = true, bold = idxV == 3 && hiWkt))
+                                            }
+                                            innContentWrap.addView(bRow)
                                         }
                                     }
-                                    // Divider
-                                    detailCard.addView(View(this@MediaHubActivity).apply {
-                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                            topMargin = (8 * density).toInt(); bottomMargin = (4 * density).toInt()
-                                        }
-                                        setBackgroundColor(cardStroke)
-                                    })
                                 }
+
+                                val innPills = mutableListOf<TextView>()
+                                inningsList.forEachIndexed { iIdx, inn ->
+                                    val pill = TextView(this@MediaHubActivity).apply {
+                                        val shortTeam = inn.teamName.split(" ").filter { it.isNotBlank() }.take(2).joinToString(" ") { it.take(3).uppercase(Locale.ROOT) }
+                                        text = "Inn ${inn.period} • $shortTeam"
+                                        textSize = 11f; setTypeface(null, Typeface.BOLD)
+                                        setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            marginEnd = (6 * density).toInt()
+                                        }
+                                        setOnClickListener {
+                                            innPills.forEachIndexed { pi, pv ->
+                                                val sel = pi == iIdx
+                                                pv.setTextColor(Color.parseColor(if (sel) "#FFFFFF" else if (isLight) "#475569" else "#94A3B8"))
+                                                pv.background = android.graphics.drawable.GradientDrawable().apply {
+                                                    setColor(Color.parseColor(if (sel) (if (isLight) "#0284C7" else "#1E3A5F") else (if (isLight) "#E2E8F0" else "#1A2438")))
+                                                    cornerRadius = 10f * density
+                                                }
+                                            }
+                                            renderCricInnings(inn)
+                                        }
+                                    }
+                                    innPills.add(pill)
+                                    innPillsRow.addView(pill)
+                                }
+                                // Default to the latest (current) innings
+                                selectCricketInnings = { targetTeam, targetOcc ->
+                                    var seen = 0
+                                    val matchIdx = inningsList.indexOfFirst { inn ->
+                                        val same = inn.teamName.equals(targetTeam, true) ||
+                                            inn.teamName.contains(targetTeam, true) ||
+                                            targetTeam.contains(inn.teamName, true)
+                                        if (same) {
+                                            if (seen == targetOcc) return@indexOfFirst true
+                                            seen++
+                                        }
+                                        false
+                                    }
+                                    if (matchIdx >= 0) innPills.getOrNull(matchIdx)?.performClick()
+                                }
+                                innPills.lastOrNull()?.performClick()
                                 summaryContainer.addView(detailCard)
                             }
                         }
@@ -22031,50 +22215,68 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             pitchCol.addView(pitchHdr)
 
-                                            // Build accurate pitch rows by ESPN position abbreviation (not sequential formationPlace slicing)
-                                            // ESPN pos codes: G/GK=goalkeeper, CD/CB/LB/RB/WB/SW/DC=def, CM/DM/AM/LM/RM/CDM/CAM=mid, CF/ST/F/LW/RW/SS=fwd
-                                            fun posGroup(pos: String): Int {
-                                                val p = pos.uppercase(Locale.ROOT).substringBefore("-")
+                                            // Build accurate pitch rows matching ESPN/Google: GK (top) -> DEF -> DM/CM -> AM/W -> FWD (bottom)
+                                            // Tactical depth score (0..5) and left-to-right lateral score (-2..+2) from ESPN position code
+                                            val formCounts = td.formation?.split("-")?.mapNotNull { it.trim().toIntOrNull() }?.filter { it > 0 }
+                                                ?: emptyList()
+                                            val backFive = formCounts.firstOrNull()?.let { it >= 5 } == true
+                                            fun depthScore(pos: String): Int {
+                                                val raw = pos.uppercase(Locale.ROOT).trim()
+                                                val p = raw.substringBefore("-")
                                                 return when {
                                                     p == "G" || p == "GK" -> 0
-                                                    p in setOf("CB","CD","DC","SW","LB","RB","FB","WB","LWB","RWB","D") -> 1
-                                                    p.startsWith("C") && (p.endsWith("B") || p.endsWith("D")) -> 1 // CB-L, CD-L etc
-                                                    p in setOf("CM","DM","CDM","CAM","AM","LM","RM","MF","M","DMF","MCM","WM") -> 2
-                                                    p.startsWith("D") && p.length > 1 && !p.endsWith("B") -> 2 // DM variants
-                                                    p in setOf("CF","ST","F","FW","LW","RW","SS","W","WF","ATT") -> 3
-                                                    p.startsWith("C") && p.endsWith("F") -> 3 // CF-L, CF-R
-                                                    p.startsWith("L") && p.length > 1 && p != "LB" && p != "LWB" -> 3 // LW
-                                                    p.startsWith("R") && p.length > 1 && p != "RB" && p != "RWB" -> 3 // RW
-                                                    else -> 2 // unknown: treat as mid
+                                                    p in setOf("LB", "CD", "CB", "DC", "SW", "RB", "FB", "D") -> 1
+                                                    p in setOf("LWB", "RWB", "WB") -> if (backFive) 1 else 2
+                                                    p.startsWith("C") && (p.endsWith("B") || p.endsWith("D")) -> 1
+                                                    p in setOf("DM", "CDM", "DMF") -> 2
+                                                    p in setOf("LM", "CM", "MCM", "RM", "MF", "M") -> 3
+                                                    p in setOf("AM", "CAM", "LW", "RW", "WM") -> 4
+                                                    p in setOf("CF", "ST", "F", "FW", "SS", "WF", "ATT") -> 5
+                                                    p.startsWith("C") && p.endsWith("F") -> 5
+                                                    else -> 3
+                                                }
+                                            }
+                                            fun lateralScore(pos: String): Int {
+                                                val raw = pos.uppercase(Locale.ROOT).trim()
+                                                return when {
+                                                    raw in setOf("LB", "LWB", "LM", "LW", "AM-L", "CF-L") -> -2
+                                                    raw.endsWith("-L") -> -1
+                                                    raw in setOf("RB", "RWB", "RM", "RW", "AM-R", "CF-R") -> 2
+                                                    raw.endsWith("-R") -> 1
+                                                    else -> 0
                                                 }
                                             }
                                             val sortedStarters = td.starters.sortedWith(
-                                                compareBy({ posGroup(it.pos) }, { if (it.formationPlace > 0) it.formationPlace else 999 })
+                                                compareBy({ depthScore(it.pos) }, { if (it.formationPlace > 0) it.formationPlace else 999 })
                                             )
-                                            val gkPlayer = sortedStarters.firstOrNull { posGroup(it.pos) == 0 }
-                                                ?: sortedStarters.firstOrNull { it.formationPlace == 1 }
+                                            val gkPlayer = sortedStarters.firstOrNull { depthScore(it.pos) == 0 || it.formationPlace == 1 }
                                                 ?: sortedStarters.firstOrNull()
                                             val rows = mutableListOf<List<LineupPlayer>>()
                                             if (gkPlayer != null) rows.add(listOf(gkPlayer))
                                             val outfield = sortedStarters.filter { it !== gkPlayer }
-                                            // Group by position category, sort within each group by formationPlace
-                                            val defs = outfield.filter { posGroup(it.pos) == 1 }.sortedBy { if (it.formationPlace > 0) it.formationPlace else 999 }
-                                            val mids = outfield.filter { posGroup(it.pos) == 2 }.sortedBy { if (it.formationPlace > 0) it.formationPlace else 999 }
-                                            val fwds = outfield.filter { posGroup(it.pos) == 3 }.sortedBy { if (it.formationPlace > 0) it.formationPlace else 999 }
-                                            if (defs.isNotEmpty() || mids.isNotEmpty() || fwds.isNotEmpty()) {
-                                                // Standard: GK, DEF, MID, FWD (top to bottom = attack goal → own goal)
-                                                if (fwds.isNotEmpty()) rows.add(fwds)
-                                                if (mids.isNotEmpty()) rows.add(mids)
-                                                if (defs.isNotEmpty()) rows.add(defs)
-                                            } else {
-                                                // Absolute fallback: slice outfield into 4-3-3
+                                            if (formCounts.isNotEmpty() && formCounts.sum() == outfield.size) {
                                                 var outIdx = 0
-                                                for (cnt in listOf(3, 3, 4)) {
-                                                    if (outIdx >= outfield.size) break
-                                                    rows.add(outfield.subList(outIdx, minOf(outIdx + cnt, outfield.size)))
-                                                    outIdx += minOf(cnt, outfield.size - outIdx)
+                                                for (cnt in formCounts) {
+                                                    val rowSlice = outfield.subList(outIdx, outIdx + cnt)
+                                                        .sortedWith(compareBy({ lateralScore(it.pos) }, { it.formationPlace }))
+                                                    rows.add(rowSlice)
+                                                    outIdx += cnt
                                                 }
-                                                if (outIdx < outfield.size) rows.add(outfield.subList(outIdx, outfield.size))
+                                            } else {
+                                                val grouped = outfield.groupBy { d ->
+                                                    when (depthScore(d.pos)) {
+                                                        1 -> 1
+                                                        2, 3 -> 2
+                                                        4 -> 3
+                                                        else -> 4
+                                                    }
+                                                }
+                                                for (gKey in listOf(1, 2, 3, 4)) {
+                                                    val grp = grouped[gKey]
+                                                    if (!grp.isNullOrEmpty()) {
+                                                        rows.add(grp.sortedWith(compareBy({ lateralScore(it.pos) }, { it.formationPlace })))
+                                                    }
+                                                }
                                             }
 
                                             for (rowPlayers in rows) {
