@@ -20074,7 +20074,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             }
-        }
         val playerAvatarUrlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
         fun searchInBrowser(query: String) {
             val q = query.trim()
@@ -21682,7 +21681,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     renderTeamLineup(0)
                                     summaryContainer.addView(lineupCard)
                                 }
-                            } else if (!isLive && stState != "post") {
+                            } else if (!isLive && !state.equals("post", true)) {
                                 summaryContainer.addView(TextView(this@MediaHubActivity).apply {
                                     text = "Confirmed starting lineups are typically released ~1 hour before kickoff."
                                     setTextColor(subCol)
