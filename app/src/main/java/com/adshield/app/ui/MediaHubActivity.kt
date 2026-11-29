@@ -20244,8 +20244,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             urls.add("$endpoint?dates=${fmt.format(cal.time)}&_ts=$ts")
                         }
                         val lists = urls.map { u ->
-                            kotlinx.coroutines.async { fetchEventsFromUrl(u) }
-                        }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+                            async { fetchEventsFromUrl(u) }
+                        }.awaitAll()
                         val seenIds = HashSet<String>()
                         val merged = mutableListOf<JSONObject>()
                         for (lst in lists) {
