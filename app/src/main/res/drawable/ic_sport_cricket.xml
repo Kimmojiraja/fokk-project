@@ -1,0 +1,32 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Crimson Cricket Ball -->
+    <path
+        android:fillColor="#DC2626"
+        android:pathData="M12,2 C6.48,2 2,6.48 2,12 C2,17.52 6.48,22 12,22 C17.52,22 22,17.52 22,12 C22,6.48 17.52,2 12,2 Z" />
+    <!-- Subtle Shadow Arc -->
+    <path
+        android:fillColor="#991B1B"
+        android:pathData="M18.6,5.4 C20.7,7.2 22,9.9 22,12.8 C22,18.0 17.8,22 12.6,22 C9.7,22 7.1,20.7 5.4,18.6 C7.2,19.9 9.5,20.6 12,20.6 C16.7,20.6 20.6,16.7 20.6,12 C20.6,9.5 19.9,7.2 18.6,5.4 Z" />
+    <!-- White Stitched Seam -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M5.5,16.5 C8.5,11.5 11.5,8.5 16.5,5.5" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M7.5,18.5 C10.5,13.5 13.5,10.5 18.5,7.5" />
+    <!-- Specular Highlight -->
+    <path
+        android:fillColor="#FCA5A5"
+        android:fillAlpha="0.55"
+        android:pathData="M7.5,7.2 m-1.4,0 a1.4,1.4 0 1,0 2.8,0 a1.4,1.4 0 1,0 -2.8,0" />
+</vector>
