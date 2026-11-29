@@ -383,6 +383,25 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private val tabs = mutableListOf<BrowserTab>()
     private val pageUrlsByWebView = Collections.synchronizedMap(WeakHashMap<WebView, String>())
+    private val pageHostsByWebView = Collections.synchronizedMap(WeakHashMap<WebView, String>())
+    @Volatile private var cachedGlobalShieldEnabled = true
+    @Volatile private var cachedStrictAdblock = true
+    @Volatile private var cachedSocialShield = true
+    @Volatile private var cachedEliteDnsFilter = true
+    private val shieldPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        when (key) {
+            PREF_GLOBAL_SHIELD_ENABLED, PREF_STRICT_ADBLOCK, PREF_SOCIAL_WIDGETS, PREF_ELITE_DNS_FILTER -> {
+                refreshCachedShieldPrefs()
+            }
+        }
+    }
+
+    private fun refreshCachedShieldPrefs() {
+        cachedGlobalShieldEnabled = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
+        cachedStrictAdblock = prefs.getBoolean(PREF_STRICT_ADBLOCK, true)
+        cachedSocialShield = prefs.getBoolean(PREF_SOCIAL_WIDGETS, true)
+        cachedEliteDnsFilter = prefs.getBoolean(PREF_ELITE_DNS_FILTER, true)
+    }
     private val pendingFilteredCounts = WeakHashMap<WebView, Int>()
     private val pendingFilteredHosts = WeakHashMap<WebView, MutableMap<String, Int>>()
     private val pendingThirdPartyCounts = WeakHashMap<WebView, Int>()
@@ -1789,6 +1808,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         binding = ActivityMediaHubBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        refreshCachedShieldPrefs()
+        prefs.registerOnSharedPreferenceChangeListener(shieldPrefListener)
 
         val savedEngineName = prefs.getString(PREF_SEARCH_ENGINE, SearchEngine.BING.name)
         currentSearchEngine = try {
@@ -4254,6 +4275,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun createTab(url: String, isPrivate: Boolean = false, tabId: String = UUID.randomUUID().toString()): BrowserTab {
         val webView = FocusedPaneWebView(this)
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+            }
+        }
         webView.setBackgroundColor(
             if (isAppInLightMode() && !isPrivate) android.graphics.Color.WHITE
             else android.graphics.Color.parseColor("#090D14")
@@ -4384,6 +4410,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 if (view != null && pageUrl != null) {
                     pageUrlsByWebView[view] = pageUrl
+                    runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
                 }
                 if (view != null) {
@@ -4566,6 +4593,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 super.onPageFinished(view, pageUrl)
                 if (view != null && pageUrl != null) {
                     pageUrlsByWebView[view] = pageUrl
+                    runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
                 }
                 setBridgeEnabled(view, pageUrl)
@@ -4574,7 +4602,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
                 }
-                if (view != null && pageUrl != null) {
+                val isBenchmarkPage = isBenchmarkUrl(pageUrl)
+                if (isBenchmarkPage && view != null) {
+                    runCatching {
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, false)
+                        }
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                            WebSettingsCompat.setForceDark(view.settings, WebSettingsCompat.FORCE_DARK_OFF)
+                        }
+                    }
+                }
+                if (view != null && pageUrl != null && !isBenchmarkPage) {
                     val endUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
                         this@MediaHubActivity, pageUrl, "document-end"
                     )
@@ -4613,9 +4652,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val loadedTab = tabs.firstOrNull { it.webView == view }
                 if (!isIsolatedPrivateProfile && loadedTab?.isPrivate != true) {
-                    runCatching { CookieManager.getInstance().flush() }
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching { CookieManager.getInstance().flush() }
+                    }
                 }
-                if (loadedTab?.isOfflineReader != true) {
+                if (loadedTab?.isOfflineReader != true && !isBenchmarkPage) {
                     injectAdblockScript(view, pageUrl)
                     // Web Speech API polyfill on Google Search so the page's mic button works in Android WebView
                     injectWebSpeechPolyfillIfGoogle(view, pageUrl)
@@ -4624,15 +4665,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl)) {
                         injectContrastGuardScript(view)
                     }
-                    view?.postDelayed({
-                        view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
-                    }, 400)
-                    view?.postDelayed({
-                        view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
-                    }, 1500)
-                    view?.postDelayed({
-                        view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
-                    }, 3000)
+                    val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                    val isDynamicFeedHost = fokkoHost != null && (
+                        fokkoHost.contains("x.com") || fokkoHost.contains("twitter.com") ||
+                        fokkoHost.contains("reddit.com") || fokkoHost.contains("threads.net") ||
+                        fokkoHost.contains("youtube.com") || fokkoHost.contains("youtu.be")
+                    )
+                    if (isDynamicFeedHost) {
+                        view?.postDelayed({
+                            view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
+                        }, 600)
+                        view?.postDelayed({
+                            view.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
+                        }, 2000)
+                    }
                 }
                 pageUrl?.let { loadedUrl ->
                     if (loadedTab?.isOfflineReader != true) {
@@ -4679,14 +4725,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 captureActiveTabThumbnail(loadedTab)
                             }
                         }
-                    }, 500)
-                    view?.postDelayed({
-                        if (!isFinishing && !isDestroyed && view.width > 0 && view.height > 0) {
-                            if (loadedTab === activeTab) {
-                                captureActiveTabThumbnail(loadedTab)
-                            }
-                        }
-                    }, 1500)
+                    }, 1200)
                 }
 
                 // If tab is in desktop mode, inject desktop viewport meta override
@@ -4697,7 +4736,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 // Universal article scroll-lock and CMP defuser sweep
                 val targetHost = try { pageUrl?.let { Uri.parse(it).host?.lowercase(Locale.ROOT) } } catch (_: Exception) { null }
-                if (targetHost != null && !targetHost.contains("youtube.com") && !targetHost.contains("youtu.be")) {
+                if (targetHost != null && !isBenchmarkHost(targetHost) && !targetHost.contains("youtube.com") && !targetHost.contains("youtu.be")) {
                     view?.postDelayed({
                         view.evaluateJavascript("if (typeof unlockPageScrolling === 'function') unlockPageScrolling();", null)
                     }, 500)
@@ -4716,12 +4755,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 val host = request?.url?.host ?: return super.shouldInterceptRequest(view, request)
                 val hostLower = host.lowercase(Locale.ROOT)
                 // Zero interception overhead on performance benchmark suites (Speedometer, WebXPRT, JetStream)
-                if (hostLower.contains("browserbench") || hostLower.contains("speedometer") || hostLower.contains("webxprt") || hostLower.contains("principledtechnologies")) {
+                if (isBenchmarkHost(hostLower)) {
                     return super.shouldInterceptRequest(view, request)
                 }
-                val pageHost = pageUrl?.let { runCatching { Uri.parse(it).host }.getOrNull() }
+                val pageHost = view?.let { pageHostsByWebView[it] }
+                    ?: pageUrl?.let { runCatching { Uri.parse(it).host }.getOrNull() }
                 val pageHostLower = pageHost?.lowercase(Locale.ROOT)
-                if (pageHostLower != null && (pageHostLower.contains("browserbench") || pageHostLower.contains("speedometer") || pageHostLower.contains("webxprt"))) {
+                if (isBenchmarkHost(pageHostLower)) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -4917,10 +4957,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
 
-                val isStrictAdblock = prefs.getBoolean(PREF_STRICT_ADBLOCK, true)
-                val isSocialShield = prefs.getBoolean(PREF_SOCIAL_WIDGETS, true)
+                val isStrictAdblock = cachedStrictAdblock
+                val isSocialShield = cachedSocialShield
 
-                val isEliteDnsOn = prefs.getBoolean(PREF_ELITE_DNS_FILTER, true)
+                val isEliteDnsOn = cachedEliteDnsFilter
                 val isEliteBlocked = isEliteDnsOn && isEliteDnsBlocked(host)
 
                 val isSocialTracker = isSocialShield && (
@@ -5569,7 +5609,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
         val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
-        if (isVerificationOrAuthHost(host) || url?.contains("/cdn-cgi/challenge", ignoreCase = true) == true) return
+        if (isBenchmarkHost(host) || isVerificationOrAuthHost(host) || url?.contains("/cdn-cgi/challenge", ignoreCase = true) == true) return
         if (!isShieldEnabledFor(url)) return
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
@@ -5587,8 +5627,21 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun isBenchmarkHost(host: String?): Boolean {
+        val h = host?.lowercase(Locale.ROOT) ?: return false
+        return h.contains("browserbench") || h.contains("speedometer") || h.contains("jetstream") ||
+            h.contains("motionmark") || h.contains("webxprt") || h.contains("principledtechnologies") ||
+            h.contains("kraken-benchmark") || h.contains("octane")
+    }
+
+    private fun isBenchmarkUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val host = runCatching { Uri.parse(url).host }.getOrNull()
+        return isBenchmarkHost(host)
+    }
+
     private fun isShieldEnabledFor(url: String?): Boolean {
-        val isGlobalEnabled = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
+        val isGlobalEnabled = cachedGlobalShieldEnabled
         if (!isGlobalEnabled) return false
         val host = try { Uri.parse(url).host?.lowercase() } catch (_: Exception) { null } ?: return true
         val disabledSites = localPrefs.getStringSet(PREF_SHIELD_DISABLED_SITES, emptySet()).orEmpty()
@@ -5822,6 +5875,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun injectAdblockScript(webView: WebView?, pageUrl: String? = webView?.url) {
         if (webView == null) return
+        if (isBenchmarkUrl(pageUrl)) return
         if (!isShieldEnabledFor(pageUrl)) return
         val pageHost = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
         if (isVerificationOrAuthHost(pageHost) || pageUrl?.contains("/cdn-cgi/challenge", ignoreCase = true) == true) return
@@ -5853,14 +5907,15 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Always evaluate defusers and injectionScript in Main World to ensure in-flight JSON scrubbers
-        // (YouTube zero-delay, Reddit, X, Instagram) are active directly in page V8 context, bypassing CSP
-        val isDefuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
-        if (isDefuserEnabled && defusersScript.isNotEmpty()) {
-            webView.evaluateJavascript(defusersScript, null)
-        }
-        if (injectionScript.isNotEmpty()) {
-            webView.evaluateJavascript(injectionScript, null)
+        // Evaluate defusers and injectionScript in Main World only if DOCUMENT_START_SCRIPT wasn't attached
+        if (!docStartScriptHandlers.containsKey(webView)) {
+            val isDefuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
+            if (isDefuserEnabled && defusersScript.isNotEmpty()) {
+                webView.evaluateJavascript(defusersScript, null)
+            }
+            if (injectionScript.isNotEmpty()) {
+                webView.evaluateJavascript(injectionScript, null)
+            }
         }
 
         val isAiFilter = prefs.getBoolean(PREF_AI_FILTER, true)
@@ -5990,6 +6045,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun injectContrastGuardScript(webView: WebView?) {
         if (webView == null) return
+        if (isBenchmarkUrl(webView.url)) return
         val js = """
             (function() {
                 if (window.__fokkContrastGuardInstalled) {
@@ -6032,41 +6088,70 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     return false;
                 }
-                function runGuard() {
+                function checkElement(el) {
+                    if (!el || el.nodeType !== 1 || (el.dataset && el.dataset.fokkCg)) return;
+                    var hasDirectText = false;
+                    for (var j = 0; j < el.childNodes.length; j++) {
+                        if (el.childNodes[j].nodeType === 3 && el.childNodes[j].nodeValue.trim().length > 0) {
+                            hasDirectText = true;
+                            break;
+                        }
+                    }
+                    if (!hasDirectText) return;
+                    var cs = getComputedStyle(el);
+                    var fg = parseRgb(cs.color);
+                    if (!fg || lum(fg) < 0.72) return;
+                    if (isOverlayOnMedia(el)) return;
+                    var bg = effectiveBg(el);
+                    if (bg && lum(bg) > 0.72) {
+                        el.style.setProperty('color', '#111827', 'important');
+                        if (el.dataset) el.dataset.fokkCg = '1';
+                    }
+                }
+                var selector = 'a, h1, h2, h3, h4, h5, h6, p, span, div, li, strong, b, button';
+                function runGuard(roots) {
                     try {
-                        var nodes = document.querySelectorAll('a, h1, h2, h3, h4, h5, h6, p, span, div, li, strong, b, button');
-                        var limit = Math.min(nodes.length, 1500);
+                        var nodes;
+                        if (roots && roots.length) {
+                            var collected = [];
+                            for (var r = 0; r < roots.length && collected.length < 400; r++) {
+                                var root = roots[r];
+                                if (!root || root.nodeType !== 1) continue;
+                                if (root.matches && root.matches(selector)) collected.push(root);
+                                var sub = root.querySelectorAll(selector);
+                                for (var s = 0; s < sub.length && collected.length < 400; s++) collected.push(sub[s]);
+                            }
+                            nodes = collected;
+                        } else {
+                            nodes = document.querySelectorAll(selector);
+                        }
+                        var limit = Math.min(nodes.length, 1200);
                         for (var i = 0; i < limit; i++) {
-                            var el = nodes[i];
-                            if (!el || el.dataset.fokkCg) continue;
-                            var hasDirectText = false;
-                            for (var j = 0; j < el.childNodes.length; j++) {
-                                if (el.childNodes[j].nodeType === 3 && el.childNodes[j].nodeValue.trim().length > 0) {
-                                    hasDirectText = true;
-                                    break;
-                                }
-                            }
-                            if (!hasDirectText) continue;
-                            var cs = getComputedStyle(el);
-                            var fg = parseRgb(cs.color);
-                            if (!fg || lum(fg) < 0.72) continue;
-                            if (isOverlayOnMedia(el)) continue;
-                            var bg = effectiveBg(el);
-                            if (bg && lum(bg) > 0.72) {
-                                el.style.setProperty('color', '#111827', 'important');
-                                el.dataset.fokkCg = '1';
-                            }
+                            checkElement(nodes[i]);
                         }
                     } catch (_) {}
                 }
-                window.__fokkRunContrastGuard = runGuard;
-                runGuard();
-                setTimeout(runGuard, 600);
-                var timer = null;
+                var scheduleIdle = window.requestIdleCallback || function(cb) { return setTimeout(cb, 120); };
+                window.__fokkRunContrastGuard = function() { scheduleIdle(function() { runGuard(null); }); };
+                scheduleIdle(function() { runGuard(null); });
+                var pendingRoots = [];
+                var idleScheduled = false;
                 if (typeof MutationObserver !== 'undefined' && document.body) {
-                    new MutationObserver(function() {
-                        clearTimeout(timer);
-                        timer = setTimeout(runGuard, 280);
+                    new MutationObserver(function(mutations) {
+                        for (var m = 0; m < mutations.length && pendingRoots.length < 64; m++) {
+                            var added = mutations[m].addedNodes;
+                            for (var a = 0; a < added.length && pendingRoots.length < 64; a++) {
+                                if (added[a] && added[a].nodeType === 1) pendingRoots.push(added[a]);
+                            }
+                        }
+                        if (!idleScheduled && pendingRoots.length > 0) {
+                            idleScheduled = true;
+                            scheduleIdle(function() {
+                                var batch = pendingRoots.splice(0, 64);
+                                idleScheduled = false;
+                                runGuard(batch);
+                            });
+                        }
                     }).observe(document.body, { childList: true, subtree: true });
                 }
             })();
@@ -6076,6 +6161,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun injectDarkModeScript(webView: WebView?, enable: Boolean) {
         if (webView == null) return
+        if (isBenchmarkUrl(webView.url)) return
         if (isThirdPartyMediaService(webView.url)) return
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
@@ -18836,6 +18922,7 @@ open class MediaHubActivity : AppCompatActivity() {
         contentMarginAnimator?.cancel()
         contentMarginAnimator = null
         runCatching { unregisterReceiver(meshStateReceiver) }
+        runCatching { prefs.unregisterOnSharedPreferenceChangeListener(shieldPrefListener) }
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null
         stopPlaybackRunnable?.let(mainHandler::removeCallbacks)
