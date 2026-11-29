@@ -22217,12 +22217,16 @@ open class MediaHubActivity : AppCompatActivity() {
 
                                             // Build accurate pitch rows matching ESPN/Google: GK (top) -> DEF -> DM/CM -> AM/W -> FWD (bottom)
                                             // Tactical depth score (0..5) and left-to-right lateral score (-2..+2) from ESPN position code
+                                            val formCounts = td.formation?.split("-")?.mapNotNull { it.trim().toIntOrNull() }?.filter { it > 0 }
+                                                ?: emptyList()
+                                            val backFive = formCounts.firstOrNull()?.let { it >= 5 } == true
                                             fun depthScore(pos: String): Int {
                                                 val raw = pos.uppercase(Locale.ROOT).trim()
                                                 val p = raw.substringBefore("-")
                                                 return when {
                                                     p == "G" || p == "GK" -> 0
-                                                    p in setOf("LB", "LWB", "CD", "CB", "DC", "SW", "RB", "RWB", "FB", "WB", "D") -> 1
+                                                    p in setOf("LB", "CD", "CB", "DC", "SW", "RB", "FB", "D") -> 1
+                                                    p in setOf("LWB", "RWB", "WB") -> if (backFive) 1 else 2
                                                     p.startsWith("C") && (p.endsWith("B") || p.endsWith("D")) -> 1
                                                     p in setOf("DM", "CDM", "DMF") -> 2
                                                     p in setOf("LM", "CM", "MCM", "RM", "MF", "M") -> 3
@@ -22232,12 +22236,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     else -> 3
                                                 }
                                             }
-                                            fun lateralScore(pos: String, fp: Int): Int {
+                                            fun lateralScore(pos: String): Int {
                                                 val raw = pos.uppercase(Locale.ROOT).trim()
                                                 return when {
-                                                    raw.endsWith("-L") || raw == "LB" || raw == "LWB" || raw == "LM" || raw == "LW" -> -2
-                                                    raw.endsWith("-R") || raw == "RB" || raw == "RWB" || raw == "RM" || raw == "RW" -> 2
-                                                    else -> if (fp > 0) fp else 0
+                                                    raw in setOf("LB", "LWB", "LM", "LW", "AM-L", "CF-L") -> -2
+                                                    raw.endsWith("-L") -> -1
+                                                    raw in setOf("RB", "RWB", "RM", "RW", "AM-R", "CF-R") -> 2
+                                                    raw.endsWith("-R") -> 1
+                                                    else -> 0
                                                 }
                                             }
                                             val sortedStarters = td.starters.sortedWith(
@@ -22248,13 +22254,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val rows = mutableListOf<List<LineupPlayer>>()
                                             if (gkPlayer != null) rows.add(listOf(gkPlayer))
                                             val outfield = sortedStarters.filter { it !== gkPlayer }
-                                            val formCounts = td.formation?.split("-")?.mapNotNull { it.trim().toIntOrNull() }?.filter { it > 0 }
-                                                ?: emptyList()
                                             if (formCounts.isNotEmpty() && formCounts.sum() == outfield.size) {
                                                 var outIdx = 0
                                                 for (cnt in formCounts) {
                                                     val rowSlice = outfield.subList(outIdx, outIdx + cnt)
-                                                        .sortedWith(compareBy({ lateralScore(it.pos, it.formationPlace) }, { it.formationPlace }))
+                                                        .sortedWith(compareBy({ lateralScore(it.pos) }, { it.formationPlace }))
                                                     rows.add(rowSlice)
                                                     outIdx += cnt
                                                 }
@@ -22270,7 +22274,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 for (gKey in listOf(1, 2, 3, 4)) {
                                                     val grp = grouped[gKey]
                                                     if (!grp.isNullOrEmpty()) {
-                                                        rows.add(grp.sortedWith(compareBy({ lateralScore(it.pos, it.formationPlace) }, { it.formationPlace })))
+                                                        rows.add(grp.sortedWith(compareBy({ lateralScore(it.pos) }, { it.formationPlace })))
                                                     }
                                                 }
                                             }
