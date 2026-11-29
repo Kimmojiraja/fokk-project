@@ -26,7 +26,15 @@ import kotlin.concurrent.thread
 object AppUpdateManager {
 
     private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokknox/main/version.json"
-    private const val GITHUB_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=1"
+    private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases/latest"
+    private const val GITHUB_RELEASES_LIST_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=10"
+
+    private data class ReleaseCandidate(
+        val versionCode: Int,
+        val versionName: String,
+        val downloadUrl: String,
+        val changelog: String
+    )
 
     private fun resolveViaDoh(host: String): String? {
         val endpoints = listOf(
@@ -112,6 +120,39 @@ object AppUpdateManager {
         }
     }
 
+    private fun parseReleaseObject(releaseObj: JSONObject, defaultChangelog: String): ReleaseCandidate? {
+        if (releaseObj.optBoolean("draft", false) || releaseObj.optBoolean("prerelease", false)) {
+            return null
+        }
+        val bodyRaw = releaseObj.optString("body", "").trim()
+        val bodyJson = runCatching { JSONObject(bodyRaw) }.getOrNull()
+        val tagName = releaseObj.optString("tag_name", "")
+        val tagVersionCode = parseVersionCodeFromTag(tagName)
+        val parsedCode = bodyJson?.optInt("versionCode", 0)?.takeIf { it > 0 }
+            ?: tagVersionCode
+        if (parsedCode <= 0) return null
+        val parsedName = bodyJson?.optString("versionName", "")?.takeIf { it.isNotBlank() }
+            ?: tagName.removePrefix("v")
+        val parsedLog = bodyJson?.optString("changelog", "")?.takeIf { it.isNotBlank() }
+            ?: bodyRaw.ifBlank { defaultChangelog }
+        var apkAssetUrl = bodyJson?.optString("downloadUrl", "")?.takeIf { it.startsWith("http") } ?: ""
+        val assets = releaseObj.optJSONArray("assets")
+        if (assets != null && assets.length() > 0) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                if (asset.optString("name", "").endsWith(".apk", ignoreCase = true)) {
+                    val url = asset.optString("browser_download_url", "")
+                    if (url.startsWith("https://")) {
+                        apkAssetUrl = url
+                        break
+                    }
+                }
+            }
+        }
+        if (apkAssetUrl.isBlank()) return null
+        return ReleaseCandidate(parsedCode, parsedName, apkAssetUrl, parsedLog)
+    }
+
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
         val currentCode = getCurrentVersionCode(activity)
         val currentName = getCurrentVersionName(activity)
@@ -122,45 +163,38 @@ object AppUpdateManager {
             var downloadUrl = ""
             var changelog = "General performance improvements and bug fixes."
             var metadataLoaded = false
+            var bestCandidate: ReleaseCandidate? = null
 
-            // Always check GitHub Release API first (release body embeds latest version.json with exact versionCode)
+            fun considerCandidate(candidate: ReleaseCandidate?) {
+                if (candidate == null) return
+                metadataLoaded = true
+                if (bestCandidate == null || candidate.versionCode > bestCandidate!!.versionCode) {
+                    bestCandidate = candidate
+                }
+            }
+
+            // 1. Check /releases/latest (GitHub's designated Latest release, not just index 0 by created_at)
             try {
-                val conn = openWithDohFallback(GITHUB_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
+                val conn = openWithDohFallback(GITHUB_LATEST_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
+                try {
+                    if (conn.responseCode == 200) {
+                        val text = conn.inputStream.bufferedReader().use { it.readText() }
+                        considerCandidate(parseReleaseObject(JSONObject(text), changelog))
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {}
+
+            // 2. Also scan recent releases and keep the one with the highest versionCode
+            try {
+                val conn = openWithDohFallback(GITHUB_RELEASES_LIST_API, 5000, 5000, accept = "application/vnd.github+json")
                 try {
                     if (conn.responseCode == 200) {
                         val text = conn.inputStream.bufferedReader().use { it.readText() }
                         val releasesArray = org.json.JSONArray(text)
-                        if (releasesArray.length() > 0) {
-                            val releaseObj = releasesArray.getJSONObject(0)
-                            val bodyRaw = releaseObj.optString("body", "").trim()
-                            val bodyJson = runCatching { JSONObject(bodyRaw) }.getOrNull()
-                            val tagName = releaseObj.optString("tag_name", "")
-                            val tagVersionCode = parseVersionCodeFromTag(tagName)
-                            val parsedCode = bodyJson?.optInt("versionCode", 0)?.takeIf { it > 0 }
-                                ?: if (tagVersionCode > 0) tagVersionCode else currentCode + 1
-                            val parsedName = bodyJson?.optString("versionName", "")?.takeIf { it.isNotBlank() }
-                                ?: tagName.removePrefix("v")
-                            val parsedLog = bodyJson?.optString("changelog", "")?.takeIf { it.isNotBlank() }
-                                ?: bodyRaw.ifBlank { changelog }
-                            var apkAssetUrl = bodyJson?.optString("downloadUrl", "")?.takeIf { it.startsWith("http") } ?: ""
-                            val assets = releaseObj.optJSONArray("assets")
-                            if (assets != null && assets.length() > 0) {
-                                for (i in 0 until assets.length()) {
-                                    val asset = assets.getJSONObject(i)
-                                    val name = asset.optString("name", "")
-                                    if (name.endsWith(".apk")) {
-                                        apkAssetUrl = asset.optString("browser_download_url", "")
-                                        break
-                                    }
-                                }
-                            }
-                            if (apkAssetUrl.isNotBlank()) {
-                                latestCode = parsedCode
-                                latestName = parsedName
-                                changelog = parsedLog
-                                downloadUrl = apkAssetUrl
-                                metadataLoaded = true
-                            }
+                        for (i in 0 until releasesArray.length()) {
+                            considerCandidate(parseReleaseObject(releasesArray.getJSONObject(i), changelog))
                         }
                     }
                 } finally {
@@ -168,7 +202,14 @@ object AppUpdateManager {
                 }
             } catch (_: Exception) {}
 
-            // Also check raw version.json and keep whichever has the higher versionCode
+            bestCandidate?.let {
+                latestCode = it.versionCode
+                latestName = it.versionName
+                downloadUrl = it.downloadUrl
+                changelog = it.changelog
+            }
+
+            // 3. Also check raw version.json and keep whichever has the higher versionCode
             try {
                 val urlWithCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
                 val conn = openWithDohFallback(urlWithCache, 5000, 5000)
@@ -182,9 +223,9 @@ object AppUpdateManager {
                     conn.disconnect()
                 }
                 val json = JSONObject(text)
-                val rawCode = json.optInt("versionCode", currentCode)
+                val rawCode = json.optInt("versionCode", 0)
                 val rawUrl = json.optString("downloadUrl", "")
-                if (rawUrl.isNotBlank() && (!metadataLoaded || rawCode > latestCode)) {
+                if (rawCode > 0 && rawUrl.isNotBlank() && (!metadataLoaded || rawCode > latestCode)) {
                     latestCode = rawCode
                     latestName = json.optString("versionName", currentName)
                     downloadUrl = rawUrl
@@ -204,7 +245,7 @@ object AppUpdateManager {
                         showUpdateDialog(activity, latestName, changelog, downloadUrl)
                     }
                 } else if (manualCheck) {
-                    if (downloadUrl.isNotBlank()) {
+                    if (downloadUrl.isNotBlank() && latestCode >= currentCode) {
                         AlertDialog.Builder(activity)
                             .setTitle("Installed Version: v$currentName")
                             .setMessage("Current app version: v$currentName (code $currentCode)\nLatest published release: v$latestName (code $latestCode)\n\n$changelog\n\nWould you like to download and install this build?")
@@ -216,13 +257,17 @@ object AppUpdateManager {
                             }
                             .setNegativeButton("Close", null)
                             .show()
+                    } else if (metadataLoaded) {
+                        AlertDialog.Builder(activity)
+                            .setTitle("Up to Date: v$currentName")
+                            .setMessage("You are already on the latest version (v$currentName, code $currentCode).\nLatest published release: v$latestName (code $latestCode).")
+                            .setNeutralButton("Web Releases") { _, _ ->
+                                openReleasesPage(activity)
+                            }
+                            .setNegativeButton("Close", null)
+                            .show()
                     } else {
-                        val message = when {
-                            !metadataLoaded -> "Could not check for updates. Check your connection and try again."
-                            latestCode > currentCode -> "A newer version is listed, but its APK has not been published yet."
-                            else -> "No newer APK has been published yet (installed: v$currentName)."
-                        }
-                        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Could not check for updates. Check your connection and try again.", Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -354,7 +399,7 @@ object AppUpdateManager {
                         val newLocation = conn.getHeaderField("Location")
                         conn.disconnect()
                         if (!newLocation.isNullOrBlank()) {
-                            currentUrl = newLocation
+                            currentUrl = URL(URL(currentUrl), newLocation).toString()
                             redirectCount++
                             continue
                         }
@@ -426,6 +471,8 @@ object AppUpdateManager {
                     throw IllegalStateException("Downloaded file is not a valid APK archive")
                 }
 
+                validateDownloadedApk(activity, apkFile)
+
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         if (downloadDialog.isShowing) downloadDialog.dismiss()
@@ -450,6 +497,53 @@ object AppUpdateManager {
         }
     }
 
+    @Suppress("DEPRECATION")
+    private fun validateDownloadedApk(context: Context, apkFile: File) {
+        val pm = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            android.content.pm.PackageManager.GET_SIGNATURES
+        }
+        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags)
+            ?: run {
+                apkFile.delete()
+                throw IllegalStateException("Downloaded APK package is corrupted or invalid")
+            }
+        if (archiveInfo.packageName != context.packageName) {
+            apkFile.delete()
+            throw IllegalStateException("Package ID mismatch (${archiveInfo.packageName})")
+        }
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.longVersionCode.toInt()
+        } else {
+            archiveInfo.versionCode
+        }
+        val currentCode = getCurrentVersionCode(context)
+        if (archiveCode < currentCode) {
+            apkFile.delete()
+            throw IllegalStateException("Downloaded build (code $archiveCode) is older than installed app (code $currentCode)")
+        }
+        // Verify signing certificate matches the installed app so Android won't reject with "package appears to be invalid"
+        val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
+        if (installedInfo != null) {
+            val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                installedInfo.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            } else {
+                installedInfo.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
+            }
+            val archiveSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet().orEmpty()
+            } else {
+                archiveInfo.signatures?.map { it.toCharsString() }?.toSet().orEmpty()
+            }
+            if (installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() && installedSigs.intersect(archiveSigs).isEmpty()) {
+                apkFile.delete()
+                throw IllegalStateException("Signing key mismatch with installed app. Uninstall FokkNox once and install the latest build from Web Releases.")
+            }
+        }
+    }
+
     private fun promptInstallApk(activity: Activity, apkFile: File) {
         try {
             val uri: Uri = FileProvider.getUriForFile(
@@ -461,7 +555,6 @@ object AppUpdateManager {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             }
