@@ -20795,17 +20795,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         }
                                                     }
                                                     if (pl.subbedOut) {
-                                                        avatarBox.addView(TextView(this@MediaHubActivity).apply {
-                                                            text = "↓"
-                                                            setTextColor(Color.WHITE)
-                                                            textSize = 9f
-                                                            setTypeface(null, Typeface.BOLD)
-                                                            gravity = Gravity.CENTER
+                                                        avatarBox.addView(ImageView(this@MediaHubActivity).apply {
+                                                            setImageResource(R.drawable.ic_sub_out)
                                                             layoutParams = FrameLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt(), Gravity.TOP or Gravity.START)
-                                                            background = android.graphics.drawable.GradientDrawable().apply {
-                                                                shape = android.graphics.drawable.GradientDrawable.OVAL
-                                                                setColor(Color.parseColor("#DC2626"))
-                                                            }
                                                         })
                                                     }
                                                     if (pl.yellowCard || pl.redCard) {
@@ -20818,11 +20810,30 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         })
                                                     }
                                                     if (pl.goals > 0) {
-                                                        avatarBox.addView(TextView(this@MediaHubActivity).apply {
-                                                            text = if (pl.goals > 1) "⚽${pl.goals}" else "⚽"
-                                                            textSize = 9f
+                                                        val goalWrap = LinearLayout(this@MediaHubActivity).apply {
+                                                            orientation = LinearLayout.HORIZONTAL
+                                                            gravity = Gravity.CENTER_VERTICAL
                                                             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+                                                            setPadding((3 * density).toInt(), (1 * density).toInt(), (3 * density).toInt(), (1 * density).toInt())
+                                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                                setColor(Color.parseColor("#0F172A"))
+                                                                cornerRadius = 8f * density
+                                                            }
+                                                        }
+                                                        goalWrap.addView(ImageView(this@MediaHubActivity).apply {
+                                                            setImageResource(R.drawable.ic_goal_badge)
+                                                            layoutParams = LinearLayout.LayoutParams((11 * density).toInt(), (11 * density).toInt())
                                                         })
+                                                        if (pl.goals > 1) {
+                                                            goalWrap.addView(TextView(this@MediaHubActivity).apply {
+                                                                text = "${pl.goals}"
+                                                                setTextColor(Color.WHITE)
+                                                                textSize = 8.5f
+                                                                setTypeface(null, Typeface.BOLD)
+                                                                setPadding((2 * density).toInt(), 0, 0, 0)
+                                                            })
+                                                        }
+                                                        avatarBox.addView(goalWrap)
                                                     }
                                                     node.addView(avatarBox)
                                                     node.addView(TextView(this@MediaHubActivity).apply {
@@ -20947,12 +20958,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                 }
                                                             })
                                                         }
+                                                        if (pl.subbedIn) {
+                                                            cell.addView(ImageView(this@MediaHubActivity).apply {
+                                                                setImageResource(R.drawable.ic_sub_in)
+                                                                layoutParams = LinearLayout.LayoutParams((13 * density).toInt(), (13 * density).toInt()).apply {
+                                                                    marginStart = if (pl.jersey.isNotBlank()) (5 * density).toInt() else 0
+                                                                }
+                                                            })
+                                                        }
                                                         cell.addView(TextView(this@MediaHubActivity).apply {
-                                                            text = if (pl.subbedIn) "↑ ${pl.name}" else pl.name
+                                                            text = pl.name
                                                             setTextColor(if (pl.subbedIn) Color.parseColor("#34D399") else titleCol)
                                                             textSize = 11.5f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                                                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                                                marginStart = if (pl.jersey.isNotBlank()) (6 * density).toInt() else 0
+                                                                marginStart = if (pl.subbedIn || pl.jersey.isNotBlank()) (5 * density).toInt() else 0
                                                             }
                                                         })
                                                         if (pl.pos.isNotBlank()) {
