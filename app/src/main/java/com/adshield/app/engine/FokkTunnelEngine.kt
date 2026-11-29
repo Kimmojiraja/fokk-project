@@ -134,6 +134,17 @@ object FokkTunnelEngine {
     val totalRelayFailovers = AtomicLong(0L)     // Number of relay election failovers
 
     /**
+     * FokkMesh Health Monitor — tracks relay success/failure rate and
+     * triggers auto-rotation when degradation is detected (failure rate >30%
+     * or p95 latency >2000ms). Resets on every circuit rotation.
+     */
+    val healthMonitor = FokkMeshHealthMonitor { degradationReason ->
+        Log.w(TAG, "Fokk Mesh auto-rotation triggered: $degradationReason")
+        rotateCircuit()
+        healthMonitor.reset()
+    }
+
+    /**
      * Returns a human-readable premium telemetry summary for the Fokk Mesh Pro UI panel.
      * Shows exactly what a premium product should: transparency about how the mesh works.
      */
@@ -152,6 +163,10 @@ object FokkTunnelEngine {
             put("dataMB", "${bytesMB}MB tunneled")
             put("rotations", "${totalCircuitRotations.get()} circuit rotations")
             put("isOblivious", if (activeHopMode == "DUAL_HOP" || activeHopMode == "EDGE_RELAY") "true" else "false")
+            put("meshHealth", "${healthMonitor.healthScore}/100 (${healthMonitor.healthLabel})")
+            put("relayP50ms", if (healthMonitor.p50LatencyMs >= 0) "${healthMonitor.p50LatencyMs}ms" else "N/A")
+            put("relayP95ms", if (healthMonitor.p95LatencyMs >= 0) "${healthMonitor.p95LatencyMs}ms" else "N/A")
+            put("autoRotations", "${healthMonitor.autoRotationCount.get()} auto-rotations")
         }
     }
 
@@ -273,6 +288,7 @@ object FokkTunnelEngine {
      */
     fun rotateCircuit() {
         totalCircuitRotations.incrementAndGet()
+        healthMonitor.reset() // Reset rolling window for new circuit
         stickyBestNode?.let { NodeRegistry.markDead(it, 120_000L) }
         activeEgressNode?.let { NodeRegistry.markDead(it, 120_000L) }
         stickyBestNode = null
@@ -512,7 +528,9 @@ object FokkTunnelEngine {
                     clientOut.flush()
                     return
                 }
+                val _connectStart = System.currentTimeMillis()
                 totalRequestsTunneled.incrementAndGet()
+                healthMonitor.recordResult(success = true, latencyMs = System.currentTimeMillis() - _connectStart)
                 upstream = connectedSocket
                 clientOut.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
                 clientOut.flush()

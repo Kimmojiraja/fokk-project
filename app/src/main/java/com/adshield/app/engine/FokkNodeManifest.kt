@@ -48,7 +48,7 @@ object FokkNodeManifest {
     private const val FORCE_REFRESH_COOLDOWN_MS = 45_000L
 
     private const val SIGNING_PUBLIC_KEY_B64 =
-        "MCowBQYDK2VwAyEAFokkMeshPublicKeyPlaceholder000000000000000000000000="
+        "MCowBQYDK2VwAyEAPHruSogu/cqgL3poERk1WQK6yKtkLQJaeK8cRcmv+EU="
 
     private fun isRealSigningKeyConfigured(): Boolean =
         !SIGNING_PUBLIC_KEY_B64.contains("Placeholder", ignoreCase = true)

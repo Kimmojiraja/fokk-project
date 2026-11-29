@@ -174,6 +174,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 
 import com.adshield.app.engine.FokkAiEngine
+import com.adshield.app.engine.FokkAiHonestyEngine
 import com.adshield.app.engine.FokkSearchAggregator
 import com.adshield.app.engine.CorroboratedSource
 import com.adshield.app.engine.KeyMetric
@@ -15870,6 +15871,40 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 container.addView(actionRow)
 
+                // ── Fokk AI Honesty Layer ──────────────────────────────────────────
+                // Confidence badge + critical fact nudge + intent-aware follow-ups
+                val _signal = FokkAiEngine.lastResponseConfidence
+
+                // Confidence badge (shown for LOW and UNCERTAIN answers)
+                if (FokkAiHonestyEngine.shouldShowUncertaintyBadge(_signal)) {
+                    val confidenceBadge = TextView(this@MediaHubActivity).apply {
+                        text = "\u26a0\ufe0f " + FokkAiHonestyEngine.getUncertaintyLabel(_signal)
+                        textSize = 11.5f
+                        setTextColor(Color.parseColor(if (isLight) "#92400E" else "#FCD34D"))
+                        setTypeface(null, Typeface.ITALIC)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (8 * density).toInt() }
+                    }
+                    container.addView(confidenceBadge)
+                }
+
+                // Critical fact nudge (numbers, medical, legal, financial, sports)
+                if (FokkAiHonestyEngine.isCriticalFact(cleanAnswerText)) {
+                    val category = FokkAiHonestyEngine.getCriticalFactCategory(cleanAnswerText)
+                    val verifyNudge = TextView(this@MediaHubActivity).apply {
+                        text = "\ud83d\udd0d Contains $category \u2014 verify before acting on this"
+                        textSize = 11f
+                        setTextColor(Color.parseColor(if (isLight) "#6B7280" else "#9CA3AF"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (4 * density).toInt() }
+                    }
+                    container.addView(verifyNudge)
+                }
+
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
                 if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
@@ -16018,7 +16053,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { topMargin = (12 * density).toInt() }
                 }
 
-                val cleanFollowUps = followUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(2)
+                val effectiveFollowUps = followUps.ifEmpty {
+                    FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
+                }
+                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(2)
                 if (cleanFollowUps.isNotEmpty()) {
                     val followUpsLabel = TextView(this@MediaHubActivity).apply {
                         text = "Related"

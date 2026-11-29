@@ -66,7 +66,7 @@ class FokkMeshHealthMonitor(
     private val totalSuccesses = AtomicInteger(0)
 
     /** Circuit rotation count triggered by this monitor (auto-rotations only) */
-    private val autoRotationCount = AtomicInteger(0)
+    val autoRotationCount = AtomicInteger(0)
 
     /** Timestamp of the last health check / auto-rotation decision */
     @Volatile var lastHealthCheckAt: Long = 0L

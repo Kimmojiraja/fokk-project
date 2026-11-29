@@ -1029,10 +1029,18 @@ object FokkSearchAggregator {
             }
         }
 
-        if (finalResults.isNotEmpty()) {
-            searchCache[cacheKey] = CachedSearchEntry(finalResults, System.currentTimeMillis())
+        // ── Anti-hallucination post-processing ──────────────────────────────
+        // 1. Deduplicate syndicated wire stories by title similarity (Jaccard ≥70%)
+        // 2. Assign stance (SUPPORTS/PARTIAL/CONTRADICTS) based on snippet content
+        val processedResults = deduplicateByTitle(finalResults).map { src ->
+            val stance = detectStance(src.snippet, cleanQuery)
+            if (stance != src.stance) src.copy(stance = stance) else src
         }
-        finalResults
+
+        if (processedResults.isNotEmpty()) {
+            searchCache[cacheKey] = CachedSearchEntry(processedResults, System.currentTimeMillis())
+        }
+        processedResults
     }
 
     /**
