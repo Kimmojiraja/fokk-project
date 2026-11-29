@@ -2,7 +2,7 @@
   "version": 2,
   "issued_at": "2026-11-27T16:59:38Z",
   "expires_at": "2026-11-29T16:59:38Z",
-  "signed": false,
+  "signed": true,
   "nodes": [
     {
       "host": "20.235.56.94",
@@ -158,5 +158,5 @@
       "verified": true
     }
   ],
-  "signature": "UNSIGNED_DEV_MANIFEST"
+  "signature": "RVOlkgGjLvTEnv/pX/gvvDNar9DBFwaXGChxdGbG+WlQL7jzIN/pu/rAJLF/zPevjsn67Sp7ym3JnRU5MMHtBA=="
 }

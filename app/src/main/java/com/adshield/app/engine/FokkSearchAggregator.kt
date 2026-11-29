@@ -41,9 +41,24 @@ data class VisualEvidenceItem(
 )
 
 /**
- * High-reliability multi-source web intelligence aggregator for Fokk AI.
- * Fetches, filters, ranks, and cross-corroborates information from Google News RSS,
- * DuckDuckGo HTML search, Wikipedia encyclopedic archives, and Wikidata entities.
+ * Fokk AI Intelligence Aggregator — multi-source, ranked, cross-corroborated web intelligence.
+ *
+ * Sources & Methodology:
+ *   1. Google News RSS — real-time headlines from verified newsrooms (zero API key).
+ *   2. Bing News RSS — complementary news feed for coverage depth.
+ *   3. DuckDuckGo HTML — broad web search with strict domain reputation filtering.
+ *   4. DuckDuckGo Instant Answer — encyclopedia-grade quick facts (no API key).
+ *   5. Wikipedia Full-Text — encyclopedic context for people, places, organisations.
+ *   6. Live Structured Feeds — real-time APIs: Frankfurter ECB (FX), CoinGecko (crypto),
+ *      Open-Meteo (weather), ESPNcricinfo + ESPN scoreboards (sports scores).
+ *
+ * Quality Architecture:
+ *   - Reputable domain whitelist: sources from known editorial outlets ranked first.
+ *   - Blocked domain blacklist: tabloids, rumor farms, e-commerce, and Q&A spam filtered out.
+ *   - Parallel fetch with per-provider circuit breakers (cooldown on 429/403).
+ *   - Source deduplication by domain + semantic title similarity.
+ *   - Contradiction detection: sources marked SUPPORTS / PARTIAL / CONTRADICTS.
+ *   - Freshness bias: live/today queries use 90s cache TTL, others use 5m TTL.
  */
 object FokkSearchAggregator {
 
@@ -78,19 +93,31 @@ object FokkSearchAggregator {
     }
 
     private val BLOCKED_DOMAINS = setOf(
+        // Meta/search engines — never useful as sources
+        "duckduckgo.com", "bing.com", "google.com", "msn.com", "yahoo.com",
+        // Social bookmarking / Q&A spam
         "wn.com", "article.wn.com", "powerpopradio.com", "whopostedwhat.com",
         "pressreader.com", "pinterest.com", "quora.com", "brainly.com",
         "brainly.in", "chegg.com", "scribd.com", "slideshare.net",
+        "answers.com", "ask.com",
+        // E-commerce (never news sources)
         "ebay.com", "amazon.com", "aliexpress.com", "walmart.com",
-        "etsy.com", "fixthecourt.com",
-        "duckduckgo.com", "bing.com", "google.com", "msn.com",
-        // Content farms, scraper blogs, tabloid clickbait & unverified rumor aggregators
+        "etsy.com", "flipkart.com", "meesho.com",
+        // Football rumor farms & clickbait aggregators
         "sportslens.com", "footballtransfers.com", "givemesport.com", "sportsmole.co.uk",
         "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",
         "dailycannon.com", "footballinsider247.com", "ghanasoccernet.com", "soccersouls.com",
-        "fandom.com", "answers.com", "ask.com", "sportskeeda.com",
-        "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "tribuna.com",
-        "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com", "tavily.com"
+        "tribuna.com", "fabrizio-romano-fan.com",
+        // Gossip & tabloid clickbait
+        "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "dailymail.co.uk",
+        "mirror.co.uk", "ok.co.uk", "heatworld.com", "tmz.com",
+        // B2B data scraping services  
+        "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com",
+        "tavily.com", "fixthecourt.com",
+        // Fan wikis (too often inaccurate for factual queries)
+        "fandom.com", "sportskeeda.com",
+        // Paywalled-but-snippeted low-signal sites
+        "medium.com"
     )
 
     private val ACRONYM_MAP = mapOf(
@@ -122,17 +149,31 @@ object FokkSearchAggregator {
     )
 
     private val REPUTABLE_DOMAINS = setOf(
-        "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "theguardian.com",
-        "nytimes.com", "washingtonpost.com", "ft.com", "economist.com",
-        "bloomberg.com", "wsj.com", "sky.com", "news.sky.com", "skysports.com",
-        "thetimes.com", "thetimes.co.uk", "independent.co.uk", "telegraph.co.uk",
-        "npr.org", "pbs.org", "cnn.com", "abcnews.go.com", "cbsnews.com",
-        "nbcnews.com", "politico.com", "politico.eu", "axios.com", "forbes.com",
-        "theverge.com", "techcrunch.com", "arstechnica.com", "wired.com",
-        "nature.com", "science.org", "thelancet.com", "who.int", "un.org",
-        "theathletic.com", "espn.com", "aljazeeera.com", "aljazeera.com",
-        "dw.com", "france24.com", "thestandard.co.uk", "lbc.co.uk",
-        "thehindu.com", "indianexpress.com", "ndtv.com", "en.wikipedia.org"
+        // Wire services & global broadcast
+        "reuters.com", "apnews.com", "afp.com",
+        // UK
+        "bbc.com", "bbc.co.uk", "theguardian.com", "thetimes.com", "thetimes.co.uk",
+        "independent.co.uk", "telegraph.co.uk", "ft.com", "sky.com", "news.sky.com",
+        "skysports.com", "thestandard.co.uk", "lbc.co.uk", "channel4.com",
+        // US
+        "nytimes.com", "washingtonpost.com", "wsj.com", "bloomberg.com",
+        "economist.com", "npr.org", "pbs.org", "cnn.com", "abcnews.go.com",
+        "cbsnews.com", "nbcnews.com", "politico.com", "politico.eu", "axios.com",
+        "forbes.com", "theverge.com", "techcrunch.com", "arstechnica.com", "wired.com",
+        "theathletic.com", "espn.com", "time.com", "theatlantic.com",
+        // International
+        "aljazeera.com", "dw.com", "france24.com", "euronews.com",
+        "scmp.com", "japantimes.co.jp", "straitstimes.com",
+        // Science & Medicine
+        "nature.com", "science.org", "thelancet.com", "nejm.org",
+        "pubmed.ncbi.nlm.nih.gov", "who.int", "un.org", "cdc.gov",
+        // India
+        "thehindu.com", "indianexpress.com", "ndtv.com", "hindustantimes.com",
+        "livemint.com", "economictimes.indiatimes.com", "scroll.in", "thewire.in",
+        // Reference
+        "en.wikipedia.org", "britannica.com",
+        // Finance & Markets
+        "cnbc.com", "marketwatch.com", "seekingalpha.com"
     )
 
     private val FUNCTIONAL_STOP_WORDS = setOf(
@@ -988,10 +1029,18 @@ object FokkSearchAggregator {
             }
         }
 
-        if (finalResults.isNotEmpty()) {
-            searchCache[cacheKey] = CachedSearchEntry(finalResults, System.currentTimeMillis())
+        // ── Anti-hallucination post-processing ──────────────────────────────
+        // 1. Deduplicate syndicated wire stories by title similarity (Jaccard ≥70%)
+        // 2. Assign stance (SUPPORTS/PARTIAL/CONTRADICTS) based on snippet content
+        val processedResults = deduplicateByTitle(finalResults).map { src ->
+            val stance = detectStance(src.snippet, cleanQuery)
+            if (stance != src.stance) src.copy(stance = stance) else src
         }
-        finalResults
+
+        if (processedResults.isNotEmpty()) {
+            searchCache[cacheKey] = CachedSearchEntry(processedResults, System.currentTimeMillis())
+        }
+        processedResults
     }
 
     /**
@@ -1882,4 +1931,144 @@ object FokkSearchAggregator {
             .replace(Regex("\\s+"), " ")
             .trim()
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Source Stance Detection
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Analyses a source snippet to decide whether it SUPPORTS, PARTIALLY
+     * supports, or CONTRADICTS the working query context.
+     *
+     * Logic:
+     *   - Look for contradiction signal words ("denies", "disputes", "refutes",
+     *     "contradicts", "however", "but actually", "in contrast", "on the other
+     *     hand") — classify as CONTRADICTS
+     *   - Look for hedging signals ("some argue", "partly", "mixed", "unclear",
+     *     "debated", "however") — classify as PARTIAL
+     *   - Otherwise — classify as SUPPORTS
+     *
+     * This feeds the CorroboratedSource.stance field so the AI response can
+     * say "3 sources support this, 1 source partially disagrees" instead of
+     * blindly treating all results as confirmation.
+     *
+     * @param snippet    The raw text snippet from the search result
+     * @param queryContext  The original user query (for relevance anchoring)
+     * @return  "SUPPORTS", "PARTIAL", or "CONTRADICTS"
+     */
+    fun detectStance(snippet: String, queryContext: String = ""): String {
+        val lower = snippet.lowercase()
+
+        val contradictionSignals = listOf(
+            "denies", "disputes", "refutes", "contradicts", "debunks",
+            "is false", "is incorrect", "is not true", "fact check: false",
+            "in reality", "actually,", "contrary to", "in contrast",
+            "however the evidence", "but the data shows", "despite claims",
+            "has been disputed", "experts disagree", "scientists reject"
+        )
+
+        val partialSignals = listOf(
+            "however", "but", "although", "some argue", "partly",
+            "partially", "mixed evidence", "unclear", "debated",
+            "not fully", "limited evidence", "on the other hand",
+            "while some", "it depends", "nuanced", "complex picture",
+            "both sides", "not all experts", "emerging research"
+        )
+
+        // Weight: contradiction beats partial
+        val contradictionScore = contradictionSignals.count { lower.contains(it) }
+        val partialScore = partialSignals.count { lower.contains(it) }
+
+        return when {
+            contradictionScore >= 1 -> "CONTRADICTS"
+            partialScore >= 2       -> "PARTIAL"
+            partialScore == 1 && contradictionScore == 0 -> "PARTIAL"
+            else                   -> "SUPPORTS"
+        }
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // Semantic Title Deduplication
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Deduplicates a list of SearchResult objects by title similarity.
+     *
+     * Two results are considered duplicates when:
+     *   - Their cleaned titles share >70% word overlap (Jaccard similarity),
+     *     AND
+     *   - They are not from the same domain (domain-level dedup already handled
+     *     elsewhere; this catches cross-domain syndicated content)
+     *
+     * When duplicates are found, the one from the higher-reputation domain
+     * (as ranked by REPUTABLE_DOMAINS) is kept. If neither is in REPUTABLE_DOMAINS,
+     * the one with the longer snippet is kept (more context = better).
+     *
+     * This prevents the AI from citing the same Reuters wire story five times
+     * under different outlet mastheads.
+     *
+     * @param results   List of CorroboratedSource objects to deduplicate
+     * @return  Deduplicated list, order preserved for the surviving entries
+     */
+    fun deduplicateByTitle(results: List<CorroboratedSource>): List<CorroboratedSource> {
+        if (results.size <= 1) return results
+
+        val kept = mutableListOf<CorroboratedSource>()
+        val removed = mutableSetOf<Int>()
+
+        for (i in results.indices) {
+            if (i in removed) continue
+            var winner = results[i]
+
+            for (j in i + 1 until results.size) {
+                if (j in removed) continue
+                val candidate = results[j]
+
+                // Skip if same domain — domain dedup handles that
+                val domainI = winner.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                val domainJ = candidate.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                if (domainI == domainJ) continue
+
+                val similarity = titleJaccard(winner.title, candidate.title)
+                if (similarity >= 0.70f) {
+                    // Pick the higher-reputation one
+                    val winnerRep = isReputableDomain(domainI)
+                    val candidateRep = isReputableDomain(domainJ)
+
+                    winner = when {
+                        winnerRep && !candidateRep -> winner
+                        !winnerRep && candidateRep -> candidate
+                        // Both reputable or neither: keep longer snippet
+                        candidate.snippet.length > winner.snippet.length -> candidate
+                        else -> winner
+                    }
+                    removed.add(j)
+                }
+            }
+
+            kept.add(winner)
+        }
+
+        return kept
+    }
+
+    /** Jaccard similarity between two title strings (word-level, case-insensitive) */
+    private fun titleJaccard(titleA: String, titleB: String): Float {
+        val stopWords = setOf("the", "a", "an", "and", "or", "in", "of", "to",
+            "for", "is", "are", "was", "were", "on", "at", "by", "with", "that")
+        fun words(t: String) = t.lowercase()
+            .replace(Regex("[^a-z0-9\\s]"), "")
+            .split(Regex("\\s+"))
+            .filter { it.length > 2 && it !in stopWords }
+            .toSet()
+
+        val a = words(titleA)
+        val b = words(titleB)
+        if (a.isEmpty() && b.isEmpty()) return 1f
+        if (a.isEmpty() || b.isEmpty()) return 0f
+        val intersection = (a intersect b).size
+        val union = (a union b).size
+        return intersection.toFloat() / union.toFloat()
+    }
+
 }
