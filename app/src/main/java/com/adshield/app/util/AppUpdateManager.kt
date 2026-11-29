@@ -404,6 +404,15 @@ object AppUpdateManager {
                     apkFile.delete()
                     throw IllegalStateException("Downloaded update package is incomplete")
                 }
+                val isZipApk = runCatching {
+                    java.io.RandomAccessFile(apkFile, "r").use { raf ->
+                        raf.readByte() == 0x50.toByte() && raf.readByte() == 0x4B.toByte()
+                    }
+                }.getOrDefault(false)
+                if (!isZipApk) {
+                    apkFile.delete()
+                    throw IllegalStateException("Downloaded file is not a valid APK archive")
+                }
 
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
