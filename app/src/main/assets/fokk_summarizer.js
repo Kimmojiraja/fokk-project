@@ -531,9 +531,34 @@
             if (ytTitle.trim()) ytLines.push(`Video Title: ${ytTitle.trim()}`);
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
             if (ytDesc.trim()) {
-                const cleanDesc = ytDesc.trim().replace(/\s+/g, ' ').slice(0, 1500);
+                const cleanDesc = ytDesc.trim().replace(/\s+/g, ' ').slice(0, 2500);
                 ytLines.push(`Description: ${cleanDesc}`);
             }
+
+            // Extract open transcript panel segments if available on YouTube
+            try {
+                const segNodes = document.querySelectorAll('ytd-transcript-segment-renderer, ytm-transcript-segment-renderer');
+                if (segNodes && segNodes.length > 0) {
+                    const segs = [];
+                    for (let i = 0; i < segNodes.length && segs.join(' ').length < 6000; i++) {
+                        const txt = (segNodes[i].innerText || '').replace(/\s+/g, ' ').trim();
+                        if (txt) segs.push(txt);
+                    }
+                    if (segs.length > 0) {
+                        ytLines.push(`Transcript: ${segs.join(' | ')}`);
+                    }
+                }
+            } catch (_e) {}
+
+            // Fallback: extract video chapters / shortDescription from ytInitialPlayerResponse if present
+            try {
+                const pr = window.ytInitialPlayerResponse;
+                const fullDesc = pr?.videoDetails?.shortDescription;
+                if (fullDesc && fullDesc.length > (ytDesc || '').length) {
+                    ytLines.push(`Full Description: ${fullDesc.replace(/\s+/g, ' ').slice(0, 3500)}`);
+                }
+            } catch (_e) {}
+
             if (ytLines.length > 0) return ytLines;
         }
 

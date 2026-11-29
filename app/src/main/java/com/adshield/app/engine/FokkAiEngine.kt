@@ -585,6 +585,60 @@ object FokkAiEngine {
      * Executes an interactive conversational research query with page metadata,
      * multi-turn chat history, and live web grounding.
      */
+    /**
+     * Selects the most query-relevant chunks of a long webpage/transcript while preserving
+     * the opening context and original document order.
+     */
+    fun selectRelevantPageContext(pageContext: String, query: String, maxChars: Int = 8500): String {
+        if (pageContext.length <= maxChars) return pageContext
+        val paragraphs = pageContext.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-])"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (paragraphs.size <= 3) return pageContext.take(maxChars)
+
+        // Build ~650-char chunks
+        val chunks = mutableListOf<String>()
+        val current = StringBuilder()
+        for (p in paragraphs) {
+            if (current.length + p.length + 2 > 650 && current.isNotEmpty()) {
+                chunks.add(current.toString().trim())
+                current.clear()
+            }
+            if (current.isNotEmpty()) current.append("\n\n")
+            current.append(p)
+        }
+        if (current.isNotEmpty()) chunks.add(current.toString().trim())
+        if (chunks.size <= 2) return pageContext.take(maxChars)
+
+        val queryTerms = query.lowercase(Locale.ROOT)
+            .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
+            .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+            .distinct()
+
+        // Always keep the first 2 chunks (title/intro/metadata)
+        val selectedIndices = linkedSetOf(0, 1)
+        var usedChars = chunks[0].length + chunks[1].length + 4
+
+        val scored = chunks.indices.drop(2).map { idx ->
+            val lower = chunks[idx].lowercase(Locale.ROOT)
+            val hits = queryTerms.sumOf { term ->
+                if (lower.contains(term)) (if (term.length >= 6) 3 else 2) else 0
+            }
+            // Slight boost for structured sections (Transcript:, Description:, headings)
+            val structBonus = if (lower.startsWith("transcript:") || lower.startsWith("###")) 1 else 0
+            idx to (hits + structBonus)
+        }.sortedByDescending { it.second }
+
+        for ((idx, _) in scored) {
+            val len = chunks[idx].length + 4
+            if (usedChars + len > maxChars) continue
+            selectedIndices.add(idx)
+            usedChars += len
+        }
+
+        return selectedIndices.sorted().joinToString("\n\n") { chunks[it] }.take(maxChars)
+    }
+
     suspend fun queryInteractiveResearch(
         context: Context,
         userQuery: String,
@@ -596,7 +650,8 @@ object FokkAiEngine {
         pagePublished: String = "",
         pageUrl: String = "",
         conversationHistory: List<Pair<String, String>> = emptyList(),
-        attachedImageBase64: String? = null
+        attachedImageBase64: String? = null,
+        onPartialText: ((String) -> Unit)? = null
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
         val isCustomKey = hasCustomOrBuildKey(context)
@@ -670,7 +725,8 @@ object FokkAiEngine {
                 if (pagePublished.isNotBlank()) append("Published Date: $pagePublished\n")
                 if (pageUrl.isNotBlank()) append("URL: $pageUrl\n")
                 if (cleanContext.isNotBlank()) {
-                    append("\nPage Content:\n${cleanContext.take(7500)}\n")
+                    val relevantPageContext = selectRelevantPageContext(cleanContext, userQuery, 8500)
+                    append("\nPage Content:\n$relevantPageContext\n")
                 }
             } else {
                 append("CONTEXT: The user is asking an open-domain web / knowledge question.\n\n")
@@ -724,7 +780,8 @@ object FokkAiEngine {
             conversationHistory = conversationHistory,
             attachedImageBase64 = attachedImageBase64,
             isCustomKey = isCustomKey,
-            explicitCustomKey = userCustomKey
+            explicitCustomKey = userCustomKey,
+            onPartialText = onPartialText
         )
 
         val cleanAnswer = if (rawAnswer.isNotBlank()) {
@@ -843,7 +900,8 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         attachedImageBase64: String? = null,
         isCustomKey: Boolean = false,
-        explicitCustomKey: String = ""
+        explicitCustomKey: String = "",
+        onPartialText: ((String) -> Unit)? = null
     ): String {
         lastInferenceFailureReason = InferenceFailureReason.NONE
 
@@ -856,7 +914,8 @@ object FokkAiEngine {
                 userQuery = userQuery,
                 conversationHistory = conversationHistory,
                 attachedImageBase64 = attachedImageBase64,
-                isCustomKey = isCustomKey
+                isCustomKey = isCustomKey,
+                onPartialText = onPartialText
             )
             if (singleResp.isNotBlank()) return singleResp
         }
@@ -894,7 +953,8 @@ object FokkAiEngine {
                 conversationHistory = conversationHistory,
                 disableReasoning = slot.disableReasoning,
                 attachedImageBase64 = if (slot.supportsVision) attachedImageBase64 else null,
-                isOpenRouter = slot.isOpenRouter
+                isOpenRouter = slot.isOpenRouter,
+                onPartialText = onPartialText
             )
             if (resp.isNotBlank()) {
                 lastUsedProviderLabel = slot.label
@@ -915,13 +975,23 @@ object FokkAiEngine {
         return ""
     }
 
+    private fun emitStreamPreview(rawAccumulated: String, onPartialText: ((String) -> Unit)?) {
+        if (onPartialText == null) return
+        val noThink = rawAccumulated.replace(Regex("(?s)<think>.*?(?:</think>|$)"), "")
+        val bodyOnly = noThink.split(Regex("""(?im)^\s*\*{0,2}SUGGESTED[_ -]?FOLLOWUPS\*{0,2}\s*:?"""))[0].trim()
+        if (bodyOnly.isNotBlank()) {
+            onPartialText(bodyOnly)
+        }
+    }
+
     private fun querySingleProviderKey(
         key: String,
         systemPrompt: String,
         userQuery: String,
         conversationHistory: List<Pair<String, String>>,
         attachedImageBase64: String?,
-        isCustomKey: Boolean
+        isCustomKey: Boolean,
+        onPartialText: ((String) -> Unit)? = null
     ): String {
         if (key.startsWith("AIza", ignoreCase = true)) {
             for (model in GEMINI_MODELS) {
@@ -931,7 +1001,8 @@ object FokkAiEngine {
                     userQuery = userQuery,
                     conversationHistory = conversationHistory,
                     model = model,
-                    attachedImageBase64 = attachedImageBase64
+                    attachedImageBase64 = attachedImageBase64,
+                    onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Google Gemini · $model"
@@ -953,7 +1024,8 @@ object FokkAiEngine {
                     conversationHistory = conversationHistory,
                     disableReasoning = false,
                     attachedImageBase64 = null,
-                    isOpenRouter = false
+                    isOpenRouter = false,
+                    onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Groq · $model"
@@ -975,7 +1047,8 @@ object FokkAiEngine {
                     conversationHistory = conversationHistory,
                     disableReasoning = false,
                     attachedImageBase64 = attachedImageBase64,
-                    isOpenRouter = false
+                    isOpenRouter = false,
+                    onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "GitHub · $model"
@@ -1003,7 +1076,8 @@ object FokkAiEngine {
                 conversationHistory = conversationHistory,
                 disableReasoning = disableReasoning,
                 attachedImageBase64 = attachedImageBase64,
-                isOpenRouter = true
+                isOpenRouter = true,
+                onPartialText = onPartialText
             )
             if (resp.isNotBlank()) {
                 lastUsedProviderLabel = "OpenRouter · $model"
@@ -1024,10 +1098,16 @@ object FokkAiEngine {
         userQuery: String,
         conversationHistory: List<Pair<String, String>> = emptyList(),
         model: String = "gemini-2.5-flash",
-        attachedImageBase64: String? = null
+        attachedImageBase64: String? = null,
+        onPartialText: ((String) -> Unit)? = null
     ): Pair<String, Boolean> {
         return try {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            val useStream = onPartialText != null
+            val endpoint = if (useStream) {
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:streamGenerateContent?alt=sse"
+            } else {
+                "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+            }
             val contents = JSONArray()
 
             conversationHistory.takeLast(6).forEach { (q, a) ->
@@ -1082,13 +1162,38 @@ object FokkAiEngine {
                 conn.outputStream.use { it.write(body) }
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_OK) {
-                    val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                    val root = JSONObject(resp)
-                    val candidates = root.optJSONArray("candidates") ?: return Pair("", false)
-                    if (candidates.length() == 0) return Pair("", false)
-                    val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return Pair("", false)
-                    if (parts.length() == 0) return Pair("", false)
-                    val text = parts.getJSONObject(0).optString("text", "")
+                    val text = if (useStream) {
+                        val acc = StringBuilder()
+                        conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                            var line: String?
+                            while (reader.readLine().also { line = it } != null) {
+                                val trimmed = line?.trim().orEmpty()
+                                if (!trimmed.startsWith("data:")) continue
+                                val payload = trimmed.removePrefix("data:").trim()
+                                if (payload.isEmpty() || payload == "[DONE]") continue
+                                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                                val cands = chunk.optJSONArray("candidates") ?: continue
+                                if (cands.length() == 0) continue
+                                val parts = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: continue
+                                for (i in 0 until parts.length()) {
+                                    val piece = parts.getJSONObject(i).optString("text", "")
+                                    if (piece.isNotEmpty()) {
+                                        acc.append(piece)
+                                        emitStreamPreview(acc.toString(), onPartialText)
+                                    }
+                                }
+                            }
+                        }
+                        acc.toString()
+                    } else {
+                        val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                        val root = JSONObject(resp)
+                        val candidates = root.optJSONArray("candidates") ?: return Pair("", false)
+                        if (candidates.length() == 0) return Pair("", false)
+                        val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return Pair("", false)
+                        if (parts.length() == 0) return Pair("", false)
+                        parts.getJSONObject(0).optString("text", "")
+                    }
                     val cleaned = sanitizeLlmOutput(text)
                     if (cleaned.isNotBlank()) {
                         lastInferenceFailureReason = InferenceFailureReason.NONE
@@ -1129,9 +1234,11 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         disableReasoning: Boolean = true,
         attachedImageBase64: String? = null,
-        isOpenRouter: Boolean = true
+        isOpenRouter: Boolean = true,
+        onPartialText: ((String) -> Unit)? = null
     ): Triple<String, Int, String> {
         return try {
+            val useStream = onPartialText != null
             val messages = JSONArray().apply {
                 put(JSONObject().apply {
                     put("role", "system")
@@ -1173,6 +1280,7 @@ object FokkAiEngine {
                 put("model", model)
                 put("max_tokens", 2800)
                 put("temperature", 0.05)
+                if (useStream) put("stream", true)
                 if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
                 }
@@ -1182,7 +1290,7 @@ object FokkAiEngine {
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Accept", if (useStream) "text/event-stream" else "application/json")
                 if (apiKey.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $apiKey")
                 }
@@ -1200,14 +1308,47 @@ object FokkAiEngine {
                 conn.outputStream.use { it.write(body) }
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_OK) {
-                    val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                    val json = runCatching { JSONObject(resp) }.getOrNull() ?: return Triple("", 502, "Non-JSON response")
-                    val choices = json.optJSONArray("choices") ?: return Triple("", code, "")
-                    if (choices.length() == 0) return Triple("", code, "")
-                    val message = choices.getJSONObject(0).optJSONObject("message") ?: return Triple("", code, "")
-
-                    val rawContent = message.optString("content", "").trim()
-                    val text = if (rawContent.isNotBlank() && rawContent != "null") rawContent else ""
+                    val text = if (useStream) {
+                        val acc = StringBuilder()
+                        val rawFallback = StringBuilder()
+                        conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                            var line: String?
+                            while (reader.readLine().also { line = it } != null) {
+                                val rawLine = line ?: continue
+                                rawFallback.append(rawLine).append('\n')
+                                val trimmed = rawLine.trim()
+                                if (!trimmed.startsWith("data:")) continue
+                                val payload = trimmed.removePrefix("data:").trim()
+                                if (payload.isEmpty() || payload == "[DONE]") continue
+                                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                                val choices = chunk.optJSONArray("choices") ?: continue
+                                if (choices.length() == 0) continue
+                                val c0 = choices.getJSONObject(0)
+                                val delta = c0.optJSONObject("delta") ?: c0.optJSONObject("message") ?: continue
+                                val piece = delta.optString("content", "")
+                                if (piece.isNotEmpty() && piece != "null") {
+                                    acc.append(piece)
+                                    emitStreamPreview(acc.toString(), onPartialText)
+                                }
+                            }
+                        }
+                        if (acc.isNotEmpty()) {
+                            acc.toString()
+                        } else {
+                            // Some providers ignore stream=true and return standard JSON
+                            val json = runCatching { JSONObject(rawFallback.toString()) }.getOrNull()
+                            val rawContent = json?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content", "")?.trim().orEmpty()
+                            if (rawContent != "null") rawContent else ""
+                        }
+                    } else {
+                        val resp = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                        val json = runCatching { JSONObject(resp) }.getOrNull() ?: return Triple("", 502, "Non-JSON response")
+                        val choices = json.optJSONArray("choices") ?: return Triple("", code, "")
+                        if (choices.length() == 0) return Triple("", code, "")
+                        val message = choices.getJSONObject(0).optJSONObject("message") ?: return Triple("", code, "")
+                        val rawContent = message.optString("content", "").trim()
+                        if (rawContent.isNotBlank() && rawContent != "null") rawContent else ""
+                    }
                     if (text.isBlank() || text == "null") {
                         Triple("", code, "")
                     } else {

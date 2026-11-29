@@ -16529,6 +16529,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     val attachPage = !isInternalOrHomePage && isReferentialQuery
+                    var hasReceivedStreamChunk = false
+                    var lastStreamUiUpdateMs = 0L
+                    var liveStreamTv: TextView? = null
                     val (answer, followUps) = FokkAiEngine.queryInteractiveResearch(
                         context = this@MediaHubActivity,
                         userQuery = cleanQuery,
@@ -16540,7 +16543,42 @@ open class MediaHubActivity : AppCompatActivity() {
                         pagePublished = if (attachPage) pagePublished else "",
                         pageUrl = if (attachPage) activeUrl else "",
                         conversationHistory = historySnapshot,
-                        attachedImageBase64 = base64Img
+                        attachedImageBase64 = base64Img,
+                        onPartialText = { partial ->
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastStreamUiUpdateMs >= 65L) {
+                                lastStreamUiUpdateMs = nowMs
+                                runOnUiThread {
+                                    if (!sheetDialog.isShowing) return@runOnUiThread
+                                    if (!hasReceivedStreamChunk) {
+                                        hasReceivedStreamChunk = true
+                                        pulseAnim.cancel()
+                                        while (turnContainer.childCount > 1) {
+                                            turnContainer.removeViewAt(turnContainer.childCount - 1)
+                                        }
+                                        val streamLogo = ImageView(this@MediaHubActivity).apply {
+                                            val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
+                                            setImageResource(currentAiLogo)
+                                            imageTintList = null
+                                            layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
+                                                bottomMargin = (6 * density).toInt()
+                                            }
+                                            scaleType = ImageView.ScaleType.FIT_CENTER
+                                        }
+                                        val tv = TextView(this@MediaHubActivity).apply {
+                                            setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
+                                            textSize = 14.5f
+                                            setLineSpacing(6 * density, 1.0f)
+                                        }
+                                        turnContainer.addView(streamLogo)
+                                        turnContainer.addView(tv)
+                                        liveStreamTv = tv
+                                    }
+                                    liveStreamTv?.text = formatMarkdownToSpanned(partial)
+                                    scrollChatToBottomIfNearEnd(smooth = false)
+                                }
+                            }
+                        }
                     )
 
                     chatHistory.add(Pair(cleanQuery, answer))
@@ -16608,7 +16646,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 pageSourceUrl = activeUrl,
                                 searchSources = searchSources,
                                 followUps = followUps,
-                                animate = true
+                                animate = !hasReceivedStreamChunk
                             )
                         }
                     }
