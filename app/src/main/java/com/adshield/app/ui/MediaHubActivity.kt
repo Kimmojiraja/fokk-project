@@ -21017,7 +21017,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 var matchStateFilter = "all" // "all", "in", "post", "pre"
 
-                renderMatchesList = {
+                renderMatchesList = renderMatches@{
                     tabsScroll.visibility = View.VISIBLE
                     customizeBtn.visibility = View.VISIBLE
                     listContainer.removeAllViews()
@@ -21100,12 +21100,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             val stJson = kotlinx.coroutines.withContext(Dispatchers.IO) {
                                 var sc: java.net.HttpURLConnection? = null
                                 try {
-                                    sc = (java.net.URL("$standingsUrl?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
+                                    val conn = (java.net.URL("$standingsUrl?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
                                         connectTimeout = 6000; readTimeout = 6000
                                         useCaches = false
                                         setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                     }
-                                    if (sc.responseCode == 200) JSONObject(sc.inputStream.bufferedReader().use { it.readText() }) else null
+                                    sc = conn
+                                    if (conn.responseCode == 200) JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) else null
                                 } catch (_: Exception) { null } finally { runCatching { sc?.disconnect() } }
                             }
                             if (!dialog.isShowing || matchStateFilter != "standings") return@launch
@@ -21283,7 +21284,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 })
                             }
                         }
-                        return@renderMatchesList
+                        return@renderMatches
                     }
 
                     val filteredEvents = when (matchStateFilter) {
