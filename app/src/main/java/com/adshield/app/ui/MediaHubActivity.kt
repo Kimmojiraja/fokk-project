@@ -20237,11 +20237,24 @@ open class MediaHubActivity : AppCompatActivity() {
                         fetchLiveCricketEvents()
                     } else {
                         val fmt = java.text.SimpleDateFormat("yyyyMMdd", Locale.US)
-                        val calStart = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -5) }
-                        val calEnd = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 3) }
-                        val dateRangeUrl = "$endpoint?dates=${fmt.format(calStart.time)}-${fmt.format(calEnd.time)}&_ts=${System.currentTimeMillis()}"
-                        val ranged = fetchEventsFromUrl(dateRangeUrl)
-                        if (ranged.isNotEmpty()) ranged else fetchEventsFromUrl("$endpoint?_ts=${System.currentTimeMillis()}")
+                        val ts = System.currentTimeMillis()
+                        val urls = mutableListOf("$endpoint?_ts=$ts")
+                        for (offset in listOf(-1, -2, -3, 1)) {
+                            val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, offset) }
+                            urls.add("$endpoint?dates=${fmt.format(cal.time)}&_ts=$ts")
+                        }
+                        val lists = urls.map { u ->
+                            async { fetchEventsFromUrl(u) }
+                        }.awaitAll()
+                        val seenIds = HashSet<String>()
+                        val merged = mutableListOf<JSONObject>()
+                        for (lst in lists) {
+                            for (ev in lst) {
+                                val id = ev.optString("id", "").ifBlank { ev.optString("name", "") }
+                                if (id.isBlank() || seenIds.add(id)) merged.add(ev)
+                            }
+                        }
+                        merged
                     }
                     // Sort: Live ("in") first, Recent ("post") second (newest first), Upcoming ("pre") third
                     rawList.sortedWith(Comparator { a, b ->
