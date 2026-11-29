@@ -1157,7 +1157,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     "uk" -> when (normCat) {
                         "sports" -> listOf(
                             NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("BBC Football", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports"),
+                            NewsFeedSource("BBC Cricket", "https://feeds.bbci.co.uk/sport/cricket/rss.xml", "sports"),
+                            NewsFeedSource("BBC F1", "https://feeds.bbci.co.uk/sport/formula1/rss.xml", "sports"),
+                            NewsFeedSource("BBC Tennis", "https://feeds.bbci.co.uk/sport/tennis/rss.xml", "sports"),
                             NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
                             NewsFeedSource("The Guardian", "https://www.theguardian.com/uk/sport/rss", "sports")
                         )
                         "lifestyle" -> listOf(
@@ -1204,9 +1209,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     "in" -> when (normCat) {
                         "sports" -> listOf(
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
                             NewsFeedSource("NDTV Sports", "https://feeds.feedburner.com/ndtvsports-latest", "sports"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/sport/feeder/default.rss", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("BBC Cricket", "https://feeds.bbci.co.uk/sport/cricket/rss.xml", "sports"),
+                            NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
                         )
                         "lifestyle" -> listOf(
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/life-and-style/feeder/default.rss", "lifestyle"),
@@ -1383,6 +1392,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         "sports" -> listOf(
                             NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
                             NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
+                            NewsFeedSource("BBC Cricket", "https://feeds.bbci.co.uk/sport/cricket/rss.xml", "sports"),
+                            NewsFeedSource("BBC F1", "https://feeds.bbci.co.uk/sport/formula1/rss.xml", "sports"),
+                            NewsFeedSource("BBC Tennis", "https://feeds.bbci.co.uk/sport/tennis/rss.xml", "sports"),
                             NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
                             NewsFeedSource("The Guardian", "https://www.theguardian.com/sport/rss", "sports")
                         )
@@ -21353,11 +21366,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                         "yyyy-MM-dd'T'HH:mm:ss"
                                     )
                                     for (pat in patterns) {
-                                        runCatching {
+                                        val parsed = runCatching {
                                             val sdf = java.text.SimpleDateFormat(pat, Locale.US)
                                             if (pat.endsWith("'Z'")) sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
-                                            return sdf.parse(raw.trim())?.time ?: continue
-                                        }
+                                            sdf.parse(raw.trim())
+                                        }.getOrNull()
+                                        if (parsed != null) return parsed.time
                                     }
                                     return 0L
                                 }
@@ -21378,14 +21392,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                     var nc: java.net.HttpURLConnection? = null
                                     try {
                                         val sep = if (rssUrl.contains("?")) "&" else "?"
-                                        nc = (java.net.URL("$rssUrl${sep}_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
+                                        val conn = (java.net.URL("$rssUrl${sep}_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
                                             connectTimeout = 5500; readTimeout = 5500; useCaches = false
                                             setRequestProperty("Cache-Control", "no-cache")
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
-                                        if (nc.responseCode == 200) {
+                                        nc = conn
+                                        if (conn.responseCode == 200) {
                                             val parser = android.util.Xml.newPullParser()
-                                            parser.setInput(nc.inputStream, null)
+                                            parser.setInput(conn.inputStream, null)
                                             var inItem = false; var t = ""; var l = ""; var d = ""; var p = ""; var srcAttr = ""; var imgUrl = ""
                                             var evType = parser.eventType
                                             while (evType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && items.size < limit) {
@@ -21439,13 +21454,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val items = mutableListOf<SportNewsItem>()
                                     var nc: java.net.HttpURLConnection? = null
                                     try {
-                                        nc = (java.net.URL("$apiUrl?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
+                                        val conn = (java.net.URL("$apiUrl?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
                                             connectTimeout = 5500; readTimeout = 5500; useCaches = false
                                             setRequestProperty("Cache-Control", "no-cache")
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
-                                        if (nc.responseCode == 200) {
-                                            val arr = JSONObject(nc.inputStream.bufferedReader().use { it.readText() }).optJSONArray("articles")
+                                        nc = conn
+                                        if (conn.responseCode == 200) {
+                                            val arr = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("articles")
                                             if (arr != null) {
                                                 for (i in 0 until minOf(arr.length(), 15)) {
                                                     val a = arr.getJSONObject(i)

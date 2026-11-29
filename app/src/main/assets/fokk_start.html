@@ -8068,7 +8068,17 @@
             const lower = src.toLowerCase();
 
             if (lower.includes('bbc')) {
-                return `<span class="source-brand-badge"><span class="bbc-blocks"><span class="bbc-block">B</span><span class="bbc-block">B</span><span class="bbc-block">C</span></span><span class="brand-name">BBC News</span></span>`;
+                const bbcLabel = lower.includes('sport') || lower.includes('cricket') || lower.includes('football') || lower.includes('f1') || lower.includes('tennis') ? 'BBC Sport' : 'BBC News';
+                return `<span class="source-brand-badge"><span class="bbc-blocks"><span class="bbc-block">B</span><span class="bbc-block">B</span><span class="bbc-block">C</span></span><span class="brand-name">${bbcLabel}</span></span>`;
+            }
+            if (lower.includes('espncricinfo') || lower.includes('cricinfo')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0369A1;color:#FFFFFF;">EC</span><span class="brand-name">ESPNcricinfo</span></span>`;
+            }
+            if (lower.includes('espn')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#CC0000;color:#FFFFFF;">ESPN</span><span class="brand-name">ESPN</span></span>`;
+            }
+            if (lower.includes('sky sports')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0284C7;color:#FFFFFF;">SKY</span><span class="brand-name">Sky Sports</span></span>`;
             }
             if (lower.includes('abc news') || lower === 'abc') {
                 return `<span class="source-brand-badge"><span class="abc-roundel">abc</span><span class="brand-name">ABC News</span></span>`;
