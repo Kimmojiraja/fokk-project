@@ -20924,11 +20924,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                     try {
                                         // Extract league segment from endpoint e.g. "/cricket/8676/scoreboard" → "/cricket/8676"
                                         val leagueSeg = endpoint.substringBefore("/scoreboard")
-                                        sc = (java.net.URL("$leagueSeg/summary?event=$eventId").openConnection() as java.net.HttpURLConnection).apply {
+                                        val conn = (java.net.URL("$leagueSeg/summary?event=$eventId").openConnection() as java.net.HttpURLConnection).apply {
                                             connectTimeout = 7000; readTimeout = 7000
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
-                                        if (sc.responseCode == 200) JSONObject(sc.inputStream.bufferedReader().use { it.readText() }) else null
+                                        sc = conn
+                                        if (conn.responseCode == 200) JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) else null
                                     } catch (_: Exception) { null } finally { runCatching { sc?.disconnect() } }
                                 }
                                 if (cricSummary == null || !dialog.isShowing) return@launch
@@ -21236,11 +21237,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             val summaryJson = kotlinx.coroutines.withContext(Dispatchers.IO) {
                                 var sc: java.net.HttpURLConnection? = null
                                 try {
-                                    sc = (java.net.URL(summaryUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                    val conn = (java.net.URL(summaryUrl).openConnection() as java.net.HttpURLConnection).apply {
                                         connectTimeout = 6000; readTimeout = 6000
                                         setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                     }
-                                    if (sc.responseCode == 200) JSONObject(sc.inputStream.bufferedReader().use { it.readText() }) else null
+                                    sc = conn
+                                    if (conn.responseCode == 200) JSONObject(conn.inputStream.bufferedReader().use { it.readText() }) else null
                                 } catch (_: Exception) { null } finally { runCatching { sc?.disconnect() } }
                             }
                             if (summaryJson == null || !dialog.isShowing) return@launch
