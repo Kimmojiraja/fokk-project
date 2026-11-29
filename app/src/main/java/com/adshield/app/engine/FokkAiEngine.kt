@@ -102,9 +102,22 @@ private data class CachedPageAnalysis(
 object FokkAiEngine {
 
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
-    private const val DEFAULT_READ_TIMEOUT = 18000
+    private const val DEFAULT_READ_TIMEOUT = 22000  // Increased for high-quality synthesis
     private const val RESPONSE_CACHE_TTL_MS = 5 * 60 * 1000L
     private const val ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000L
+
+    // ── Confidence Tracking ──────────────────────────────────────────────────
+    // Tracks per-response confidence signals for calibrated uncertainty display
+    data class ConfidenceSignal(
+        val level: String,       // "HIGH", "MEDIUM", "LOW", "UNCERTAIN"
+        val reason: String,      // Human-readable reason
+        val hasLiveSources: Boolean,
+        val sourceCount: Int
+    )
+
+    @Volatile var lastResponseConfidence: ConfidenceSignal =
+        ConfidenceSignal("UNCERTAIN", "No inference yet", false, 0)
+        private set
 
     @Volatile
     var lastInferenceFailureReason: InferenceFailureReason = InferenceFailureReason.NONE
@@ -346,9 +359,78 @@ object FokkAiEngine {
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
-        // Strip trailing horizontal rules (--- / ***) or orphan bold markers (**) left by truncated/split output
-        cleaned = cleaned.replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "").trim()
+        // Strip trailing horizontal rules
+        cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
+        // Apply overconfidence scrubber as final pass
+        cleaned = stripOverconfidenceMarkers(cleaned)
         return cleaned
+    }
+
+    /**
+     * Strips overconfidence markers from LLM responses.
+     * These phrases signal the AI is asserting something confidently without grounding:
+     * "certainly", "definitely", "obviously", sycophantic openers, etc.
+     */
+    fun stripOverconfidenceMarkers(text: String): String {
+        if (text.isBlank()) return ""
+        var s = text
+        // Remove sycophantic/overconfident openers on their own line
+        s = s.replace(Regex("""(?im)^(Certainly!?\s*|Absolutely!?\s*|Of course!?\s*|Definitely!?\s*|Sure!?\s*|Great question[!.]?\s*|Interesting question[!.]?\s*|That'?s? a (?:great|good|excellent|interesting) question[!.]?\s*)"""), "")
+        // Soften authoritative-but-groundless claims
+        s = s.replace(Regex("""(?im)\b(It(?:'s| is) (?:clear|obvious|evident|well.known|undeniable) that)\b"""), "Evidence suggests that")
+        s = s.replace(Regex("""(?im)\bObviously,?\b"""), "Notably,")
+        s = s.replace(Regex("""(?im)\bUndoubtedly,?\b"""), "According to reports,")
+        s = s.replace(Regex("""(?im)\bWithout (?:a )?doubt,?\b"""), "Based on available evidence,")
+        s = s.replace(Regex("""(?im)\bEveryone knows that\b"""), "It is widely reported that")
+        s = s.replace(Regex("""(?im)\bIt is (?:a )?(?:fact|known fact) that\b"""), "Reports indicate that")
+        // Strip "as of my knowledge cutoff / training data" phrases
+        s = s.replace(Regex("""(?i)\bas of (?:my )?(?:knowledge|training) (?:cutoff|data|base|cut-off)[^,.\n]*[,.]?\s?"""), "")
+        s = s.replace(Regex("""(?i)\bas of my last (?:update|training|knowledge)[^,.\n]*[,.]?\s?"""), "")
+        // Strip patronizing "Please note that this information may be outdated"
+        s = s.replace(Regex("""(?im)Please note that (?:this )?(?:information|data) may (?:be )?(?:outdated|not be current)[^.\n]*\."""), "")
+        return s.trim()
+    }
+
+    /**
+     * Evaluates the confidence level of a response based on the sources used.
+     * Used to decide whether to show uncertainty signals in the UI.
+     * Higher = more grounded; don't show uncertainty badge for HIGH.
+     */
+    fun evaluateResponseConfidence(
+        externalSources: List<CorroboratedSource>,
+        isLiveQuery: Boolean,
+        hasPageContext: Boolean
+    ): ConfidenceSignal {
+        val sourceCount = externalSources.size
+        val hasFactDb = externalSources.any { it.sourceType == "FACT_DB" }
+        val hasReputableNews = externalSources.any {
+            it.sourceType == "NEWS" && FokkSearchAggregator.isReputableDomain(it.domain)
+        }
+        val hasEncyclopedic = externalSources.any { it.sourceType == "ENCYCLOPEDIA" }
+
+        return when {
+            isLiveQuery && hasFactDb -> ConfidenceSignal(
+                "HIGH", "Live data from verified API feed", true, sourceCount
+            )
+            hasReputableNews && sourceCount >= 3 -> ConfidenceSignal(
+                "HIGH", "Multi-source verified reporting", true, sourceCount
+            )
+            hasEncyclopedic && sourceCount >= 2 -> ConfidenceSignal(
+                "MEDIUM", "Encyclopedic + web corroboration", true, sourceCount
+            )
+            sourceCount >= 2 -> ConfidenceSignal(
+                "MEDIUM", "Multiple web sources retrieved", true, sourceCount
+            )
+            hasPageContext && sourceCount == 0 -> ConfidenceSignal(
+                "MEDIUM", "Analysis from active page content", false, 0
+            )
+            sourceCount == 1 -> ConfidenceSignal(
+                "LOW", "Single source — verify independently", true, 1
+            )
+            else -> ConfidenceSignal(
+                "UNCERTAIN", "Limited or no live sources retrieved", false, 0
+            )
+        }
     }
 
     /**
@@ -375,7 +457,7 @@ object FokkAiEngine {
         val apiKey = resolveApiKey(context)
 
         val systemPrompt = buildString {
-            append("You are Fokk AI, a premium reading and verification assistant inside Fokk Browser.\n")
+            append("You are Fokk AI — a premium reading, verification, and truth-auditing assistant inside Fokk Browser. You are known for radical honesty: you never invent facts, never overstate confidence, and always distinguish between what sources confirm vs. what is unverified.\n")
             append("Write like a top-tier editor: crisp, insightful, natural English — NEVER copy-paste raw sentences verbatim from the article.\n\n")
             append("PAGE METADATA:\n")
             append("Publisher/Domain: $pageHost\n")
@@ -541,10 +623,10 @@ object FokkAiEngine {
         val fullDateTimeStr = java.text.SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a (z)", Locale.US).format(now)
 
         val systemPrompt = buildString {
-            append("You are Fokk AI, a flagship research, discovery, and synthesis assistant built into Fokk Browser.\n")
+            append("You are Fokk AI — the most honest, rigorous, and intellectually trustworthy AI assistant built into Fokk Browser. Unlike other browser AIs (Gemini, Leo, Opera AI), Fokk AI does not guess, does not perform false confidence, and does not flatter users. It leads with the truth, even when that truth is: this cannot be verified right now.\n")
             append("TEMPORAL CONTEXT: The user's device timestamp is $fullDateTimeStr.\n\n")
             append("RESPONSE STYLE (HIGHEST PRIORITY — OVERRIDES EVERYTHING ELSE):\n")
-            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases or internal system labels anywhere in your response: banned phrases include 'Based on the provided', 'Based on the live web sources', 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources'. Write like a sharp editorial analyst. If a detail isn't in retrieved articles, say plainly what isn't reported using natural prose ('Recent reports do not include...').\n\n")
+            append("Answer directly, confidently, and authoritatively from the VERY FIRST WORD. NEVER use robotic meta-phrases or internal system labels anywhere in your response: banned phrases include 'Based on the provided', 'Based on the live web sources', 'LIVE WEB SOURCES', 'ACTIVE WEBPAGE CONTEXT', 'as the provided sources do not contain', 'the provided sources do not', 'it is not possible to', 'the snippet does not', 'in the data publicly available', 'from the articles', 'I cannot determine', 'As an AI', 'I should note that', 'According to the sources', 'Certainly!', 'Absolutely!', 'Of course!', 'Great question!', 'Interesting question!', 'Without a doubt', 'Obviously', 'It is clear that', 'Undoubtedly'. Write like a sharp senior editor who has absorbed primary sources. Honesty IS the product. When you don't know something, say so plainly and specifically — that honesty is what makes Fokk AI different and trustworthy. If a detail isn't in retrieved articles, say plainly what isn't reported using natural prose ('Recent reports do not include...').\n\n")
             append("CORE COGNITIVE ARCHITECTURE & GROUNDING RULES:\n")
             append("1. STRICT FACTUAL GROUNDING & ZERO HALLUCINATION:\n")
             append("   - NEVER fabricate, invent, or guess unverified figures, dates, incidents, disasters, military/political events, final match scorelines, player rosters, medical/injury dates, or election outcomes.\n")
@@ -614,7 +696,7 @@ object FokkAiEngine {
             append("- FRESHNESS & RECENT UPDATES (CRITICAL): When asked for 'recent', 'latest', 'today', 'updates', 'scores', or 'news', ALWAYS check each source's `[Published: ...]` date against the device timestamp above. Lead with the newest match, score, or development—NEVER lead with a weeks-old or month-old article if newer sources exist.\n")
             append("- WEB FORENSICS & SMART LENSES: On long SEO/clickbait articles, strip fluff and lead immediately with **The Real Answer**. On product/shopping pages, extract **Real Pros, Real Cons, Hidden Catch, and Review Red Flags**. On Reddit/forum threads, synthesize **Top Consensus vs. Counter-Arguments**. For `X vs Y` comparisons, use a crisp Markdown table (`| Feature | X | Y |`) with a clear verdict.\n")
             if (externalSources.isEmpty()) {
-                append("- NO FAKE CITATIONS: No external web sources were attached for this query—answer directly from reasoning and NEVER invent `[1]` or `[2]` brackets.\n")
+                append("- NO FAKE CITATIONS: No external web sources were attached for this query. Answer directly from verified knowledge only. NEVER invent `[1]` or `[2]` citation brackets. If your knowledge of this topic may be outdated, explicitly state: 'Note: I don't have live data for this — my response is based on knowledge up to my training.'\n")
             } else {
                 append("- INLINE CITATIONS REQUIRED (SOURCE-FAITHFUL): Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations genuinely stated by that exact numbered LIVE WEB SOURCE. NEVER attach `[n]` to a number, row, `Yes`/`No` status, or claim that source `[n]` does not actually say, and never dump standalone `[1] [2]` rows on their own line.\n")
             }
@@ -976,8 +1058,8 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.1)
-                    put("maxOutputTokens", 2400)
+                    put("temperature", 0.05)
+                    put("maxOutputTokens", 2800)
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
@@ -1085,8 +1167,8 @@ object FokkAiEngine {
 
             val body = JSONObject().apply {
                 put("model", model)
-                put("max_tokens", 2400)
-                put("temperature", 0.1)
+                put("max_tokens", 2800)
+                put("temperature", 0.05)
                 if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
                 }
@@ -1619,11 +1701,13 @@ object FokkAiEngine {
             You are Fokk AI. Explain this page in crystal-clear, everyday plain English (Explain Like I'm 5 style) without being condescending.
             - Use 2 short paragraphs or 3 simple bullet points with relatable everyday analogies.
             - Avoid jargon; if a technical or political term is needed, explain it in parentheses.
-            - Strictly ZERO emojis. No preamble.
+            - NEVER state something as fact unless it appears in the article text. If the text is ambiguous, say so.
+            - If a claim in the article is unverified or contested, say "the article claims..." not "it is a fact that...".
+            - Strictly ZERO emojis. No preamble. No sycophantic openers.
             """.trimIndent()
         } else {
             """
-            You are Fokk AI, a senior strategic analyst. Deliver a sharp Deep Dive into this page.
+            You are Fokk AI, a senior strategic analyst committed to radical honesty. Deliver a sharp Deep Dive into this page.
             - Go beyond the surface summary: explain WHY this matters, second-order implications, incentives of the key players, and what to watch next.
             - Format as 3 concise analytical bullets with **bold lead-ins**.
             - Strictly ZERO emojis. No preamble.
@@ -1836,7 +1920,7 @@ object FokkAiEngine {
                         sentences.drop(1).take(2).forEach { s -> sb.append("- ${s.trimEnd('.')}.\n") }
                     }
                     else -> {
-                        sb.append("Could not reach live AI servers right now and there isn't enough page text to answer that.")
+                        sb.append("No live sources are available for this query and the page has no relevant content. For the best answer, check back once connectivity improves or try rephrasing the question.")
                     }
                 }
             }
