@@ -1999,13 +1999,13 @@ object FokkSearchAggregator {
      * This prevents the AI from citing the same Reuters wire story five times
      * under different outlet mastheads.
      *
-     * @param results   List of SearchResult objects to deduplicate
+     * @param results   List of CorroboratedSource objects to deduplicate
      * @return  Deduplicated list, order preserved for the surviving entries
      */
-    fun deduplicateByTitle(results: List<SearchResult>): List<SearchResult> {
+    fun deduplicateByTitle(results: List<CorroboratedSource>): List<CorroboratedSource> {
         if (results.size <= 1) return results
 
-        val kept = mutableListOf<SearchResult>()
+        val kept = mutableListOf<CorroboratedSource>()
         val removed = mutableSetOf<Int>()
 
         for (i in results.indices) {
@@ -2017,21 +2017,21 @@ object FokkSearchAggregator {
                 val candidate = results[j]
 
                 // Skip if same domain — domain dedup handles that
-                val domainI = extractDomain(winner.url)
-                val domainJ = extractDomain(candidate.url)
+                val domainI = winner.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                val domainJ = candidate.domain.lowercase(Locale.ROOT).removePrefix("www.")
                 if (domainI == domainJ) continue
 
                 val similarity = titleJaccard(winner.title, candidate.title)
                 if (similarity >= 0.70f) {
                     // Pick the higher-reputation one
-                    val winnerRep = REPUTABLE_DOMAINS.contains(domainI)
-                    val candidateRep = REPUTABLE_DOMAINS.contains(domainJ)
+                    val winnerRep = isReputableDomain(domainI)
+                    val candidateRep = isReputableDomain(domainJ)
 
                     winner = when {
                         winnerRep && !candidateRep -> winner
                         !winnerRep && candidateRep -> candidate
                         // Both reputable or neither: keep longer snippet
-                        (candidate.snippet?.length ?: 0) > (winner.snippet?.length ?: 0) -> candidate
+                        candidate.snippet.length > winner.snippet.length -> candidate
                         else -> winner
                     }
                     removed.add(j)

@@ -130,7 +130,7 @@ class FokkMeshHealthMonitor(
             rapidWindowRequests.add(Pair(now, success))
             // Prune entries older than RAPID_FAILURE_WINDOW_MS
             while (rapidWindowRequests.isNotEmpty() &&
-                now - rapidWindowRequests.peek().first > RAPID_FAILURE_WINDOW_MS) {
+                now - rapidWindowRequests.first().first > RAPID_FAILURE_WINDOW_MS) {
                 rapidWindowRequests.poll()
             }
         }

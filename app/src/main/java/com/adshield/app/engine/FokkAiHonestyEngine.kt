@@ -38,16 +38,16 @@ object FokkAiHonestyEngine {
      *   - Level is LOW  → answer has very few corroborating signals
      *   - Level is UNCERTAIN → model hedging detected ("may", "might", "could be")
      */
-    fun shouldShowUncertaintyBadge(signal: ConfidenceSignal): Boolean {
-        return signal.level == ConfidenceLevel.LOW || signal.level == ConfidenceLevel.UNCERTAIN
+    fun shouldShowUncertaintyBadge(signal: FokkAiEngine.ConfidenceSignal): Boolean {
+        return signal.level == "LOW" || signal.level == "UNCERTAIN"
     }
 
     /**
      * Returns true when any source is live (pulled from the web in this session).
      * Used to show a "Live sources" badge vs a "Knowledge cutoff" badge.
      */
-    fun hasLiveSources(signal: ConfidenceSignal): Boolean {
-        return signal.sourceCount > 0
+    fun hasLiveSources(signal: FokkAiEngine.ConfidenceSignal): Boolean {
+        return signal.hasLiveSources || signal.sourceCount > 0
     }
 
     /**
@@ -58,23 +58,23 @@ object FokkAiHonestyEngine {
      *   "Low confidence — limited corroboration"
      *   "High confidence — 4 sources agree"
      */
-    fun getUncertaintyLabel(signal: ConfidenceSignal): String {
+    fun getUncertaintyLabel(signal: FokkAiEngine.ConfidenceSignal): String {
         return when (signal.level) {
-            ConfidenceLevel.HIGH -> {
+            "HIGH" -> {
                 val src = if (signal.sourceCount > 0) " — ${signal.sourceCount} sources agree" else ""
                 "High confidence$src"
             }
-            ConfidenceLevel.MEDIUM -> {
+            "MEDIUM" -> {
                 val src = if (signal.sourceCount > 0) " — ${signal.sourceCount} source(s)" else " — limited data"
                 "Moderate confidence$src"
             }
-            ConfidenceLevel.LOW -> {
+            "LOW" -> {
                 if (signal.sourceCount == 0)
                     "Unverified — no live sources checked"
                 else
                     "Low confidence — limited corroboration"
             }
-            ConfidenceLevel.UNCERTAIN -> {
+            else -> {
                 "Uncertain — verify before acting on this"
             }
         }

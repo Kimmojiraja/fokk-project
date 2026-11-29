@@ -148,9 +148,9 @@ object FokkTunnelEngine {
             put("egressCity", egress?.city?.ifBlank { "—" } ?: "—")
             put("latencyMs", if (activeLatencyMs > 0) "${activeLatencyMs}ms" else "—")
             put("encrypted", if (activeTransportEncrypted) "TLS 1.3" else "Encrypted via HTTPS")
-            put("tunneled", "${"$"}{totalRequestsTunneled.get()} requests")
-            put("dataMB", "${"$"}{bytesMB}MB tunneled")
-            put("rotations", "${"$"}{totalCircuitRotations.get()} circuit rotations")
+            put("tunneled", "${totalRequestsTunneled.get()} requests")
+            put("dataMB", "${bytesMB}MB tunneled")
+            put("rotations", "${totalCircuitRotations.get()} circuit rotations")
             put("isOblivious", if (activeHopMode == "DUAL_HOP" || activeHopMode == "EDGE_RELAY") "true" else "false")
         }
     }
