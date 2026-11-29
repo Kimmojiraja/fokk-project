@@ -21332,7 +21332,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         listContainer.addView(loadingNews)
                         val leagueKey = activeLeagues[idx].first
                         lifecycleScope.launch {
-                            data class SportNewsItem(val title: String, val summary: String, val url: String, val img: String, val dateStr: String)
+                            data class SportNewsItem(val title: String, val summary: String, val url: String, val img: String, val dateStr: String, val sourceName: String, val sourceLogo: String)
                             val articles = kotlinx.coroutines.withContext(Dispatchers.IO) {
                                 val out = mutableListOf<SportNewsItem>()
                                 if (leagueKey == "cricket") {
@@ -21358,7 +21358,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     }
                                                     org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name.equals("item", true) && inItem) {
                                                         inItem = false
-                                                        if (t.isNotBlank() && l.isNotBlank()) out.add(SportNewsItem(t, d, l, "", p))
+                                                        if (t.isNotBlank() && l.isNotBlank()) {
+                                                            out.add(SportNewsItem(t, d, l, "", p, "ESPNcricinfo", "https://www.google.com/s2/favicons?domain=espncricinfo.com&sz=64"))
+                                                        }
                                                     }
                                                 }
                                                 evType = parser.next()
@@ -21384,8 +21386,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     val link = a.optJSONObject("links")?.optJSONObject("web")?.optString("href", "").orEmpty()
                                                     val img = a.optJSONArray("images")?.optJSONObject(0)?.optString("url", "").orEmpty()
                                                     val pub = a.optString("published", "").take(10)
+                                                    val host = runCatching { Uri.parse(link).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                                                    val srcName = when {
+                                                        host.contains("espncricinfo") -> "ESPNcricinfo"
+                                                        host.contains("espn") -> "ESPN"
+                                                        host.isNotBlank() -> host.substringBefore(".").replaceFirstChar { it.uppercaseChar() }
+                                                        else -> "ESPN"
+                                                    }
+                                                    val srcLogo = if (host.isNotBlank()) "https://www.google.com/s2/favicons?domain=$host&sz=64"
+                                                        else "https://www.google.com/s2/favicons?domain=espn.com&sz=64"
                                                     if (h.isNotBlank() && link.isNotBlank()) {
-                                                        out.add(SportNewsItem(h, desc, link, img, pub))
+                                                        out.add(SportNewsItem(h, desc, link, img, pub, srcName, srcLogo))
                                                     }
                                                 }
                                             }
@@ -21425,6 +21436,19 @@ open class MediaHubActivity : AppCompatActivity() {
                                         orientation = LinearLayout.VERTICAL
                                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                     }
+                                    val srcRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(0, 0, 0, (4 * density).toInt())
+                                    }
+                                    srcRow.addView(createTeamAvatar(art.sourceName, art.sourceLogo, 16).apply {
+                                        (layoutParams as LinearLayout.LayoutParams).marginEnd = (6 * density).toInt()
+                                    })
+                                    srcRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = if (art.dateStr.isNotBlank()) "${art.sourceName}  •  ${art.dateStr}" else art.sourceName
+                                        setTextColor(subCol); textSize = 10.5f; setTypeface(null, Typeface.BOLD)
+                                    })
+                                    textCol.addView(srcRow)
                                     textCol.addView(TextView(this@MediaHubActivity).apply {
                                         text = art.title; setTextColor(titleCol); textSize = 13f; setTypeface(null, Typeface.BOLD)
                                         maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
@@ -21434,12 +21458,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                             text = art.summary; setTextColor(subCol); textSize = 11.5f
                                             maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                                             setPadding(0, (3 * density).toInt(), 0, 0)
-                                        })
-                                    }
-                                    if (art.dateStr.isNotBlank()) {
-                                        textCol.addView(TextView(this@MediaHubActivity).apply {
-                                            text = art.dateStr; setTextColor(Color.parseColor("#38BDF8")); textSize = 10f
-                                            setPadding(0, (4 * density).toInt(), 0, 0)
                                         })
                                     }
                                     nCard.addView(textCol)
