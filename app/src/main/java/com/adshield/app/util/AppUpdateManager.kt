@@ -123,7 +123,52 @@ object AppUpdateManager {
             var changelog = "General performance improvements and bug fixes."
             var metadataLoaded = false
 
-            // Try version.json first
+            // Always check GitHub Release API first (release body embeds latest version.json with exact versionCode)
+            try {
+                val conn = openWithDohFallback(GITHUB_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
+                try {
+                    if (conn.responseCode == 200) {
+                        val text = conn.inputStream.bufferedReader().use { it.readText() }
+                        val releasesArray = org.json.JSONArray(text)
+                        if (releasesArray.length() > 0) {
+                            val releaseObj = releasesArray.getJSONObject(0)
+                            val bodyRaw = releaseObj.optString("body", "").trim()
+                            val bodyJson = runCatching { JSONObject(bodyRaw) }.getOrNull()
+                            val tagName = releaseObj.optString("tag_name", "")
+                            val tagVersionCode = parseVersionCodeFromTag(tagName)
+                            val parsedCode = bodyJson?.optInt("versionCode", 0)?.takeIf { it > 0 }
+                                ?: if (tagVersionCode > 0) tagVersionCode else currentCode + 1
+                            val parsedName = bodyJson?.optString("versionName", "")?.takeIf { it.isNotBlank() }
+                                ?: tagName.removePrefix("v")
+                            val parsedLog = bodyJson?.optString("changelog", "")?.takeIf { it.isNotBlank() }
+                                ?: bodyRaw.ifBlank { changelog }
+                            var apkAssetUrl = bodyJson?.optString("downloadUrl", "")?.takeIf { it.startsWith("http") } ?: ""
+                            val assets = releaseObj.optJSONArray("assets")
+                            if (assets != null && assets.length() > 0) {
+                                for (i in 0 until assets.length()) {
+                                    val asset = assets.getJSONObject(i)
+                                    val name = asset.optString("name", "")
+                                    if (name.endsWith(".apk")) {
+                                        apkAssetUrl = asset.optString("browser_download_url", "")
+                                        break
+                                    }
+                                }
+                            }
+                            if (apkAssetUrl.isNotBlank()) {
+                                latestCode = parsedCode
+                                latestName = parsedName
+                                changelog = parsedLog
+                                downloadUrl = apkAssetUrl
+                                metadataLoaded = true
+                            }
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (_: Exception) {}
+
+            // Also check raw version.json and keep whichever has the higher versionCode
             try {
                 val urlWithCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
                 val conn = openWithDohFallback(urlWithCache, 5000, 5000)
@@ -137,49 +182,16 @@ object AppUpdateManager {
                     conn.disconnect()
                 }
                 val json = JSONObject(text)
-                latestCode = json.optInt("versionCode", currentCode)
-                latestName = json.optString("versionName", currentName)
-                downloadUrl = json.optString("downloadUrl", "")
-                changelog = json.optString("changelog", changelog)
-                if (downloadUrl.isNotBlank()) {
+                val rawCode = json.optInt("versionCode", currentCode)
+                val rawUrl = json.optString("downloadUrl", "")
+                if (rawUrl.isNotBlank() && (!metadataLoaded || rawCode > latestCode)) {
+                    latestCode = rawCode
+                    latestName = json.optString("versionName", currentName)
+                    downloadUrl = rawUrl
+                    changelog = json.optString("changelog", changelog)
                     metadataLoaded = true
                 }
             } catch (_: Exception) {}
-
-            // If version.json did not yield a newer version or failed, check GitHub Release API
-            if (latestCode <= currentCode || downloadUrl.isBlank()) {
-                try {
-                    val conn = openWithDohFallback(GITHUB_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
-                    try {
-                        if (conn.responseCode == 200) {
-                            val text = conn.inputStream.bufferedReader().use { it.readText() }
-                        val releasesArray = org.json.JSONArray(text)
-                        if (releasesArray.length() > 0) {
-                            val releaseObj = releasesArray.getJSONObject(0)
-                            changelog = releaseObj.optString("body", changelog)
-                            val tagName = releaseObj.optString("tag_name", "")
-                            val tagVersionCode = parseVersionCodeFromTag(tagName)
-                            val assets = releaseObj.optJSONArray("assets")
-                            if (assets != null && assets.length() > 0) {
-                                for (i in 0 until assets.length()) {
-                                    val asset = assets.getJSONObject(i)
-                                    val name = asset.optString("name", "")
-                                    if (name.endsWith(".apk")) {
-                                        downloadUrl = asset.optString("browser_download_url", "")
-                                        latestCode = if (tagVersionCode > 0) tagVersionCode else currentCode + 1
-                                        latestName = tagName.removePrefix("v")
-                                        metadataLoaded = true
-                                        break
-                                    }
-                                }
-                            }
-                        }
-                        }
-                    } finally {
-                        conn.disconnect()
-                    }
-                } catch (ex: Exception) {}
-            }
 
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread

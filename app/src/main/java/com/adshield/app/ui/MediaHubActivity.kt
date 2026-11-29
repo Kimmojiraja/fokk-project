@@ -21332,34 +21332,98 @@ open class MediaHubActivity : AppCompatActivity() {
                         listContainer.addView(loadingNews)
                         val leagueKey = activeLeagues[idx].first
                         lifecycleScope.launch {
-                            data class SportNewsItem(val title: String, val summary: String, val url: String, val img: String, val dateStr: String, val sourceName: String, val sourceLogo: String)
+                            data class SportNewsItem(
+                                val title: String,
+                                val summary: String,
+                                val url: String,
+                                val img: String,
+                                val dateStr: String,
+                                val sourceName: String,
+                                val sourceLogo: String,
+                                val publishedAtMs: Long
+                            )
                             val articles = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                                val out = mutableListOf<SportNewsItem>()
-                                if (leagueKey == "cricket") {
+                                fun parseDateMs(raw: String): Long {
+                                    if (raw.isBlank()) return 0L
+                                    val patterns = listOf(
+                                        "EEE, dd MMM yyyy HH:mm:ss Z",
+                                        "EEE, dd MMM yyyy HH:mm:ss zzz",
+                                        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                                        "yyyy-MM-dd'T'HH:mm:ssXXX",
+                                        "yyyy-MM-dd'T'HH:mm:ss"
+                                    )
+                                    for (pat in patterns) {
+                                        runCatching {
+                                            val sdf = java.text.SimpleDateFormat(pat, Locale.US)
+                                            if (pat.endsWith("'Z'")) sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                                            return sdf.parse(raw.trim())?.time ?: continue
+                                        }
+                                    }
+                                    return 0L
+                                }
+
+                                fun formatRelativeOrDate(ms: Long, fallback: String): String {
+                                    if (ms <= 0L) return fallback.take(16)
+                                    val diffMin = ((System.currentTimeMillis() - ms) / 60_000L).coerceAtLeast(0L)
+                                    return when {
+                                        diffMin < 1L -> "Just now"
+                                        diffMin < 60L -> "${diffMin}m ago"
+                                        diffMin < 1440L -> "${diffMin / 60L}h ago"
+                                        else -> "${diffMin / 1440L}d ago"
+                                    }
+                                }
+
+                                fun fetchRssFeed(rssUrl: String, defaultSource: String, defaultDomain: String, limit: Int = 10): List<SportNewsItem> {
+                                    val items = mutableListOf<SportNewsItem>()
                                     var nc: java.net.HttpURLConnection? = null
                                     try {
-                                        nc = (java.net.URL("https://www.espncricinfo.com/rss/content/story/feeds/0.xml?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
-                                            connectTimeout = 6000; readTimeout = 6000; useCaches = false
+                                        val sep = if (rssUrl.contains("?")) "&" else "?"
+                                        nc = (java.net.URL("$rssUrl${sep}_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
+                                            connectTimeout = 5500; readTimeout = 5500; useCaches = false
+                                            setRequestProperty("Cache-Control", "no-cache")
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
                                         if (nc.responseCode == 200) {
                                             val parser = android.util.Xml.newPullParser()
                                             parser.setInput(nc.inputStream, null)
-                                            var inItem = false; var t = ""; var l = ""; var d = ""; var p = ""
+                                            var inItem = false; var t = ""; var l = ""; var d = ""; var p = ""; var srcAttr = ""; var imgUrl = ""
                                             var evType = parser.eventType
-                                            while (evType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && out.size < 20) {
+                                            while (evType != org.xmlpull.v1.XmlPullParser.END_DOCUMENT && items.size < limit) {
                                                 when (evType) {
                                                     org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name.lowercase(Locale.ROOT)) {
-                                                        "item" -> { inItem = true; t = ""; l = ""; d = ""; p = "" }
+                                                        "item" -> { inItem = true; t = ""; l = ""; d = ""; p = ""; srcAttr = ""; imgUrl = "" }
                                                         "title" -> if (inItem) t = parser.nextText().trim()
                                                         "link" -> if (inItem) l = parser.nextText().trim()
                                                         "description" -> if (inItem) d = android.text.Html.fromHtml(parser.nextText(), android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim()
-                                                        "pubdate" -> if (inItem) p = parser.nextText().trim().take(16)
+                                                        "pubdate" -> if (inItem) p = parser.nextText().trim()
+                                                        "source" -> if (inItem) srcAttr = parser.nextText().trim()
+                                                        "media:thumbnail", "media:content", "enclosure" -> if (inItem && imgUrl.isBlank()) {
+                                                            imgUrl = parser.getAttributeValue(null, "url").orEmpty()
+                                                        }
                                                     }
                                                     org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name.equals("item", true) && inItem) {
                                                         inItem = false
                                                         if (t.isNotBlank() && l.isNotBlank()) {
-                                                            out.add(SportNewsItem(t, d, l, "", p, "ESPNcricinfo", "https://www.google.com/s2/favicons?domain=espncricinfo.com&sz=64"))
+                                                            // Clean Google News "Headline - Publisher" suffix
+                                                            val cleanTitle = if (defaultSource == "Google" && t.contains(" - ")) t.substringBeforeLast(" - ").trim() else t
+                                                            val pubName = srcAttr.ifBlank {
+                                                                if (defaultSource == "Google" && t.contains(" - ")) t.substringAfterLast(" - ").trim() else defaultSource
+                                                            }
+                                                            val host = runCatching { Uri.parse(l).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                                                            val logoDom = if (host.isNotBlank() && !host.contains("news.google.")) host else defaultDomain
+                                                            val tsMs = parseDateMs(p)
+                                                            items.add(
+                                                                SportNewsItem(
+                                                                    title = cleanTitle,
+                                                                    summary = if (d == cleanTitle || d.startsWith("<")) "" else d,
+                                                                    url = l,
+                                                                    img = imgUrl,
+                                                                    dateStr = formatRelativeOrDate(tsMs, p),
+                                                                    sourceName = pubName,
+                                                                    sourceLogo = "https://www.google.com/s2/favicons?domain=$logoDom&sz=64",
+                                                                    publishedAtMs = tsMs
+                                                                )
+                                                            )
                                                         }
                                                     }
                                                 }
@@ -21368,24 +21432,29 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                     } catch (_: Exception) {
                                     } finally { runCatching { nc?.disconnect() } }
-                                } else {
-                                    val newsUrl = endpoint.substringBefore("/scoreboard") + "/news?_ts=${System.currentTimeMillis()}"
+                                    return items
+                                }
+
+                                fun fetchEspnNews(apiUrl: String): List<SportNewsItem> {
+                                    val items = mutableListOf<SportNewsItem>()
                                     var nc: java.net.HttpURLConnection? = null
                                     try {
-                                        nc = (java.net.URL(newsUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                            connectTimeout = 6000; readTimeout = 6000; useCaches = false
+                                        nc = (java.net.URL("$apiUrl?_ts=${System.currentTimeMillis()}").openConnection() as java.net.HttpURLConnection).apply {
+                                            connectTimeout = 5500; readTimeout = 5500; useCaches = false
+                                            setRequestProperty("Cache-Control", "no-cache")
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                         }
                                         if (nc.responseCode == 200) {
                                             val arr = JSONObject(nc.inputStream.bufferedReader().use { it.readText() }).optJSONArray("articles")
                                             if (arr != null) {
-                                                for (i in 0 until minOf(arr.length(), 20)) {
+                                                for (i in 0 until minOf(arr.length(), 15)) {
                                                     val a = arr.getJSONObject(i)
                                                     val h = a.optString("headline", "").trim()
                                                     val desc = a.optString("description", "").trim()
                                                     val link = a.optJSONObject("links")?.optJSONObject("web")?.optString("href", "").orEmpty()
                                                     val img = a.optJSONArray("images")?.optJSONObject(0)?.optString("url", "").orEmpty()
-                                                    val pub = a.optString("published", "").take(10)
+                                                    val pub = a.optString("published", "")
+                                                    val tsMs = parseDateMs(pub)
                                                     val host = runCatching { Uri.parse(link).host?.removePrefix("www.") }.getOrNull().orEmpty()
                                                     val srcName = when {
                                                         host.contains("espncricinfo") -> "ESPNcricinfo"
@@ -21396,15 +21465,80 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     val srcLogo = if (host.isNotBlank()) "https://www.google.com/s2/favicons?domain=$host&sz=64"
                                                         else "https://www.google.com/s2/favicons?domain=espn.com&sz=64"
                                                     if (h.isNotBlank() && link.isNotBlank()) {
-                                                        out.add(SportNewsItem(h, desc, link, img, pub, srcName, srcLogo))
+                                                        items.add(SportNewsItem(h, desc, link, img, formatRelativeOrDate(tsMs, pub), srcName, srcLogo, tsMs))
                                                     }
                                                 }
                                             }
                                         }
                                     } catch (_: Exception) {
                                     } finally { runCatching { nc?.disconnect() } }
+                                    return items
                                 }
-                                out
+
+                                val rssSources: List<Triple<String, String, String>> = when (leagueKey) {
+                                    "cricket" -> listOf(
+                                        Triple("https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "ESPNcricinfo", "espncricinfo.com"),
+                                        Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.skysports.com/rss/12123", "Sky Sports", "skysports.com"),
+                                        Triple("https://news.google.com/rss/search?q=international+cricket+match+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "espncricinfo.com")
+                                    )
+                                    "ipl" -> listOf(
+                                        Triple("https://news.google.com/rss/search?q=IPL+cricket+auction+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "iplt20.com"),
+                                        Triple("https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "ESPNcricinfo", "espncricinfo.com"),
+                                        Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk")
+                                    )
+                                    "epl", "ucl", "laliga", "seriea", "bundesliga", "ligue1" -> {
+                                        val q = Uri.encode("${activeLeagues[idx].second} football news")
+                                        listOf(
+                                            Triple("https://feeds.bbci.co.uk/sport/football/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                            Triple("https://www.skysports.com/rss/12040", "Sky Sports", "skysports.com"),
+                                            Triple("https://news.google.com/rss/search?q=$q&hl=en-GB&gl=GB&ceid=GB:en", "Google", "bbc.co.uk")
+                                        )
+                                    }
+                                    "f1" -> listOf(
+                                        Triple("https://feeds.bbci.co.uk/sport/formula1/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.skysports.com/rss/12433", "Sky Sports", "skysports.com"),
+                                        Triple("https://news.google.com/rss/search?q=Formula+1+F1+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "formula1.com")
+                                    )
+                                    "atp" -> listOf(
+                                        Triple("https://feeds.bbci.co.uk/sport/tennis/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.skysports.com/rss/12110", "Sky Sports", "skysports.com"),
+                                        Triple("https://news.google.com/rss/search?q=ATP+Tennis+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "atptour.com")
+                                    )
+                                    "nba" -> listOf(
+                                        Triple("https://feeds.bbci.co.uk/sport/basketball/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://news.google.com/rss/search?q=NBA+basketball+news&hl=en-US&gl=US&ceid=US:en", "Google", "nba.com")
+                                    )
+                                    "nfl" -> listOf(
+                                        Triple("https://feeds.bbci.co.uk/sport/american-football/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://news.google.com/rss/search?q=NFL+football+news&hl=en-US&gl=US&ceid=US:en", "Google", "nfl.com")
+                                    )
+                                    else -> listOf(
+                                        Triple("https://feeds.bbci.co.uk/sport/baseball/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://news.google.com/rss/search?q=${Uri.encode(activeLeagues[idx].second + " news")}&hl=en-US&gl=US&ceid=US:en", "Google", "espn.com")
+                                    )
+                                }
+
+                                val allCollected = coroutineScope {
+                                    val jobs = mutableListOf<kotlinx.coroutines.Deferred<List<SportNewsItem>>>()
+                                    if (leagueKey != "cricket") {
+                                        val espnNewsUrl = endpoint.substringBefore("/scoreboard") + "/news"
+                                        jobs.add(async(Dispatchers.IO) { fetchEspnNews(espnNewsUrl) })
+                                    }
+                                    for ((rUrl, rSrc, rDom) in rssSources) {
+                                        jobs.add(async(Dispatchers.IO) { fetchRssFeed(rUrl, rSrc, rDom, limit = 10) })
+                                    }
+                                    jobs.awaitAll().flatten()
+                                }
+
+                                val seenTitles = HashSet<String>()
+                                allCollected
+                                    .sortedByDescending { it.publishedAtMs }
+                                    .filter { item ->
+                                        val key = item.title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "").take(48)
+                                        key.isNotBlank() && seenTitles.add(key)
+                                    }
+                                    .take(28)
                             }
                             if (!dialog.isShowing || matchStateFilter != "news") return@launch
                             listContainer.removeView(loadingNews)
@@ -21871,9 +22005,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val logoIv = ImageView(this).apply {
                     layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    setImageResource(if (key == "cricket") R.drawable.ic_sport_cricket else R.drawable.ic_globe)
+                    setImageResource(when (key) {
+                        "cricket" -> R.drawable.ic_sport_cricket
+                        "atp" -> R.drawable.ic_sport_tennis
+                        else -> R.drawable.ic_globe
+                    })
                 }
-                if (key != "cricket") {
+                if (key != "cricket" && key != "atp") {
                     loadSportsImageAsync(logoIv, leagueLogoUrls[key].orEmpty())
                 }
                 logoWrap.addView(logoIv)
