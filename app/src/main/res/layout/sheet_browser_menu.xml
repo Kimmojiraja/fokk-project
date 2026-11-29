@@ -159,7 +159,7 @@
                 android:id="@+id/btnMenuAskAi"
                 android:layout_width="0dp"
                 android:layout_height="62dp"
-                android:layout_weight="1.22"
+                android:layout_weight="1"
                 android:layout_marginEnd="4dp"
                 android:background="@drawable/bg_menu_ai_pill"
                 android:clickable="true"
@@ -325,7 +325,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_reader"
-                    app:tint="#38BDF8" />
+                    app:tint="#8B95A5" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -372,7 +372,7 @@
                     android:layout_width="20dp"
                     android:layout_height="20dp"
                     android:src="@drawable/ic_menu_crescent_moon"
-                    app:tint="#A78BFA" />
+                    app:tint="#8B95A5" />
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -396,7 +396,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Auto"
-                        android:textColor="#A78BFA"
+                        android:textColor="#7D8594"
                         android:textSize="10sp" />
                 </LinearLayout>
             </LinearLayout>
