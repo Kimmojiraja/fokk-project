@@ -309,12 +309,13 @@ object FokkAiEngine {
     }
 
     /**
-     * Fixes newspaper drop-cap extraction artifacts like "W hen" -> "When", "T he" -> "The".
+     * Fixes newspaper drop-cap extraction artifacts like "W hen" -> "When", "T he" -> "The"
+     * only at the start of a line or sentence so legitimate terms like "C programming" or "X users" are preserved.
      */
     fun cleanDropCaps(text: String): String {
         if (text.isBlank()) return ""
-        return text.replace(Regex("""\b([B-HJ-Z])\s+([a-z]{2,})\b""")) { m ->
-            "${m.groupValues[1]}${m.groupValues[2]}"
+        return text.replace(Regex("""(^|[.!?]\s+)([B-HJ-Z])\s+([a-z]{2,})\b""", RegexOption.MULTILINE)) { m ->
+            "${m.groupValues[1]}${m.groupValues[2]}${m.groupValues[3]}"
         }
     }
 
@@ -351,6 +352,10 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*"""), "$1: ")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
+        // Strip redundant trailing "Source:" / "Sources:" / "References:" footer paragraphs (UI already renders source chips)
+        s = s.replace(Regex("""(?is)(?:\r?\n){1,2}\s*(?:\*{0,2}Sources?(?:\s+used)?|\*{0,2}References?)\*{0,2}\s*:\s*[^\n]+(?:\r?\n\s*[-*•]\s*[^\n]+)*\s*$"""), "")
+        // Strip self-doubting "Note: I don't have live data..." boilerplate if emitted
+        s = s.replace(Regex("""(?im)^Note:\s*I don't have live data for this[^.\n]*\.?\s*"""), "")
         // Strip any unescaped or leaked raw HTML tags, anchors, fonts, and entities
         s = s.replace(Regex("(?i)<a\\s+href=[\"'][^\"']*[\"'][^>]*>(.*?)</a>"), "$1")
         s = s.replace(Regex("(?i)<font[^>]*>(.*?)</font>"), "$1")
@@ -607,6 +612,11 @@ object FokkAiEngine {
 
         val isLiveTodayQuery = Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(userQuery.lowercase(Locale.ROOT))
+        lastResponseConfidence = evaluateResponseConfidence(
+            externalSources = externalSources,
+            isLiveQuery = isLiveTodayQuery,
+            hasPageContext = cleanContext.isNotBlank()
+        )
         val qaTtl = if (isLiveTodayQuery) 90_000L else RESPONSE_CACHE_TTL_MS
         val qaCacheKey = if (conversationHistory.isEmpty() && attachedImageBase64.isNullOrBlank()) {
             "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${externalSources.size}"
@@ -642,7 +652,7 @@ object FokkAiEngine {
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
             append("   - If a specific live detail is unconfirmed in the sources, explicitly state what is confirmed vs. unconfirmed.\n")
-            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL — ZERO TOLERANCE): NEVER recite, reconstruct, invent, or translate multi-line song lyrics, rap verses, poems, or exact spoken quotes from memory. This applies even when the user explicitly asks for lyrics ('what are the iconic lines?', 'give me the chorus', 'translate these lyrics'). If the EXACT lines do not appear verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES, respond with a factual description of what the section is about (e.g. 'The chorus repeats the title word stretched across four beats') but do NOT quote or reconstruct the actual text. Never invent foreign-language lines or English translations of lyrics from memory.\n")
+            append("   - STRICT LYRICS, POEMS & VERBATIM QUOTE LOCK (CRITICAL — ZERO TOLERANCE): NEVER recite, reconstruct, invent, or translate song lyrics, rap verses, poems, or exact spoken quotes from memory—even inside bullet points or quotation marks (`\"...\"`). This applies even when the user explicitly asks for lyrics ('explain the key lyrics', 'what are the iconic lines?', 'give me the chorus'). Only quote a line if that EXACT text appears verbatim in ACTIVE WEBPAGE CONTEXT or LIVE WEB SOURCES. Otherwise, explain the themes, meaning, imagery, and song structure (chorus, verses, bridge) in clear prose WITHOUT inventing quoted lines.\n")
             append("   - QUOTE, PRICE & NUMBER INTEGRITY (CRITICAL): NEVER invent exact rupee/dollar prices, box-office totals, budgets, stock quotes, commodity rates, percentages, survey numbers, release years, OTT/streaming availability, or direct quotation marks (`\"...\"`) unless literally present in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT.\n")
             append("   - UNVERIFIED COMPARISON ROW LOCK (CRITICAL): NEVER invent extra \"Comparison to Prior Releases\" rows or bring in unrequested movies, players, or historical comparisons unless those exact items AND every figure shown for them (`Year`, `Gross`, `OTT Release?`, rank) are explicitly confirmed in LIVE WEB SOURCES. If a column value (such as OTT status `Yes`/`No` or overseas gross) is missing from LIVE WEB SOURCES, write `—` or omit that column—NEVER guess `No` or estimate figures.\n")
             append("   - NO INVENTED URLs OR MARKDOWN LINKS: NEVER fabricate, guess, or type `https://` URLs or `[Label](https://...)` markdown links from memory; reference sources ONLY via plain names and inline `[1]`, `[2]` markers.\n")
@@ -692,14 +702,15 @@ object FokkAiEngine {
             append("  * Include critic/audience consensus, awards, or platform availability where relevant.\n")
             append("- DIRECTNESS: See RESPONSE STYLE above — always answer from the first word without robotic preambles. Never abbreviate proper names (e.g. write 'Bukayo Saka', never 'Buk Saka').\n")
             append("- COMPARISON & STATISTICAL QUERIES (TABLE-FIRST, ZERO REPETITION): Whenever comparing 2+ people, players, products, or options (`compare`, `vs`, `statistically`, `difference`), ALWAYS lead with a 1–2 sentence **Verdict** (clarifying any premise nuance, such as if a player plays in a different league), followed immediately by a crisp **Markdown Comparison Table** (`| Metric | Option A | Option B |`) using `—` for any unavailable cell, and **2–3 sharp Key Takeaways**. NEVER repeat the same stats across multiple sections (no duplicate Interpretation + Summary + second Bottom-line).\n")
-            append("- CONCISE HIGH-SIGNAL DEPTH: Say every fact once cleanly. Avoid bloated filler, repetitive bullet lists, or restating the same conclusion twice.\n")
+            append("- CONCISE HIGH-SIGNAL DEPTH (ZERO REPETITION): Say every fact once cleanly. Never repeat the same point, quote, or explanation across multiple sections or bullet points. Avoid bloated filler or restating the same conclusion twice.\n")
             append("- FRESHNESS & RECENT UPDATES (CRITICAL): When asked for 'recent', 'latest', 'today', 'updates', 'scores', or 'news', ALWAYS check each source's `[Published: ...]` date against the device timestamp above. Lead with the newest match, score, or development—NEVER lead with a weeks-old or month-old article if newer sources exist.\n")
             append("- WEB FORENSICS & SMART LENSES: On long SEO/clickbait articles, strip fluff and lead immediately with **The Real Answer**. On product/shopping pages, extract **Real Pros, Real Cons, Hidden Catch, and Review Red Flags**. On Reddit/forum threads, synthesize **Top Consensus vs. Counter-Arguments**. For `X vs Y` comparisons, use a crisp Markdown table (`| Feature | X | Y |`) with a clear verdict.\n")
             if (externalSources.isEmpty()) {
-                append("- NO FAKE CITATIONS: No external web sources were attached for this query. Answer directly from verified knowledge only. NEVER invent `[1]` or `[2]` citation brackets. If your knowledge of this topic may be outdated, explicitly state: 'Note: I don't have live data for this — my response is based on knowledge up to my training.'\n")
+                append("- NO FAKE CITATIONS: No external web sources were attached for this query. Answer directly from verified knowledge only. NEVER invent `[1]` or `[2]` citation brackets.\n")
             } else {
                 append("- INLINE CITATIONS REQUIRED (SOURCE-FAITHFUL): Attach inline `[1]`, `[2]` citations directly after claims, facts, quotes, and explanations genuinely stated by that exact numbered LIVE WEB SOURCE. NEVER attach `[n]` to a number, row, `Yes`/`No` status, or claim that source `[n]` does not actually say, and never dump standalone `[1] [2]` rows on their own line.\n")
             }
+            append("- NO TRAILING SOURCE FOOTER: NEVER write a `Source:` or `Sources:` summary paragraph at the end of your reply (the app already displays interactive source chips below your answer).\n")
             append("- FORMAT & VISUAL RESTRAINT: Use crisp markdown (`###` section headers, clean `- ` bullet lists, blank line between every quote/section/list — never mix arrows `▸`/`→` with bullets). NEVER bold multi-word phrases inside prose sentences; use `**bold**` ONLY on headings and short `Label:` lead-ins on list items. Strictly ZERO emojis.\n")
             append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")
         }
@@ -731,17 +742,10 @@ object FokkAiEngine {
             )
         }
 
-        val followUpSplit = cleanAnswer.split(Regex("""(?i)\*{0,2}SUGGESTED_FOLLOWUPS\*{0,2}\s*:?"""))
-        val rawBodyText = followUpSplit[0]
+        val followUpSplit = cleanAnswer.split(Regex("""(?im)^\s*\*{0,2}SUGGESTED[_ -]?FOLLOWUPS\*{0,2}\s*:?"""))
+        val rawBodyTextClean = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
-        // Lyric-block scrubber: when sources are empty, strip consecutive italic/quoted lyric lines (3+ lines of "*text...*" or "\"text...\"")
-        // that the LLM fabricated from memory and replace with an honest note.
-        val rawBodyTextClean = if (externalSources.isEmpty()) {
-            rawBodyText.replace(Regex("""(?m)((?:^[ \t]*(?:\*[^\n*]{4,}\*|"[^\n"]{4,}")[ \t]*\r?\n){3,})""")) {
-                "\n*(Verbatim lyrics are not available in the retrieved sources — refer to a licensed lyrics site for exact lines.)*\n\n"
-            }
-        } else rawBodyText
         val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
             listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
             .filter { it.startsWith("http") }
@@ -804,8 +808,8 @@ object FokkAiEngine {
         if (!qLower.contains("takeaway") && !qLower.contains("summary")) {
             list.add("What are the key takeaways in 3 bullet points?")
         }
-        if (!qLower.contains("bias") && !qLower.contains("true") && !qLower.contains("fact")) {
-            list.add("Are there any unsupported claims or missing perspectives here?")
+        if (!qLower.contains("context") && !qLower.contains("background")) {
+            list.add("What is the broader background or context here?")
         }
         if (!qLower.contains("impact") && !qLower.contains("next")) {
             list.add("What happens next or why does this matter?")

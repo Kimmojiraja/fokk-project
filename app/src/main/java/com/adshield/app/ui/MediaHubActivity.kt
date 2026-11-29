@@ -15871,40 +15871,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 container.addView(actionRow)
 
-                // ── Fokk AI Honesty Layer ──────────────────────────────────────────
-                // Confidence badge + critical fact nudge + intent-aware follow-ups
-                val _signal = FokkAiEngine.lastResponseConfidence
-
-                // Confidence badge (shown for LOW and UNCERTAIN answers)
-                if (FokkAiHonestyEngine.shouldShowUncertaintyBadge(_signal)) {
-                    val confidenceBadge = TextView(this@MediaHubActivity).apply {
-                        text = "\u26a0\ufe0f " + FokkAiHonestyEngine.getUncertaintyLabel(_signal)
-                        textSize = 11.5f
-                        setTextColor(Color.parseColor(if (isLight) "#92400E" else "#FCD34D"))
-                        setTypeface(null, Typeface.ITALIC)
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = (8 * density).toInt() }
-                    }
-                    container.addView(confidenceBadge)
-                }
-
-                // Critical fact nudge (numbers, medical, legal, financial, sports)
-                if (FokkAiHonestyEngine.isCriticalFact(cleanAnswerText)) {
-                    val category = FokkAiHonestyEngine.getCriticalFactCategory(cleanAnswerText)
-                    val verifyNudge = TextView(this@MediaHubActivity).apply {
-                        text = "\ud83d\udd0d Contains $category \u2014 verify before acting on this"
-                        textSize = 11f
-                        setTextColor(Color.parseColor(if (isLight) "#6B7280" else "#9CA3AF"))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = (4 * density).toInt() }
-                    }
-                    container.addView(verifyNudge)
-                }
-
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
                 if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
@@ -16314,7 +16280,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Precision Intent Routing: Distinguish page-referential queries from open-domain questions
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
-                val isReferentialQuery = Regex(
+                val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+                val hasProperNounAfterFirst = qTokens.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
+                val isDefinitePageQuery = !isInternalOrHomePage && !hasProperNounAfterFirst && qTokens.size <= 10 &&
+                    Regex("""\b(the|explain|describe|break\s+down|analyze|analyse|what\s+does|what\s+are|who\s+(?:is|was|are|sang|wrote|made|created|directed))\b""")
+                        .containsMatchIn(qLower)
+                val isReferentialQuery = isDefinitePageQuery || Regex(
                     """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
                 ).containsMatchIn(qLower) || (
                     Regex("""\bfact[\s-]check\b""").containsMatchIn(qLower) &&
@@ -16464,6 +16435,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val cleanPageTopic = title
                     .replace(Regex("""^\(\d+\)\s*"""), "")
                     .replace(Regex("""\s*[-–|]\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia)\s*$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyric\s+video|music\s+video|official\s+trailer|hd|4k|uhd)\s*[\)\]]""", RegexOption.IGNORE_CASE), "")
                     .trim()
                 val searchTopic = cleanPageTopic
                     .split("|")
@@ -16471,11 +16443,33 @@ open class MediaHubActivity : AppCompatActivity() {
                     .joinToString(" ")
                     .replace(Regex("""\s+"""), " ")
                     .trim()
+                val referentialMetaStopWords = setOf(
+                    "this", "that", "it", "page", "article", "post", "video", "clip", "site", "website",
+                    "summarize", "summary", "tldr", "explain", "tell", "give", "what", "who", "when",
+                    "where", "why", "how", "is", "are", "was", "were", "does", "did", "do", "the", "a",
+                    "an", "of", "about", "in", "on", "for", "to", "key", "main", "points", "point",
+                    "takeaways", "takeaway", "bullet", "bullets", "here", "above", "me"
+                )
+                val referentialAspectTerms = cleanQuery
+                    .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
+                    .filter { w ->
+                        val wl = w.lowercase(Locale.ROOT)
+                        wl.length >= 3 && !referentialMetaStopWords.contains(wl) &&
+                            !searchTopic.contains(wl, ignoreCase = true)
+                    }
+                    .distinct()
+                    .take(4)
+                    .joinToString(" ")
                 val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
                     isReferentialQuery -> {
-                        val topic = if (searchTopic.isNotBlank()) searchTopic.take(85) else resolvedQuery.take(120)
-                        Triple(topic, searchTopic, sourceHost)
+                        val combinedTopic = when {
+                            searchTopic.isNotBlank() && referentialAspectTerms.isNotBlank() ->
+                                "${searchTopic.take(75)} $referentialAspectTerms".take(120)
+                            searchTopic.isNotBlank() -> searchTopic.take(85)
+                            else -> resolvedQuery.take(120)
+                        }
+                        Triple(combinedTopic, searchTopic, sourceHost)
                     }
                     else -> Triple(resolvedQuery.take(120), "", "")
                 }
