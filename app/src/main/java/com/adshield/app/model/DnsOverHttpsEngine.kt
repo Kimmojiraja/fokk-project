@@ -282,6 +282,13 @@ class DnsOverHttpsEngine {
             return runCatching { listOf(InetAddress.getByName(cleanHost)) }.getOrDefault(emptyList())
         }
 
+        // Ghost DNS layer 0: check the multi-provider jitter-TTL cache first (sub-ms, no network)
+        // If Ghost DNS has a warm cached answer, return it immediately — fastest possible path.
+        val ghostCached = com.adshield.app.engine.FokkGhostDns.resolve(cleanHost, 0)
+        if (ghostCached.isNotEmpty()) {
+            return ghostCached.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
+        }
+
         val cached = cache[cleanHost]
         if (cached != null && System.currentTimeMillis() < cached.expiresAtMs) {
             return if (cached.isBlocked) emptyList() else cached.addresses

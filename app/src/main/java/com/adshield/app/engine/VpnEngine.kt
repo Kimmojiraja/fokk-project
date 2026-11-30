@@ -28,6 +28,8 @@ object VpnEngine {
     const val KEY_BYPASS_SEARCH = "vpn_bypass_search"
     const val KEY_PRIVATE_ONLY = "vpn_private_only"
     const val KEY_PRO_MODE = "vpn_pro_mode"
+    const val KEY_STEALTH_MODE = "vpn_stealth_mode"
+    const val KEY_GHOST_DNS = "vpn_ghost_dns"
     const val KEY_ENTIRE_DEVICE = "vpn_entire_device"
     const val KEY_HOME_BASE_HOST = "vpn_home_base_host"
     const val KEY_HOME_BASE_PORT = "vpn_home_base_port"
@@ -250,12 +252,46 @@ object VpnEngine {
 
     fun isProModeEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_PRO_MODE, false)
+        // Default true during Beta so beta users can test all Fokk Pro features
+        return prefs.getBoolean(KEY_PRO_MODE, true)
     }
 
     fun setProModeEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_PRO_MODE, enabled).apply()
+        syncProEngines(context)
+    }
+
+    fun isStealthModeEnabled(context: Context): Boolean {
+        if (!isProModeEnabled(context)) return false
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_STEALTH_MODE, true)
+    }
+
+    fun setStealthModeEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_STEALTH_MODE, enabled).apply()
+        FokkStealthMode.isEnabled = enabled && isProModeEnabled(context)
+    }
+
+    fun isGhostDnsEnabled(context: Context): Boolean {
+        if (!isProModeEnabled(context)) return false
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_GHOST_DNS, true)
+    }
+
+    fun setGhostDnsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_GHOST_DNS, enabled).apply()
+        FokkGhostDns.isEnabled = enabled && isProModeEnabled(context)
+    }
+
+    fun syncProEngines(context: Context) {
+        val isPro = isProModeEnabled(context)
+        FokkTunnelEngine.isProMode = isPro
+        FokkGhostDns.isEnabled = isPro && isGhostDnsEnabled(context)
+        FokkCanaryShield.isEnabled = isPro
+        FokkStealthMode.isEnabled = isPro && isStealthModeEnabled(context)
     }
 
     fun getRegionDisplayName(code: String): String = when (code) {
@@ -677,7 +713,13 @@ object VpnEngine {
                     // Sentinel-verified Veil route actually exists.
                     if (region != "SMART_CLOAK" && region != "HOME_BASE") {
                         FokkNodeManifest.init(context)
-                        FokkNodeManifest.ensureLoadedBlocking(5_000)
+                        // If no nodes loaded yet, do a longer blocking wait (first launch / cold start)
+                        if (NodeRegistry.getAllNodes().isEmpty()) {
+                            FokkNodeManifest.forceRefresh()
+                            FokkNodeManifest.ensureLoadedBlocking(8_000)
+                        } else {
+                            FokkNodeManifest.ensureLoadedBlocking(5_000)
+                        }
                         if (NodeRegistry.getNodesForRegion(region).isEmpty()) {
                             ProxyController.getInstance().clearProxyOverride(executor) {}
                             prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()

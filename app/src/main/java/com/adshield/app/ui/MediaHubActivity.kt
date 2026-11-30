@@ -4603,6 +4603,24 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
                 }
+
+                // Fokk Stealth Mode: inject fingerprint noise JS on every page load (if enabled)
+                if (view != null && com.adshield.app.engine.FokkStealthMode.isEnabled) {
+                    val stealthJs = com.adshield.app.engine.FokkStealthMode.getFokkStealthJs()
+                    if (stealthJs.isNotBlank()) view.evaluateJavascript(stealthJs, null)
+                }
+
+                // Ghost DNS: pre-fetch subresource hostnames extracted from the loaded URL's domain
+                if (pageUrl != null && com.adshield.app.engine.FokkGhostDns.isEnabled) {
+                    val pageHost = runCatching { Uri.parse(pageUrl).host }.getOrNull()
+                    if (!pageHost.isNullOrBlank()) {
+                        // Prefetch common CDN subdomains for this domain
+                        com.adshield.app.engine.FokkGhostDns.prefetch(
+                            listOf("cdn.$pageHost", "api.$pageHost", "static.$pageHost", "assets.$pageHost")
+                                .filter { it != pageHost }
+                        )
+                    }
+                }
                 val isBenchmarkPage = isBenchmarkUrl(pageUrl)
                 if (isBenchmarkPage && view != null) {
                     runCatching {
@@ -11513,6 +11531,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeWebView?.reload()
                     lastVpnRouteFingerprint = getVpnRouteFingerprint()
                     updateVpnIndicatorUi()
+                    // Canary Shield: run an integrity check each time Veil connects (Pro)
+                    if (mode != com.adshield.app.engine.VpnEngine.VpnMode.OFF &&
+                        com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+                    ) {
+                        com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
+                    }
                 }
                 onDone?.invoke()
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -11780,6 +11804,53 @@ open class MediaHubActivity : AppCompatActivity() {
             b.switchEntireDevice.isChecked = entireDeviceActive
             setupEntireDeviceSwitch()
 
+            b.switchStealthShield.setOnCheckedChangeListener(null)
+            b.switchStealthShield.isChecked = com.adshield.app.engine.VpnEngine.isStealthModeEnabled(this)
+            b.switchStealthShield.setOnCheckedChangeListener { _, isChecked ->
+                if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                    b.switchStealthShield.setOnCheckedChangeListener(null)
+                    b.switchStealthShield.isChecked = false
+                    refreshUi()
+                    sheetDialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(this, "Stealth is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                com.adshield.app.engine.VpnEngine.setStealthModeEnabled(this, isChecked)
+                activeWebView?.reload()
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Stealth enabled" else "Stealth paused",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            b.switchGhostDns.setOnCheckedChangeListener(null)
+            b.switchGhostDns.isChecked = com.adshield.app.engine.VpnEngine.isGhostDnsEnabled(this)
+            b.switchGhostDns.setOnCheckedChangeListener { _, isChecked ->
+                if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                    b.switchGhostDns.setOnCheckedChangeListener(null)
+                    b.switchGhostDns.isChecked = false
+                    refreshUi()
+                    sheetDialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(this, "Ghost DNS is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                com.adshield.app.engine.VpnEngine.setGhostDnsEnabled(this, isChecked)
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Ghost DNS enabled" else "Ghost DNS paused",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            b.textCanaryStatus.text = if (isPro) {
+                com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+            } else {
+                "Checks Wi-Fi for DNS hijacking"
+            }
+
             b.switchBypassSearch.setOnCheckedChangeListener(null)
             b.switchBypassSearch.isChecked = com.adshield.app.engine.VpnEngine.isBypassSearchEnabled(this)
             b.switchBypassSearch.setOnCheckedChangeListener { _, isChecked ->
@@ -11871,13 +11942,9 @@ open class MediaHubActivity : AppCompatActivity() {
             switchMode(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
         }
         b.btnMeshQuickDualHop.setOnClickListener {
-            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-            if (isPro) {
-                switchMode(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
-            } else {
-                sheetDialog.dismiss()
-                showVpnProDialog()
-            }
+            // Veil Auto uses live-manifest verified public nodes — no paywalled server costs.
+            // Always allow regardless of Pro flag; Pro only unlocks country-pinning & custom servers.
+            switchMode(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
         }
 
         b.btnVpnPower.setOnClickListener {
@@ -11885,14 +11952,19 @@ open class MediaHubActivity : AppCompatActivity() {
             if (current != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                 switchMode(com.adshield.app.engine.VpnEngine.VpnMode.OFF)
             } else {
-                // Default Free instant-connect = Fokk Smart-Cloak (full native speed, DoH + TLS SNI bypass)
-                // If user explicitly saved a Pro country/private relay, reconnect to that cleanly
+                // Power button: reconnect to last used mode (custom Pro server if set, else Veil Auto)
+                // Smart-Cloak is always free; Veil Auto (FAST) uses public manifest nodes — also free.
                 val custom = com.adshield.app.engine.VpnEngine.getCustomProxy(this)
                 val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-                if (isPro && custom.isNotBlank()) {
-                    switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, custom)
-                } else {
-                    switchMode(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
+                when {
+                    isPro && custom.isNotBlank() ->
+                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, custom)
+                    com.adshield.app.engine.FokkNodeManifest.getNodes().isNotEmpty() ->
+                        // Live manifest nodes available — go straight to Veil Auto
+                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
+                    else ->
+                        // No manifest nodes yet — fall back to Smart-Cloak (always works)
+                        switchMode(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
                 }
             }
         }
@@ -11957,6 +12029,37 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.rowEntireDevice.setOnClickListener {
             b.switchEntireDevice.isChecked = !b.switchEntireDevice.isChecked
+        }
+
+        b.rowStealthShield.setOnClickListener {
+            b.switchStealthShield.isChecked = !b.switchStealthShield.isChecked
+        }
+
+        b.rowGhostDns.setOnClickListener {
+            b.switchGhostDns.isChecked = !b.switchGhostDns.isChecked
+        }
+
+        b.rowCanaryShield.setOnClickListener {
+            if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                sheetDialog.dismiss()
+                showVpnProDialog()
+                Toast.makeText(this, "Safety Scan is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            b.textCanaryStatus.text = "Scanning Wi-Fi & DNS..."
+            com.adshield.app.engine.FokkCanaryShield.onThreatDetected = { _ ->
+                runOnUiThread {
+                    if (sheetDialog.isShowing && !isFinishing && !isDestroyed) {
+                        b.textCanaryStatus.text = com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+                    }
+                }
+            }
+            com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
+            android.os.Handler(Looper.getMainLooper()).postDelayed({
+                if (sheetDialog.isShowing && !isFinishing && !isDestroyed) {
+                    b.textCanaryStatus.text = com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+                }
+            }, 2_200)
         }
 
         b.rowBypassSearch.setOnClickListener {
@@ -12318,10 +12421,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         fun select(code: String) {
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-            if (code != "SMART_CLOAK" && !isPro) {
+            // Smart-Cloak and Veil Auto (AUTO) are free — use public manifest nodes at zero cost.
+            // Country-pinned routes and Home-Base require Pro (they consume more relay bandwidth).
+            val requiresPro = code != "SMART_CLOAK" && code != "AUTO"
+            if (requiresPro && !isPro) {
                 sheetDialog.dismiss()
                 showVpnProDialog()
-                Toast.makeText(this, "Private Veil routes are a Fokk Veil Pro feature. Smart-Cloak is free.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Country-pinned routes are a Fokk Veil Pro feature. Veil Auto & Smart-Cloak are free.", Toast.LENGTH_LONG).show()
                 return
             }
             sheetDialog.dismiss()

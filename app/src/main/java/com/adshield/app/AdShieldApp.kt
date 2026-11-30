@@ -10,6 +10,7 @@ import com.adshield.app.model.BlocklistEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class AdShieldApp : Application() {
@@ -46,6 +47,30 @@ class AdShieldApp : Application() {
         applicationScope.launch { blocklistEngine.initialize() }
         applicationScope.launch { braveEngine.initialize() }
         com.adshield.app.engine.FokkTunnelEngine.init(this)
+
+        // Sync Fokk Pro engines (Pro = 1 by default in Beta; gated by isProModeEnabled)
+        com.adshield.app.engine.FokkStealthMode.newSession()
+        com.adshield.app.engine.VpnEngine.syncProEngines(this)
+
+        // Ghost DNS: warm cache if Pro & enabled
+        if (com.adshield.app.engine.FokkGhostDns.isEnabled) {
+            applicationScope.launch {
+                com.adshield.app.engine.FokkGhostDns.prefetch(
+                    listOf("cloudflare-dns.com", "dns.quad9.net", "dns.adguard.com",
+                           "raw.githubusercontent.com", "api4.ipify.org")
+                )
+            }
+        }
+
+        // Canary Shield: run first integrity check 10 s after startup if Pro
+        if (com.adshield.app.engine.FokkCanaryShield.isEnabled) {
+            applicationScope.launch {
+                kotlinx.coroutines.delay(10_000)
+                if (com.adshield.app.engine.FokkCanaryShield.isEnabled) {
+                    com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
+                }
+            }
+        }
     }
 
     private fun createNotificationChannels() {
