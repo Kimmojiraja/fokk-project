@@ -677,7 +677,13 @@ object VpnEngine {
                     // Sentinel-verified Veil route actually exists.
                     if (region != "SMART_CLOAK" && region != "HOME_BASE") {
                         FokkNodeManifest.init(context)
-                        FokkNodeManifest.ensureLoadedBlocking(5_000)
+                        // If no nodes loaded yet, do a longer blocking wait (first launch / cold start)
+                        if (NodeRegistry.getAllNodes().isEmpty()) {
+                            FokkNodeManifest.forceRefresh()
+                            FokkNodeManifest.ensureLoadedBlocking(8_000)
+                        } else {
+                            FokkNodeManifest.ensureLoadedBlocking(5_000)
+                        }
                         if (NodeRegistry.getNodesForRegion(region).isEmpty()) {
                             ProxyController.getInstance().clearProxyOverride(executor) {}
                             prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()
