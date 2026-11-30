@@ -867,7 +867,7 @@ object FokkSearchAggregator {
                     if (parsedMs != null) {
                         val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
                         recencyBoost = when {
-                            ageHours in -6..24 -> 110
+                            ageHours in 0..24 -> 110   // BUG FIX: was -6..24, negative hours (future-dated articles) are not "fresh"
                             ageHours <= 72 -> 75
                             ageHours <= 24 * 7 -> 35
                             isNewsIntent && ageHours > 24 * 21 -> -60
@@ -1090,7 +1090,13 @@ object FokkSearchAggregator {
                                 url = targetUrl,
                                 domain = domain,
                                 snippet = content.take(900),
-                                sourceType = if (isReputableDomain(domain) && !domain.contains("wikipedia")) "NEWS" else "WEB"
+                                // BUG FIX: was `if (isReputableDomain && !wikipedia) "NEWS" else "WEB"` — Wikipedia via Tavily was
+                                // classified as "WEB" and missed the ENCYCLOPEDIA score boost. Now correctly classified.
+                                sourceType = when {
+                                    domain.contains("wikipedia") || domain.contains("wikidata") -> "ENCYCLOPEDIA"
+                                    isReputableDomain(domain) -> "NEWS"
+                                    else -> "WEB"
+                                }
                             )
                         )
                     }
@@ -1128,7 +1134,7 @@ object FokkSearchAggregator {
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_OK) {
                     val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                    val arr = JSONObject(jsonText).optJSONArray("articles") ?: return emptyList()
+                    val arr = JSONObject(jsonText).optJSONArray("articles") ?: continue   // BUG FIX: was `return emptyList()` — abandoned remaining API keys on first null response; `continue` tries next key instead
                     val results = mutableListOf<CorroboratedSource>()
                     for (i in 0 until arr.length()) {
                         val a = arr.optJSONObject(i) ?: continue

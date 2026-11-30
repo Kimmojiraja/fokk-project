@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fokk Mesh logo for LIGHT theme — same vector but slightly adjusted opacity  -->
+<!-- Identical to dark variant (colors are self-contained in the vector) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="36dp"
+    android:viewportWidth="32"
+    android:viewportHeight="36">
+
+    <!-- Purple triangle body -->
+    <path
+        android:fillColor="#6B5EF8"
+        android:pathData="M16,2 L30,28 L2,28 Z" />
+
+    <!-- Teal / cyan base bar -->
+    <path
+        android:fillColor="#00D4B4"
+        android:pathData="M2,28 L30,28 L28,32 L4,32 Z" />
+
+    <!-- Top node -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,8 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+    <!-- Bottom-left node -->
+    <path
+        android:fillColor="#00D4B4"
+        android:pathData="M9,22 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+    <!-- Bottom-right node -->
+    <path
+        android:fillColor="#00D4B4"
+        android:pathData="M23,22 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0" />
+    <!-- Center node -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,17 m-1.6,0 a1.6,1.6 0 1,0 3.2,0 a1.6,1.6 0 1,0 -3.2,0" />
+
+    <!-- Mesh lines -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeAlpha="0.85" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M16,9.8 L16,15.4" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeAlpha="0.85" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M14.5,18.3 L10.5,20.8" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeAlpha="0.85" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M17.5,18.3 L21.5,20.8" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.2" android:strokeAlpha="0.7" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M10.8,22 L21.2,22" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="0.9" android:strokeAlpha="0.45" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M14.5,9.5 L10.0,21.0" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="0.9" android:strokeAlpha="0.45" android:fillColor="@android:color/transparent" android:strokeLineCap="round" android:pathData="M17.5,9.5 L22.0,21.0" />
+</vector>
