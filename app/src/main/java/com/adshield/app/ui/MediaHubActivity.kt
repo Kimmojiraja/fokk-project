@@ -11531,8 +11531,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeWebView?.reload()
                     lastVpnRouteFingerprint = getVpnRouteFingerprint()
                     updateVpnIndicatorUi()
-                    // Canary Shield: run an integrity check each time Veil connects
-                    if (mode != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
+                    // Canary Shield: run an integrity check each time Veil connects (Pro)
+                    if (mode != com.adshield.app.engine.VpnEngine.VpnMode.OFF &&
+                        com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+                    ) {
                         com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
                     }
                 }
@@ -11802,6 +11804,53 @@ open class MediaHubActivity : AppCompatActivity() {
             b.switchEntireDevice.isChecked = entireDeviceActive
             setupEntireDeviceSwitch()
 
+            b.switchStealthShield.setOnCheckedChangeListener(null)
+            b.switchStealthShield.isChecked = com.adshield.app.engine.VpnEngine.isStealthModeEnabled(this)
+            b.switchStealthShield.setOnCheckedChangeListener { _, isChecked ->
+                if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                    b.switchStealthShield.setOnCheckedChangeListener(null)
+                    b.switchStealthShield.isChecked = false
+                    refreshUi()
+                    sheetDialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(this, "Anti-Fingerprint & WebRTC Shield is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                com.adshield.app.engine.VpnEngine.setStealthModeEnabled(this, isChecked)
+                activeWebView?.reload()
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Anti-Fingerprint & WebRTC Shield enabled" else "Anti-Fingerprint Shield paused",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            b.switchGhostDns.setOnCheckedChangeListener(null)
+            b.switchGhostDns.isChecked = com.adshield.app.engine.VpnEngine.isGhostDnsEnabled(this)
+            b.switchGhostDns.setOnCheckedChangeListener { _, isChecked ->
+                if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                    b.switchGhostDns.setOnCheckedChangeListener(null)
+                    b.switchGhostDns.isChecked = false
+                    refreshUi()
+                    sheetDialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(this, "Encrypted Multi-DNS Rotation is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    return@setOnCheckedChangeListener
+                }
+                com.adshield.app.engine.VpnEngine.setGhostDnsEnabled(this, isChecked)
+                Toast.makeText(
+                    this,
+                    if (isChecked) "Multi-DNS Rotation enabled (5 providers)" else "Multi-DNS Rotation paused",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+
+            b.textCanaryStatus.text = if (isPro) {
+                com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+            } else {
+                "Fokk Pro · Tap to scan Wi-Fi & ISP for DNS hijacking"
+            }
+
             b.switchBypassSearch.setOnCheckedChangeListener(null)
             b.switchBypassSearch.isChecked = com.adshield.app.engine.VpnEngine.isBypassSearchEnabled(this)
             b.switchBypassSearch.setOnCheckedChangeListener { _, isChecked ->
@@ -11980,6 +12029,37 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.rowEntireDevice.setOnClickListener {
             b.switchEntireDevice.isChecked = !b.switchEntireDevice.isChecked
+        }
+
+        b.rowStealthShield.setOnClickListener {
+            b.switchStealthShield.isChecked = !b.switchStealthShield.isChecked
+        }
+
+        b.rowGhostDns.setOnClickListener {
+            b.switchGhostDns.isChecked = !b.switchGhostDns.isChecked
+        }
+
+        b.rowCanaryShield.setOnClickListener {
+            if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                sheetDialog.dismiss()
+                showVpnProDialog()
+                Toast.makeText(this, "Network Safety Check is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            b.textCanaryStatus.text = "Scanning Wi-Fi & DNS..."
+            com.adshield.app.engine.FokkCanaryShield.onThreatDetected = { _ ->
+                runOnUiThread {
+                    if (sheetDialog.isShowing && !isFinishing && !isDestroyed) {
+                        b.textCanaryStatus.text = com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+                    }
+                }
+            }
+            com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
+            android.os.Handler(Looper.getMainLooper()).postDelayed({
+                if (sheetDialog.isShowing && !isFinishing && !isDestroyed) {
+                    b.textCanaryStatus.text = com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
+                }
+            }, 2_200)
         }
 
         b.rowBypassSearch.setOnClickListener {
