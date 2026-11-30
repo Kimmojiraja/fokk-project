@@ -396,10 +396,10 @@ object VpnEngine {
     enum class VpnMode(val id: String, val title: String, val defaultProxy: String) {
         OFF("off", "Direct Connection", ""),
         SMART_CLOAK("smart_cloak", "Fokk Smart-Cloak (Free · DoH + SNI Shield)", ""),
-        FAST("fast", "Fokk Mesh Pro (Optimal Relay)", ""),
-        TOR("tor", "Fokk Mesh Pro (Optimal Relay)", ""),
-        RELAY("relay", "Fokk Mesh Pro (Optimal Relay)", ""),
-        CUSTOM("custom", "Fokk Mesh Pro Gateway", "")
+        FAST("fast", "Fokk Veil Pro (Veil Auto)", ""),
+        TOR("tor", "Fokk Veil Pro (Veil Auto)", ""),
+        RELAY("relay", "Fokk Veil Pro (Veil Auto)", ""),
+        CUSTOM("custom", "Fokk Veil Pro Trusted Route", "")
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -629,12 +629,12 @@ object VpnEngine {
                 ProxyController.getInstance().clearProxyOverride(executor) {
                     runCatching {
                         prefs.edit().putString(KEY_VPN_MODE, mode.id).apply()
-                        onComplete?.invoke(true, "Fokk Mesh disconnected. Traffic is direct.")
+                        onComplete?.invoke(true, "Fokk Veil disconnected. Traffic is direct.")
                     }
                 }
             } catch (t: Throwable) {
                 runCatching { prefs.edit().putString(KEY_VPN_MODE, mode.id).apply() }
-                onComplete?.invoke(true, "Fokk Mesh disconnected. Traffic is direct.")
+                onComplete?.invoke(true, "Fokk Veil disconnected. Traffic is direct.")
             }
             return
         }
@@ -671,6 +671,19 @@ object VpnEngine {
                         VpnMode.SMART_CLOAK -> "SMART_CLOAK"
                         VpnMode.CUSTOM -> if (saved in FokkTunnelEngine.REGION_NODES.keys) saved else "AUTO"
                         else -> "AUTO"
+                    }
+
+                    // Do not leave WebView behind a local proxy unless a
+                    // Sentinel-verified Veil route actually exists.
+                    if (region != "SMART_CLOAK" && region != "HOME_BASE") {
+                        FokkNodeManifest.init(context)
+                        FokkNodeManifest.ensureLoadedBlocking(5_000)
+                        if (NodeRegistry.getNodesForRegion(region).isEmpty()) {
+                            ProxyController.getInstance().clearProxyOverride(executor) {}
+                            prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()
+                            onComplete?.invoke(false, "No verified Fokk Veil route is available yet. Smart-Cloak is still available.")
+                            return@execute
+                        }
                     }
 
                     if (region == "HOME_BASE") {
@@ -751,11 +764,11 @@ object VpnEngine {
                             prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()
                         }
                     }
-                    onComplete?.invoke(false, "Could not apply Fokk Mesh: ${e.localizedMessage ?: "unknown error"}. Reverted to Direct.")
+                    onComplete?.invoke(false, "Could not apply Fokk Veil: ${e.localizedMessage ?: "unknown error"}. Reverted to Direct.")
                 }
             } catch (t: Throwable) {
                 Log.e("VpnEngine", "Unexpected error applying VPN mode", t)
-                onComplete?.invoke(false, "Fokk Mesh initialization error. Kept on Direct.")
+                onComplete?.invoke(false, "Fokk Veil initialization error. Kept on Direct.")
             }
         }
     }

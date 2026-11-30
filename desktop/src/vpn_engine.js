@@ -220,10 +220,12 @@ function isFreshSignedManifest(parsed) {
 }
 
 const MESH_MANIFEST_URLS = [
+    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json',
+    'https://github.com/Kimmojiraja/fokk-project/releases/download/mesh-manifest-live/nodes_manifest.json',
+    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/nodes_manifest.json',
     'https://raw.githubusercontent.com/fokk-labs/fokknox/mesh-manifest/nodes_manifest.json',
     'https://github.com/fokk-labs/fokknox/releases/download/mesh-manifest-live/nodes_manifest.json',
     'https://raw.githubusercontent.com/fokk-labs/fokknox/main/nodes_manifest.json',
-    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json'
 ];
 const BURNED_RELAY_HOSTS = new Set(['69.55.49.177']);
 function isSearchEngineBypassHost(host) {

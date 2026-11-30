@@ -39,6 +39,9 @@ object FokkNodeManifest {
 
     // Priority order (index 0 = highest priority). All are fetched in parallel!
     private val MANIFEST_URLS = listOf(
+        "https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json",
+        "https://github.com/Kimmojiraja/fokk-project/releases/download/mesh-manifest-live/nodes_manifest.json",
+        "https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/nodes_manifest.json",
         "https://raw.githubusercontent.com/fokk-labs/fokknox/mesh-manifest/nodes_manifest.json",
         "https://github.com/fokk-labs/fokknox/releases/download/mesh-manifest-live/nodes_manifest.json",
         "https://raw.githubusercontent.com/fokk-labs/fokknox/main/nodes_manifest.json"
