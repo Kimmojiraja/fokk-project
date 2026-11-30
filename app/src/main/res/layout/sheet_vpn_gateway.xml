@@ -859,7 +859,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Anti-Fingerprint &amp; WebRTC Shield"
+                            android:text="Stealth"
                             android:textColor="#F8FAFC"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
@@ -881,7 +881,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Stops WebRTC IP leaks &amp; browser tracking"
+                        android:text="Hides browser fingerprint &amp; WebRTC IP"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -924,7 +924,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Encrypted Multi-DNS Rotation"
+                            android:text="Ghost DNS"
                             android:textColor="#F8FAFC"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
@@ -946,7 +946,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Races 5 encrypted DNS providers &amp; decoy lookups"
+                        android:text="Rotates 5 encrypted DNS servers"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -989,7 +989,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Network Safety Check"
+                            android:text="Safety Scan"
                             android:textColor="#F8FAFC"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
@@ -1012,7 +1012,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Tap to scan Wi-Fi &amp; ISP for DNS hijacking"
+                        android:text="Checks Wi-Fi for DNS hijacking"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>

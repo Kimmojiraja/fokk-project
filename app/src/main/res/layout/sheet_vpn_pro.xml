@@ -370,7 +370,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Stealth Shield, Multi-DNS &amp; Tamper Check"
+                    android:text="Stealth, Ghost DNS &amp; Safety Scan"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -379,7 +379,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Blocks WebRTC IP leaks, stops browser fingerprinting, rotates 5 encrypted DNS providers, and checks Wi-Fi for hijacking."
+                    android:text="Blocks WebRTC IP leaks, rotates encrypted DNS, and checks Wi-Fi safety."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>

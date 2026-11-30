@@ -11813,14 +11813,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     refreshUi()
                     sheetDialog.dismiss()
                     showVpnProDialog()
-                    Toast.makeText(this, "Anti-Fingerprint & WebRTC Shield is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Stealth is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
                     return@setOnCheckedChangeListener
                 }
                 com.adshield.app.engine.VpnEngine.setStealthModeEnabled(this, isChecked)
                 activeWebView?.reload()
                 Toast.makeText(
                     this,
-                    if (isChecked) "Anti-Fingerprint & WebRTC Shield enabled" else "Anti-Fingerprint Shield paused",
+                    if (isChecked) "Stealth enabled" else "Stealth paused",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -11834,13 +11834,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     refreshUi()
                     sheetDialog.dismiss()
                     showVpnProDialog()
-                    Toast.makeText(this, "Encrypted Multi-DNS Rotation is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Ghost DNS is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
                     return@setOnCheckedChangeListener
                 }
                 com.adshield.app.engine.VpnEngine.setGhostDnsEnabled(this, isChecked)
                 Toast.makeText(
                     this,
-                    if (isChecked) "Multi-DNS Rotation enabled (5 providers)" else "Multi-DNS Rotation paused",
+                    if (isChecked) "Ghost DNS enabled" else "Ghost DNS paused",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -11848,7 +11848,7 @@ open class MediaHubActivity : AppCompatActivity() {
             b.textCanaryStatus.text = if (isPro) {
                 com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
             } else {
-                "Fokk Pro · Tap to scan Wi-Fi & ISP for DNS hijacking"
+                "Checks Wi-Fi for DNS hijacking"
             }
 
             b.switchBypassSearch.setOnCheckedChangeListener(null)
@@ -12043,7 +12043,7 @@ open class MediaHubActivity : AppCompatActivity() {
             if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
                 sheetDialog.dismiss()
                 showVpnProDialog()
-                Toast.makeText(this, "Network Safety Check is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Safety Scan is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             b.textCanaryStatus.text = "Scanning Wi-Fi & DNS..."
