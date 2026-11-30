@@ -141,6 +141,41 @@ object FokkAiEngine {
         }
     )
 
+    /** A cache entry must change when a source's text, date, or trust classification changes. */
+    private fun fingerprintSources(sources: List<CorroboratedSource>): String {
+        val raw = sources.joinToString("|") { source ->
+            listOf(source.title, source.url, source.domain, source.snippet, source.sourceType, source.timestamp, source.stance)
+                .joinToString("::")
+        }
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+            .take(16)
+    }
+
+    /**
+     * Previous model replies are conversational context, never evidence. Keeping them out of the
+     * provider message history prevents one unsupported answer from becoming the premise of the
+     * next answer, while retaining the user's earlier questions for ordinary follow-ups.
+     */
+    private fun buildEvidenceSafeUserPrompt(
+        userQuery: String,
+        conversationHistory: List<Pair<String, String>>
+    ): String {
+        val earlierQuestions = conversationHistory.takeLast(6).map { it.first.trim() }.filter { it.isNotBlank() }
+        if (earlierQuestions.isEmpty()) return userQuery
+        return buildString {
+            append("Earlier user questions for conversational context only (they are not evidence):\n")
+            earlierQuestions.forEach { append("- ").append(it.take(300)).append('\n') }
+            append("\nCurrent question:\n").append(userQuery)
+        }
+    }
+
+    private fun shouldDelayStreamingUntilVerified(query: String): Boolean {
+        return Regex("""\b(?:latest|recent|recently|update|updated|breaking|today|tonight|yesterday|last night|live|current|price|rate|score|result|news|fact[\s-]?check|verify|confirm|alleged|claim|complaint|appeal|var|referee|offside|handball|penalty|injury|death|attack|election|law|legal|medical|financial)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(query)
+    }
+
     // High-intelligence OpenRouter models when using a custom/paid OpenRouter key
     private val PAID_OPENROUTER_MODELS = listOf(
         "google/gemini-2.5-flash",
@@ -503,7 +538,7 @@ object FokkAiEngine {
         pagePublished: String = ""
     ): FokkAiAnalysis = withContext(Dispatchers.IO) {
         val cleanContext = cleanDropCaps(pageContext)
-        val analysisCacheKey = "${pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(600).hashCode()}|${externalSources.size}"
+        val analysisCacheKey = "${pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(600).hashCode()}|${fingerprintSources(externalSources)}"
         analysisCache[analysisCacheKey]?.let { entry ->
             if (System.currentTimeMillis() - entry.cachedAtMs <= ANALYSIS_CACHE_TTL_MS) {
                 return@withContext entry.analysis
@@ -718,7 +753,7 @@ object FokkAiEngine {
                 pageUrl.contains("fokk_about.html") ||
                 pageUrl.startsWith("file://")
 
-        val isLiveTodayQuery = Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+        val isLiveTodayQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(userQuery.lowercase(Locale.ROOT))
         lastResponseConfidence = evaluateResponseConfidence(
             externalSources = externalSources,
@@ -727,10 +762,9 @@ object FokkAiEngine {
         )
         val qaTtl = if (isLiveTodayQuery) 90_000L else RESPONSE_CACHE_TTL_MS
         val qaCacheKey = if (conversationHistory.isEmpty() && attachedImageBase64.isNullOrBlank()) {
-            // BUG FIX: was `externalSources.size` — same count but different content would serve stale cache.
-            // Now includes a hash of source titles+URLs so any change in fetched sources busts the cache.
-            val sourcesFingerprint = externalSources.joinToString("|") { "${it.title}::${it.url}" }
-                .let { java.security.MessageDigest.getInstance("MD5").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) }.take(8) }
+            // Source text, timestamps, and classifications all participate in the fingerprint, so
+            // an updated article at the same URL cannot reuse an earlier answer.
+            val sourcesFingerprint = fingerprintSources(externalSources)
             "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(7500).hashCode()}|$sourcesFingerprint"
         } else ""
         if (qaCacheKey.isNotEmpty()) {
@@ -840,6 +874,7 @@ object FokkAiEngine {
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val safePartialTextCallback = if (shouldDelayStreamingUntilVerified(userQuery)) null else onPartialText
         val rawAnswer = queryInferencePipeline(
             apiKey = apiKey,
             systemPrompt = systemPrompt,
@@ -848,7 +883,7 @@ object FokkAiEngine {
             attachedImageBase64 = attachedImageBase64,
             isCustomKey = isCustomKey,
             explicitCustomKey = userCustomKey,
-            onPartialText = onPartialText
+            onPartialText = safePartialTextCallback
         )
 
         val cleanAnswer = if (rawAnswer.isNotBlank()) {
@@ -1182,18 +1217,8 @@ object FokkAiEngine {
             }
             val contents = JSONArray()
 
-            conversationHistory.takeLast(6).forEach { (q, a) ->
-                contents.put(JSONObject().apply {
-                    put("role", "user")
-                    put("parts", JSONArray().put(JSONObject().put("text", q)))
-                })
-                contents.put(JSONObject().apply {
-                    put("role", "model")
-                    put("parts", JSONArray().put(JSONObject().put("text", a.take(1200))))
-                })
-            }
-
-            val userParts = JSONArray().put(JSONObject().put("text", userQuery))
+            val evidenceSafeQuery = buildEvidenceSafeUserPrompt(userQuery, conversationHistory)
+            val userParts = JSONArray().put(JSONObject().put("text", evidenceSafeQuery))
             if (!attachedImageBase64.isNullOrBlank()) {
                 userParts.put(JSONObject().apply {
                     put("inline_data", JSONObject().apply {
@@ -1316,23 +1341,14 @@ object FokkAiEngine {
                     put("role", "system")
                     put("content", systemPrompt)
                 })
-                conversationHistory.takeLast(6).forEach { (q, a) ->
-                    put(JSONObject().apply {
-                        put("role", "user")
-                        put("content", q)
-                    })
-                    put(JSONObject().apply {
-                        put("role", "assistant")
-                        put("content", a.take(1200))
-                    })
-                }
+                val evidenceSafeQuery = buildEvidenceSafeUserPrompt(userQuery, conversationHistory)
                 put(JSONObject().apply {
                     put("role", "user")
                     if (!attachedImageBase64.isNullOrBlank()) {
                         val contentArr = JSONArray().apply {
                             put(JSONObject().apply {
                                 put("type", "text")
-                                put("text", userQuery)
+                                put("text", evidenceSafeQuery)
                             })
                             put(JSONObject().apply {
                                 put("type", "image_url")
@@ -1343,7 +1359,7 @@ object FokkAiEngine {
                         }
                         put("content", contentArr)
                     } else {
-                        put("content", userQuery)
+                        put("content", evidenceSafeQuery)
                     }
                 })
             }
