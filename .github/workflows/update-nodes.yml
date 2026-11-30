@@ -42,13 +42,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if [ -n "$RELEASES_TOKEN" ]; then
-            PUSH_TOKEN="$RELEASES_TOKEN"
-            TARGET_REPO="fokk-labs/fokknox"
-          else
-            PUSH_TOKEN="$GITHUB_TOKEN"
-            TARGET_REPO="${{ github.repository }}"
-          fi
+          PUSH_TOKEN="${RELEASES_TOKEN:-$GITHUB_TOKEN}"
+          TARGET_REPO="${{ github.repository }}"
 
           PUBLISH_DIR=$(mktemp -d)
           if git ls-remote --exit-code --heads "https://x-access-token:${PUSH_TOKEN}@github.com/${TARGET_REPO}.git" mesh-manifest >/dev/null 2>&1; then
@@ -85,13 +80,8 @@ jobs:
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -n "$RELEASES_TOKEN" ]; then
-            export GH_TOKEN="$RELEASES_TOKEN"
-            TARGET_REPO="fokk-labs/fokknox"
-          else
-            export GH_TOKEN="$GITHUB_TOKEN"
-            TARGET_REPO="${{ github.repository }}"
-          fi
+          export GH_TOKEN="${RELEASES_TOKEN:-$GITHUB_TOKEN}"
+          TARGET_REPO="${{ github.repository }}"
           gh release create mesh-manifest-live nodes_manifest.json nodes.json \
             -R "$TARGET_REPO" \
             --title "Fokk Mesh Live Verified Manifest" \

@@ -247,9 +247,9 @@
                         android:id="@+id/imgMenuMeshIcon"
                         android:layout_width="26dp"
                         android:layout_height="28dp"
-                        android:src="@drawable/ic_fokk_mesh_logo"
+                        android:src="@drawable/ic_fokk_veil_logo"
                         android:scaleType="fitCenter"
-                        android:contentDescription="Fokk Mesh" />
+                        android:contentDescription="Fokk Veil" />
 
                     <View
                         android:layout_width="0dp"
@@ -276,7 +276,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh"
+                    android:text="Fokk Veil"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
@@ -288,7 +288,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
-                    android:text="Off · dual-hop relay"
+                    android:text="Off · connection privacy"
                     android:textColor="#8B95A5"
                     android:textSize="10.5sp"
                     android:maxLines="1"

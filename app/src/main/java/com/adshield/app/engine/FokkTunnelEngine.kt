@@ -525,7 +525,10 @@ object FokkTunnelEngine {
                 }
                 val connectedSocket = routeConnect(targetHost, targetPort)
                 if (connectedSocket == null) {
-                    clientOut.write("HTTP/1.1 407 Mesh Unavailable\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
+                    // 407 tells WebView to authenticate to this local proxy.
+                    // There is no proxy credential flow here, so use a normal
+                    // upstream failure instead of ERR_PROXY_AUTH_UNSUPPORTED.
+                    clientOut.write("HTTP/1.1 502 Veil Route Unavailable\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
                     clientOut.flush()
                     return
                 }
@@ -563,7 +566,7 @@ object FokkTunnelEngine {
                     upstream = connectedSocket
                     pipeSockets(client, connectedSocket)
                 } else {
-                    clientOut.write("HTTP/1.1 407 Mesh Unavailable\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
+                    clientOut.write("HTTP/1.1 502 Veil Route Unavailable\r\nConnection: close\r\n\r\n".toByteArray(StandardCharsets.ISO_8859_1))
                     clientOut.flush()
                 }
             }
