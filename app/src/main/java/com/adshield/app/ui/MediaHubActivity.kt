@@ -11534,13 +11534,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnVpnInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("How Fokk Mesh Works")
+                .setTitle("How Fokk Veil Works")
                 .setMessage(
-                    "Fokk Mesh keeps your browsing private, fast, and free of tracking.\n\n" +
-                    "• Smart-Cloak (Free): Encrypts your lookups and bypasses ISP blocks at full speed without slowing down videos or downloads.\n\n" +
-                    "• Dual-Hop Mesh (Pro): Masks your IP address across two separate encrypted hops and lets you switch countries.\n\n" +
-                    "• Device-Wide Mesh: Extends privacy protection and ad/tracker blocking to all apps on your phone.\n\n" +
-                    "• Bypass for Search: Keeps your local region for search engines so local results stay relevant without CAPTCHAs."
+                    "Fokk Veil gives you clear privacy choices.\n\n" +
+                    "• Smart-Cloak (Free): Helps protect DNS and browser connections at full speed. Your public IP stays the same.\n\n" +
+                    "• Veil Auto (Pro): Uses the best available verified private route to help hide your IP from websites.\n\n" +
+                    "• Home-Base (Pro): On trusted home Wi-Fi, use your paired PC as your phone's private route.\n\n" +
+                    "• Device Protection: Blocks tracker DNS requests and helps compatible Android apps use the protected route. Use Verify IP to check your browser route."
                 )
                 .setPositiveButton("Got it", null)
                 .show()
@@ -11617,7 +11617,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         setupEntireDeviceSwitch()
                         sheetDialog.dismiss()
                         showVpnProDialog()
-                        Toast.makeText(this, "Device-Wide Mesh is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Device Protection is a Fokk Veil Pro feature", Toast.LENGTH_SHORT).show()
                         return@setOnCheckedChangeListener
                     }
                     val proceedWithVpnPrepare: () -> Unit = {
@@ -11631,7 +11631,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     b.switchEntireDevice.setOnCheckedChangeListener(null)
                                     b.switchEntireDevice.isChecked = false
                                     setupEntireDeviceSwitch()
-                                    Toast.makeText(this, "VPN permission required for device-wide Fokk Mesh", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this, "VPN permission is required for device protection", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             vpnPermissionLauncher.launch(prepareIntent)
@@ -11643,11 +11643,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     if (!prefs.getBoolean("fokk_vpn_disclosure_accepted", false)) {
                         AlertDialog.Builder(this)
-                            .setTitle("Device-Wide Fokk Mesh Disclosure")
+                            .setTitle("Fokk Veil Device Protection")
                             .setMessage(
-                                "Fokk Browser uses Android's VpnService to establish a local encrypted tunnel on your device for DNS tracker blocking and optional Fokk Mesh privacy routing.\n\n" +
-                                "• Zero Logs: Fokk does not log, store, or sell your browsing traffic.\n" +
-                                "• User Control: You can turn off Device-Wide Mesh anytime."
+                                "Fokk Browser uses Android's VPN permission for DNS tracker blocking and a protected proxy for apps that support Android's system proxy.\n\n" +
+                                "You can turn this off anytime. It does not guarantee that every app's traffic is routed through Veil."
                             )
                             .setCancelable(false)
                             .setNegativeButton("Cancel") { _, _ ->
@@ -11680,9 +11679,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isSmartCloak = activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
                 val latMs = com.adshield.app.engine.FokkTunnelEngine.activeLatencyMs.takeIf { it > 0 }
                     ?: com.adshield.app.engine.FokkNodeProber.bestLatencyMs
-                b.textVpnPowerLabel.text = if (isSmartCloak) "Smart-Cloak Active" else "Mesh Pro Protected"
+                b.textVpnPowerLabel.text = if (isSmartCloak) "Smart-Cloak Active" else "Veil Route Active"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                b.textVpnPowerSub.text = if (isSmartCloak) "Fast & Private" else "Dual-Hop Protected"
+                b.textVpnPowerSub.text = if (isSmartCloak) "Fast connection privacy · IP unchanged" else "Use Verify IP to confirm IP protection"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.textVpnStatusPill.text = "ACTIVE"
@@ -11720,7 +11719,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 b.btnMeshQuickDualHop.backgroundTintList = ColorStateList.valueOf(quickBg)
                 b.btnMeshQuickSmartCloak.setTextColor(quickFg)
                 b.btnMeshQuickDualHop.setTextColor(quickFg)
-                b.textVpnPowerLabel.text = "Mesh Standby"
+                b.textVpnPowerLabel.text = "Veil Standby"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                 b.textVpnPowerSub.text = "Tap to connect"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
@@ -11738,11 +11737,11 @@ open class MediaHubActivity : AppCompatActivity() {
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
             b.textMeshTierBadge.text = if (isPro) "PRO" else "FREE"
             b.textMeshTierBadge.setTextColor(Color.parseColor(if (isPro) "#38BDF8" else "#34D399"))
-            b.textProCardTitle.text = if (isPro) "Fokk Mesh Pro Active" else "Fokk Mesh Free"
+            b.textProCardTitle.text = if (isPro) "Fokk Veil Pro Active" else "Fokk Veil Free"
             b.textProCardSub.text = if (isPro) {
-                "Dual-Hop, Country Routing & Device-Wide Mesh unlocked"
+                "Private routes, Home-Base and device protection"
             } else {
-                "Upgrade for Dual-Hop, Countries & Device-Wide Mesh"
+                "Upgrade for private routes, Home-Base and device protection"
             }
             b.btnProGetStarted.text = if (isPro) "Manage" else "Upgrade"
 
@@ -11758,9 +11757,9 @@ open class MediaHubActivity : AppCompatActivity() {
             b.textLocationTierBadge.text = if (isFreeRoute && activeMode != com.adshield.app.engine.VpnEngine.VpnMode.FAST && activeMode != com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM) "FREE" else "PRO"
             b.textLocationTierBadge.setTextColor(Color.parseColor(if (b.textLocationTierBadge.text == "FREE") "#34D399" else "#38BDF8"))
             b.textLocationSub.text = when {
-                !isConnected -> "Tap to choose Smart-Cloak (Free) or Pro relays"
-                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Encrypted DoH + TLS SNI · Full Speed"
-                else -> "IP-Masking Exit Gateway · Protected"
+                !isConnected -> "Choose free Smart-Cloak or a Veil Pro route"
+                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Connection privacy · your public IP stays the same"
+                else -> "Private route active · verify your browser IP"
             }
 
             b.switchPrivateTabsOnly.setOnCheckedChangeListener(null)
@@ -11791,7 +11790,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val validSiteHost = currentHost.isNotBlank() && !isHomePageUrl(activeWebView?.url)
             val isSiteBypassed = validSiteHost && com.adshield.app.engine.VpnEngine.isDomainBypassed(this, currentHost)
             b.textSiteBypassSub.text = if (validSiteHost) {
-                if (isSiteBypassed) "$currentHost always bypasses Fokk Mesh" else "Always bypass Mesh for $currentHost"
+                if (isSiteBypassed) "$currentHost always bypasses Fokk Veil" else "Always bypass Veil for $currentHost"
             } else {
                 "Open a website to save a per-site bypass"
             }
@@ -11814,7 +11813,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 refreshUi()
                 Toast.makeText(
                     this,
-                    if (isChecked) "$currentHost will bypass Fokk Mesh" else "$currentHost will use Fokk Mesh",
+                    if (isChecked) "$currentHost will bypass Fokk Veil" else "$currentHost will use Fokk Veil",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -11836,14 +11835,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     refreshUi()
                     sheetDialog.dismiss()
                     showVpnProDialog()
-                    Toast.makeText(this, "Per-Tab Mesh Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Per-tab Veil routing is a Fokk Veil Pro feature", Toast.LENGTH_SHORT).show()
                     return@setOnCheckedChangeListener
                 }
                 activeTab?.let { tab ->
                     tab.bypassMeshForTab = isChecked
                     com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, tab.isPrivate, forceDirectTab = isChecked)
                     activeWebView?.reload()
-                    Toast.makeText(this, if (isChecked) "This tab now bypasses Fokk Mesh" else "This tab now routes through Fokk Mesh", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (isChecked) "This tab now bypasses Fokk Veil" else "This tab now routes through Fokk Veil", Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -11852,8 +11851,8 @@ open class MediaHubActivity : AppCompatActivity() {
             b.textVpnProtocol.text = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Direct"
                 com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Fokk Smart-Cloak (DoH + SNI)"
-                com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> if (isPro) "Fokk Mesh Pro ($locationLabel)" else "Fokk Mesh ($locationLabel)"
-                else -> if (isPro) "Fokk Mesh Pro (Dual-Hop)" else "Fokk Mesh (Auto)"
+                com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> if (isPro) "Fokk Veil Pro ($locationLabel)" else "Fokk Veil ($locationLabel)"
+                else -> if (isPro) "Fokk Veil Pro (Private Route)" else "Fokk Veil (Auto)"
             }
 
             b.radioModeTor.isChecked = (activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.FAST || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.TOR || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.RELAY)
@@ -11929,7 +11928,7 @@ open class MediaHubActivity : AppCompatActivity() {
             if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
                 sheetDialog.dismiss()
                 showVpnProDialog()
-                Toast.makeText(this, "Per-Site Country Routing is a Fokk Mesh Pro feature", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Site route preferences are a Fokk Veil Pro feature", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             val liveCodes = com.adshield.app.engine.FokkNodeManifest.getNodes()
@@ -12299,7 +12298,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .filter { it.country.isNotBlank() }
             .groupBy { it.country.uppercase(Locale.ROOT) }
 
-        val countries = groupedByCountry.entries.map { (code, nodes) ->
+        val countries = groupedByCountry.entries.mapIndexed { index, (code, nodes) ->
             val cities = nodes.mapNotNull { it.city.takeIf { c -> c.isNotBlank() } }.distinct().take(2).joinToString(" & ")
             val bestLat = nodes.map { com.adshield.app.engine.NodeRegistry.getLatency(it) }.minOrNull() ?: Long.MAX_VALUE
             val hasDualHop = nodes.any { !it.isHttpConnect }
@@ -12310,8 +12309,8 @@ open class MediaHubActivity : AppCompatActivity() {
             else if (hasDualHop) parts.add("Verified")
             MeshCountryItem(
                 code = code,
-                name = com.adshield.app.engine.VpnEngine.getRegionDisplayName(code),
-                subtitle = parts.joinToString(" · "),
+                name = "Veil Route ${index + 1}",
+                subtitle = "Verified private route",
                 flagRes = com.adshield.app.engine.VpnEngine.getRegionFlagRes(code),
                 bestLatencyMs = bestLat
             )
@@ -12332,7 +12331,8 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnCloseLocationSheet.setOnClickListener { sheetDialog.dismiss() }
         b.rowLocationSmartCloak.setOnClickListener { select("SMART_CLOAK") }
         b.rowLocationAuto.setOnClickListener { select("AUTO") }
-        b.rowLocationEdgeRelay.setOnClickListener { select("EDGE") }
+        // Only signed manifest routes are offered during the Veil beta.
+        b.rowLocationEdgeRelay.visibility = View.GONE
         b.rowLocationHomeBase.setOnClickListener {
             val (hbHost, _, _) = com.adshield.app.engine.VpnEngine.getHomeBaseConfig(this)
             if (hbHost.isNotBlank()) {
@@ -12475,8 +12475,8 @@ open class MediaHubActivity : AppCompatActivity() {
             addView(input)
         }
         AlertDialog.Builder(this)
-            .setTitle("Fokk Home-Base (Pair Desktop PC)")
-            .setMessage("Turn your Desktop into your phone's personal private relay.\n\nEnter the pairing string or host:port:token shown on your Fokk Desktop browser:")
+            .setTitle("Fokk Home-Base (Beta)")
+            .setMessage("Use your paired home PC as a private route while both devices are on trusted home Wi-Fi.\n\nRemote access is not available in this beta. Enter the pairing string shown by Fokk Desktop:")
             .setView(container)
             .setPositiveButton("Save & Connect") { _, _ ->
                 val raw = input.text.toString().trim()

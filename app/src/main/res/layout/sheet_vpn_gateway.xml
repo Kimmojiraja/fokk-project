@@ -50,7 +50,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="FOKK MESH"
+                    android:text="FOKK VEIL"
                     android:textColor="#F8FAFC"
                     android:textSize="16sp"
                     android:letterSpacing="0.08"
@@ -147,7 +147,7 @@
                         android:id="@+id/textVpnPowerLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Mesh Standby"
+                        android:text="Veil Standby"
                         android:textColor="#F8FAFC"
                         android:textSize="18sp"
                         android:textStyle="bold" />
@@ -238,7 +238,7 @@
                     android:layout_marginStart="6dp"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="0dp"
-                    android:text="Dual-Hop · PRO"
+                    android:text="Veil Auto · PRO"
                     android:textAllCaps="false"
                     android:textColor="#E2E8F0"
                     android:textSize="11.5sp"
@@ -258,7 +258,7 @@
             android:layout_marginTop="16dp"
             android:layout_marginBottom="6dp"
             android:letterSpacing="0.08"
-            android:text="EXIT ROUTE &amp; CIRCUIT"
+            android:text="PRIVATE ROUTE"
             android:textColor="#64748B"
             android:textSize="11sp"
             android:textStyle="bold" />
@@ -309,7 +309,7 @@
                         android:id="@+id/textSelectedLocation"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Smart-Cloak (Full Speed)"
+                        android:text="Smart-Cloak"
                         android:textColor="#F8FAFC"
                         android:textSize="14sp"
                         android:textStyle="bold" />
@@ -333,7 +333,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Tap to choose Smart-Cloak, countries, or Home-Base"
+                    android:text="Choose Smart-Cloak, a Veil route, or Home-Base"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -506,7 +506,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Pin Country for Site"
+                            android:text="Site Route Preference"
                             android:textColor="#F8FAFC"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
@@ -529,7 +529,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Always route this domain via a chosen country"
+                        android:text="Keep this site on its preferred private route"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -686,7 +686,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Route only Incognito tabs through Fokk Mesh"
+                        android:text="Route only Incognito tabs through Fokk Veil"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -794,7 +794,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Device-Wide Mesh (All Apps)"
+                        android:text="Device Protection (All Apps)"
                             android:textColor="#F8FAFC"
                             android:textSize="13.5sp"
                             android:textStyle="bold" />
@@ -816,7 +816,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Route &amp; block trackers across every app"
+                        android:text="DNS tracker blocking and compatible-app proxying"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -851,7 +851,7 @@
                     android:id="@+id/textProCardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh Pro"
+                    android:text="Fokk Veil Pro"
                     android:textColor="#FFFFFF"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -861,7 +861,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Unlock Dual-Hop, Countries &amp; Device-Wide Mesh"
+                    android:text="Unlock private routes, Home-Base &amp; device protection"
                     android:textColor="#E0E7FF"
                     android:textSize="11.5sp" />
             </LinearLayout>

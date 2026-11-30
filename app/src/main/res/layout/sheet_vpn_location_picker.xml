@@ -39,7 +39,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh"
+                    android:text="Fokk Veil"
                     android:textColor="#F8FAFC"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -158,7 +158,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="ROUTING MODES"
+            android:text="FOKK VEIL PRO"
             android:textColor="#64748B"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -196,7 +196,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Optimal IP-Mask Relay (Auto)"
+                        android:text="Veil Auto"
                         android:textColor="#F8FAFC"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />
@@ -218,7 +218,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Dual-hop IP masking · auto fastest route"
+                    android:text="Best available verified private route"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -270,7 +270,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fokk Oblivious Edge"
+                        android:text="Veil Route"
                         android:textColor="#F8FAFC"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />
@@ -292,7 +292,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Oblivious edge relay · 300+ cities"
+                    android:text="Alternative private route when available"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -367,7 +367,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Relay through your paired desktop PC"
+                    android:text="Trusted home Wi-Fi paired PC relay (beta)"
                     android:textColor="#94A3B8"
                     android:textSize="11.5sp" />
             </LinearLayout>
@@ -393,7 +393,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="PRO LOCATIONS"
+            android:text="AVAILABLE VEIL ROUTES"
             android:textColor="#64748B"
             android:textSize="11.5sp"
             android:textStyle="bold"
@@ -457,7 +457,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Configure Private Server"
+                        android:text="Trusted Route"
                         android:textColor="#F8FAFC"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />

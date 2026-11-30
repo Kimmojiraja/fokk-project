@@ -45,7 +45,10 @@ class HomeBaseService {
     getPairingUrl() {
         const lanIp = this.getLanIp();
         const hostname = encodeURIComponent(os.hostname() || 'Desktop');
-        return `fokk://pair?host=${lanIp}&port=${this.port}&token=${this.token}&name=${hostname}`;
+        // Home-Base beta is deliberately LAN-only. Remote access needs a
+        // separately pinned encrypted tunnel; a bearer token over the public
+        // internet would turn this into an unsafe open-proxy surface.
+        return `fokk://pair?host=${lanIp}&port=${this.port}&token=${this.token}&name=${hostname}&scope=lan&v=2`;
     }
 
     getStatus() {
@@ -65,6 +68,11 @@ class HomeBaseService {
 
         return new Promise((resolve, reject) => {
             const server = net.createServer(clientSock => {
+                const remoteAddress = String(clientSock.remoteAddress || '').replace(/^::ffff:/, '');
+                if (!isPrivateLanAddress(remoteAddress)) {
+                    clientSock.destroy();
+                    return;
+                }
                 clientSock.setNoDelay(true);
                 let headerBuf = Buffer.alloc(0);
                 let handled = false;
@@ -115,6 +123,11 @@ class HomeBaseService {
                         const idx = target.lastIndexOf(':');
                         const targetHost = idx > -1 ? target.slice(0, idx) : target;
                         const targetPort = idx > -1 ? Number(target.slice(idx + 1)) || 443 : 443;
+                        if (!isSafeHomeBaseDestination(targetHost, targetPort)) {
+                            clientSock.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
+                            clientSock.destroy();
+                            return;
+                        }
 
                         const destSock = new net.Socket();
                         destSock.setNoDelay(true);
@@ -181,6 +194,29 @@ class HomeBaseService {
             });
         });
     }
+}
+
+function isPrivateLanAddress(address) {
+    const clean = String(address || '').trim().toLowerCase().replace(/^::ffff:/, '');
+    if (!clean) return false;
+    if (clean === '::1' || clean === '::') return true;
+    if (clean.startsWith('fc') || clean.startsWith('fd') || clean.startsWith('fe80:')) return true;
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    return parts[0] === 0 || parts[0] === 10 || parts[0] === 127 ||
+        (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+        (parts[0] === 192 && parts[1] === 168) ||
+        (parts[0] === 169 && parts[1] === 254) ||
+        (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) ||
+        (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) || parts[0] >= 224;
+}
+
+function isSafeHomeBaseDestination(host, port) {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false;
+    const clean = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/^::ffff:/, '');
+    if (!clean || clean === 'localhost' || clean.endsWith('.local')) return false;
+    // Do not let a paired device use Home-Base to probe the desktop's LAN.
+    return !net.isIP(clean) || !isPrivateLanAddress(clean);
 }
 
 module.exports = { HomeBaseService };
