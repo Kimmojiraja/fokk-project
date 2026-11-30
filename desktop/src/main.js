@@ -884,6 +884,9 @@ ipcMain.handle('fokk-homebase-status', async () => {
 
 ipcMain.handle('fokk-homebase-toggle', async () => {
     if (!homeBaseService) return { isRunning: false };
+    if (!vpnEngine?.getStatus().veilProActive) {
+        return { isRunning: false, error: 'Fokk Veil Pro is required to run a Home-Base relay.' };
+    }
     if (homeBaseService.isRunning) {
         return await homeBaseService.stop();
     } else {

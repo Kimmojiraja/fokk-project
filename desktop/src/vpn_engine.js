@@ -153,10 +153,19 @@ for (const c of MESH_COUNTRIES) {
     };
 }
 
+// Veil exposes privacy posture, never geography. Sentinel selects from the
+// signed healthy pool; route numbers are availability slots, not countries.
+Object.assign(PRESET_LOCATIONS, {
+    veil_auto: { id: 'veil_auto', name: 'Veil Auto', badge: 'PRO', protocol: 'Fokk Veil Route', description: 'Automatically selects the healthiest signed privacy route.', region: 'Automatic private route', meshRegion: 'VEIL_AUTO', color: '#38BDF8', iconSvg: PRESET_LOCATIONS.relay_auto.iconSvg, setupTip: 'Chooses a verified encrypted route from the live Sentinel manifest.' },
+    veil_route_1: { id: 'veil_route_1', name: 'Veil Route 1', badge: 'PRO', protocol: 'Fokk Veil Route', description: 'First available signed route, balanced for speed and privacy.', region: 'Private route', meshRegion: 'VEIL_1', color: '#60A5FA', iconSvg: PRESET_LOCATIONS.relay_auto.iconSvg, setupTip: 'Route numbers reflect current availability, not country.' },
+    veil_route_2: { id: 'veil_route_2', name: 'Veil Route 2', badge: 'PRO', protocol: 'Fokk Veil Route', description: 'Alternative signed route when more than one is available.', region: 'Private route', meshRegion: 'VEIL_2', color: '#A78BFA', iconSvg: PRESET_LOCATIONS.relay_auto.iconSvg, setupTip: 'Route numbers reflect current availability, not country.' },
+    veil_route_3: { id: 'veil_route_3', name: 'Veil Route 3', badge: 'PRO', protocol: 'Fokk Veil Route', description: 'Additional signed route for a separate browsing identity.', region: 'Private route', meshRegion: 'VEIL_3', color: '#F472B6', iconSvg: PRESET_LOCATIONS.relay_auto.iconSvg, setupTip: 'Route numbers reflect current availability, not country.' }
+});
+
 // ZERO hardcoded relay IPs in Desktop binary: relays are fetched exclusively from the
 // 6-hour Sentinel live manifest feeds and persisted locally in fokk_mesh_manifest_cache.json.
 const SIGNING_PUBLIC_KEY_B64 =
-    'MCowBQYDK2VwAyEAFokkMeshPublicKeyPlaceholder000000000000000000000000=';
+    'MCowBQYDK2VwAyEAPHruSogu/cqgL3poERk1WQK6yKtkLQJaeK8cRcmv+EU=';
 
 function isRealSigningKeyConfigured() {
     return !SIGNING_PUBLIC_KEY_B64.toLowerCase().includes('placeholder');
@@ -169,13 +178,19 @@ function buildCanonicalManifestPayload(issuedAt, nodes) {
         const type = String(n.type || 'socks5').toLowerCase() === 'http' ? 'http' : 'socks5';
         const country = String(n.country || '').trim().toUpperCase();
         const ingress = n.ingress_relay ? '1' : '0';
-        return `${host}:${port}:${type}:${country}:${ingress}`;
+        const tls = n.tls === true ? '1' : '0';
+        const sni = String(n.sni || '').trim().toLowerCase();
+        const operator = String(n.operator_id || '').trim();
+        return `${host}:${port}:${type}:${country}:${ingress}:${tls}:${sni}:${operator}`;
     });
     return Buffer.from(`v2|${String(issuedAt || '').trim()}|${entries.join(';')}`, 'utf8');
 }
 
 function verifyManifestSignature(parsed) {
-    if (!isRealSigningKeyConfigured()) return true;
+    // A manifest controls where privacy traffic is sent. Treat an unconfigured
+    // verification key as a disabled Mesh, never as permission to trust an
+    // unsigned remote relay list.
+    if (!isRealSigningKeyConfigured()) return false;
     const sigB64 = String(parsed.signature || '').trim();
     if (!sigB64 || sigB64.startsWith('PLACEHOLDER') || sigB64.startsWith('UNSIGNED')) return false;
     try {
@@ -189,6 +204,19 @@ function verifyManifestSignature(parsed) {
     } catch (_) {
         return false; // Strictly fail-closed when real signing key is configured
     }
+}
+
+function isFreshSignedManifest(parsed) {
+    if (!parsed || Number(parsed.version) !== 2 || parsed.signed !== true) return false;
+    const issuedAt = Date.parse(String(parsed.issued_at || ''));
+    const expiresAt = Date.parse(String(parsed.expires_at || ''));
+    const now = Date.now();
+    // Allow small client-clock drift, reject future, expired, and excessively
+    // long-lived manifests so a compromised feed cannot pin a relay list.
+    if (!Number.isFinite(issuedAt) || !Number.isFinite(expiresAt)) return false;
+    if (issuedAt > now + 5 * 60 * 1000 || expiresAt <= now) return false;
+    if (expiresAt - issuedAt > 7 * 24 * 60 * 60 * 1000) return false;
+    return verifyManifestSignature(parsed);
 }
 
 const MESH_MANIFEST_URLS = [
@@ -521,6 +549,9 @@ class VpnEngine extends EventEmitter {
         this.activeMeshNode = null;
         this.activeIngressNode = null;
         this.activeHopMode = 'OFFLINE'; // 'DUAL_HOP' | 'SINGLE_HOP' | 'CONNECTING' | 'OFFLINE'
+        // Temporary local entitlement seam. Production must replace this with
+        // a signed receipt from the payment service, never a client boolean.
+        this.veilProActive = process.env.FOKK_VEIL_PRO === '1';
         this.meshServer = null;
         this.meshPort = 0;
         this.meshRegion = 'AUTO';
@@ -538,9 +569,14 @@ class VpnEngine extends EventEmitter {
 
     parseSafeManifestNodes(parsed) {
         if (!parsed || !Array.isArray(parsed.nodes) || parsed.nodes.length === 0) return [];
-        if (!verifyManifestSignature(parsed)) return [];
+        if (!isFreshSignedManifest(parsed)) return [];
         return parsed.nodes
-            .filter(n => n && n.host && Number(n.port) >= 1 && Number(n.port) <= 65535 && isSafePublicRelayHost(n.host))
+            // Privacy Mesh nodes must be authenticated by a signed manifest and
+            // use a certificate-validated encrypted transport. Plain public
+            // SOCKS/HTTP proxies never qualify as Fokk Mesh privacy relays.
+            .filter(n => n && n.host && Number(n.port) >= 1 && Number(n.port) <= 65535 &&
+                isSafePublicRelayHost(n.host) && n.tls === true && String(n.sni || '').trim() &&
+                String(n.operator_id || '').trim())
             .map(n => ({
                 host: String(n.host).trim(),
                 port: Number(n.port),
@@ -552,7 +588,8 @@ class VpnEngine extends EventEmitter {
                 username: String(n.username || '').trim(),
                 password: String(n.password || '').trim(),
                 tls: !!n.tls,
-                sni: String(n.sni || '').trim()
+                sni: String(n.sni || '').trim(),
+                operator_id: String(n.operator_id || '').trim()
             }));
     }
 
@@ -637,6 +674,13 @@ class VpnEngine extends EventEmitter {
     getMeshPoolForRegion(region) {
         const all = this.manifestNodes;
         if (!all || all.length === 0) return [];
+        if (region === 'VEIL_AUTO') return all;
+        const veilMatch = String(region || '').match(/^VEIL_(\d+)$/);
+        if (veilMatch) {
+            const index = Number(veilMatch[1]) - 1;
+            const ordered = [...all].sort((a, b) => this.nodeKey(a).localeCompare(this.nodeKey(b)));
+            return ordered[index] ? [ordered[index]] : [];
+        }
         if (!region || region === 'AUTO') return all;
         let filtered = [];
         if (region === 'EU') filtered = all.filter(n => EU_COUNTRIES.has(n.country));
@@ -718,10 +762,14 @@ class VpnEngine extends EventEmitter {
             }
         }
 
-        // Tier 2: Dual-Hop if we have a verified dual-hop ingress distinct from egress
+        // Tier 2: Dual-Hop only when the two relays are independently operated.
+        // Different IPs alone do not create split trust.
         if (egressList.length > 0 && ingressPool.length > 0) {
             const egress = egressList[0];
-            const ingress = ingressPool.find(i => i.host !== egress.host);
+            const ingress = ingressPool.find(i =>
+                i.host !== egress.host && i.operator_id && egress.operator_id &&
+                i.operator_id !== egress.operator_id
+            );
             if (ingress) {
                 try {
                     const t0 = Date.now();
@@ -967,7 +1015,8 @@ class VpnEngine extends EventEmitter {
         try {
             if (fs.existsSync(this.configFile)) {
                 const data = JSON.parse(fs.readFileSync(this.configFile, 'utf8'));
-                if (data.activeMode === 'auto' || data.activeMode === 'warp') this.activeMode = 'tor';
+                if (data.activeMode === 'auto' || data.activeMode === 'warp') this.activeMode = 'smart_cloak';
+                else if (String(data.activeMode || '').startsWith('relay_') || String(data.activeMode || '').startsWith('country_')) this.activeMode = 'veil_auto';
                 else if (data.activeMode && PRESET_LOCATIONS[data.activeMode]) this.activeMode = data.activeMode;
                 if (typeof data.killSwitch === 'boolean') {
                     this.killSwitch = data.killSwitch;
@@ -1006,18 +1055,14 @@ class VpnEngine extends EventEmitter {
     }
 
     getLocations() {
-        const liveCountries = new Set(this.manifestNodes.map(n => n.country).filter(Boolean));
-        const hasLiveManifest = liveCountries.size > 0;
-        return Object.values(PRESET_LOCATIONS)
+        // Home-Base is a paired-device service, not a desktop exit route. Do not
+        // expose a selector that cannot provide the promised routing behaviour.
+        const visibleIds = ['smart_cloak', 'veil_auto', 'veil_route_1', 'veil_route_2', 'veil_route_3', 'custom'];
+        return visibleIds.map(id => PRESET_LOCATIONS[id]).filter(Boolean)
             .filter(loc => {
-                if (!hasLiveManifest) return true;
-                if (loc.isCountry) return liveCountries.has(loc.countryCode);
-                if (loc.id === 'relay_eu') return [...liveCountries].some(c => EU_COUNTRIES.has(c));
-                if (loc.id === 'relay_am') return [...liveCountries].some(c => AM_COUNTRIES.has(c));
-                if (loc.id === 'relay_as') return [...liveCountries].some(c => AS_COUNTRIES.has(c));
-                return true;
-            })
-            .map(loc => {
+                const veilMatch = String(loc.meshRegion || '').match(/^VEIL_(\d+)$/);
+                return !veilMatch || this.getMeshPoolForRegion(loc.meshRegion).length > 0;
+            }).map(loc => {
                 const count = loc.isCountry
                     ? this.manifestNodes.filter(n => n.country === loc.countryCode).length
                     : this.manifestNodes.length;
@@ -1045,7 +1090,7 @@ class VpnEngine extends EventEmitter {
         return {
             state: this.state,
             activeMode: this.activeMode,
-            location: PRESET_LOCATIONS[this.activeMode] || PRESET_LOCATIONS.relay_auto,
+            location: PRESET_LOCATIONS[this.activeMode] || PRESET_LOCATIONS.veil_auto,
             virtualIp: this.virtualIp,
             virtualCountry: this.virtualCountry,
             ping: this.ping,
@@ -1058,7 +1103,12 @@ class VpnEngine extends EventEmitter {
             activeIngressNode: this.activeIngressNode,
             activeHopMode: this.activeHopMode,
             aliveMeshCount: this.aliveMeshNodes.length,
-            meshNodeCount: this.manifestNodes.length
+            meshNodeCount: this.manifestNodes.length,
+            manifestTrusted: isRealSigningKeyConfigured() && this.manifestNodes.length > 0,
+            veilProActive: this.veilProActive,
+            manifestSecurity: this.manifestNodes.length > 0
+                ? 'Signed, current, encrypted relay manifest'
+                : 'No current signed encrypted relay manifest is available'
         };
     }
 
@@ -1293,6 +1343,10 @@ class VpnEngine extends EventEmitter {
 
     async setMode(modeId) {
         if (!PRESET_LOCATIONS[modeId]) return false;
+        const isVeilFeature = modeId.startsWith('veil_') || modeId === 'home_base' || modeId === 'custom';
+        if (isVeilFeature && !this.veilProActive) {
+            throw new Error('Fokk Veil Pro is required for private routes, Home-Base, and trusted routes. Smart-Cloak remains free.');
+        }
         this.activeMode = modeId;
         this.saveConfig();
 
@@ -1311,6 +1365,9 @@ class VpnEngine extends EventEmitter {
     }
 
     setCustomConfig(configStr) {
+        if (!this.veilProActive) {
+            throw new Error('Fokk Veil Pro is required for a trusted route. Smart-Cloak remains free.');
+        }
         this.customConfig = (configStr || '').trim();
         this.saveConfig();
         if (this.activeMode === 'custom' && this.state === 'connected') {
@@ -1340,7 +1397,7 @@ class VpnEngine extends EventEmitter {
                 await this.applyProxyRules('127.0.0.1:9');
             }
             const isSmartCloak = this.activeMode === 'smart_cloak';
-            const isMeshRelay = this.activeMode.startsWith('relay_') || this.activeMode.startsWith('country_');
+            const isMeshRelay = this.activeMode.startsWith('veil_');
             const isTorMode = this.activeMode === 'tor';
             this.activeMeshNode = null;
             let proxyRules = '';
@@ -1373,10 +1430,11 @@ class VpnEngine extends EventEmitter {
                     this.activeHopMode = alive.length >= 2 ? 'DUAL_HOP' : 'SINGLE_HOP';
                     const localPort = await this.startMeshTunnel(region);
                     proxyRules = `http=127.0.0.1:${localPort};https=127.0.0.1:${localPort}`;
-                    const countryLabel = COUNTRY_NAMES[n.country] || n.country || 'Global';
-                    locationName = n.city ? `${n.city}, ${countryLabel}` : countryLabel;
+                    // Veil deliberately does not expose geography: users select
+                    // private route slots, not streaming locations.
+                    locationName = PRESET_LOCATIONS[this.activeMode]?.name || 'Fokk Veil Route';
                     measuredPing = best.latencyMs;
-                    exitIpDisplay = `${n.host} (${this.activeHopMode === 'DUAL_HOP' ? 'Dual-Hop' : 'Relay'})`;
+                    exitIpDisplay = this.activeHopMode === 'DUAL_HOP' ? 'Veil split-trust route' : 'Veil encrypted route';
                 } else {
                     this.stopMeshTunnel();
                     throw new Error('No verified Fokk Mesh relay responded on this network. Sentinel updates the manifest every 6 hours — try again shortly or check firewall rules.');
