@@ -148,6 +148,14 @@ object FokkSearchAggregator {
         "instagram.com", "facebook.com", "youtube.com", "youtu.be", "tiktok.com"
     )
 
+    // Club, competition and refereeing-body statements can establish what was formally
+    // complained about. They are not interchangeable with fan/social-media speculation.
+    private val AUTHORITATIVE_SPORTS_DOMAINS = setOf(
+        "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com",
+        "arsenal.com", "mancity.com", "chelseafc.com", "liverpoolfc.com",
+        "manutd.com", "tottenhamhotspur.com"
+    )
+
     private val REPUTABLE_DOMAINS = setOf(
         // Wire services & global broadcast
         "reuters.com", "apnews.com", "afp.com",
@@ -216,6 +224,11 @@ object FokkSearchAggregator {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
         if (d.endsWith(".gov") || d.endsWith(".gov.uk") || d.endsWith(".edu") || d.endsWith(".ac.uk")) return true
         return REPUTABLE_DOMAINS.any { rep -> d == rep || d.endsWith(".$rep") }
+    }
+
+    private fun isAuthoritativeSportsDomain(domain: String): Boolean {
+        val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
+        return AUTHORITATIVE_SPORTS_DOMAINS.any { trusted -> d == trusted || d.endsWith(".$trusted") }
     }
 
     fun cleanPublisherName(domain: String): String {
@@ -663,6 +676,7 @@ object FokkSearchAggregator {
         query: String,
         pageTitle: String = "",
         pageHost: String = "",
+        pagePublished: String = "",
         maxResults: Int = 6
     ): List<CorroboratedSource> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
@@ -675,10 +689,18 @@ object FokkSearchAggregator {
                 pageTitle.startsWith("New Tab", ignoreCase = true)
 
         val qLowerCheck = cleanQuery.lowercase(Locale.ROOT)
-        val isLiveTodayGlobal = Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+        val isHistoricalQuery = Regex("""\b(?:history|historical|archive|archived|old|older|previous season|last season|in\s+(?:19|20)\d{2}|from\s+(?:19|20)\d{2})\b""")
             .containsMatchIn(qLowerCheck)
+        val isUpdateSeekingQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+            .containsMatchIn(qLowerCheck)
+        // A current social post is a request for current context even when the user's short
+        // follow-up does not repeat words such as "latest" or "today".
+        val isCurrentSocialPost = isSocialDomain(pageHost) && Regex("""\b(?:today|yesterday|hour|hours|min|minutes|just now)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(pagePublished)
+        val requiresFreshEvidence = !isHistoricalQuery && (isUpdateSeekingQuery || isCurrentSocialPost)
+        val isLiveTodayGlobal = requiresFreshEvidence
         val cacheTtl = if (isLiveTodayGlobal) 90_000L else SEARCH_CACHE_TTL_MS
-        val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|$maxResults"
+        val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|${pagePublished.lowercase(Locale.ROOT)}|$maxResults"
         searchCache[cacheKey]?.let { entry ->
             if (System.currentTimeMillis() - entry.cachedAtMs <= cacheTtl && entry.results.isNotEmpty()) {
                 return@withContext entry.results
@@ -724,18 +746,44 @@ object FokkSearchAggregator {
                 !Regex("""\b(react|vue|angular|python|java|kotlin|android|ios|iphone|samsung|mac|windows|laptop|gpu|cpu|framework|database|sql)\b""").containsMatchIn(qLower)
             val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prices|rate|rates|cost|weather|forecast|petrol|diesel|gold|silver|chicken|mutton|egg|tomato|onion|exchange|currency|live|prime minister|president|ceo)\b""")
                 .containsMatchIn(qLower)
-            val isLiveTodayIntent = isMatchupQuery || Regex("""\b(today|tonight|live|right now|current|currently|latest|breaking|rate|rates|price|prices|weather|forecast|score|scores)\b""")
-                .containsMatchIn(qLower)
+            val isLiveTodayIntent = requiresFreshEvidence
             val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better than|difference between)\b""")
                 .containsMatchIn(qLower)
             val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
             val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
 
+            // A social post that says a club wants an explanation is not evidence of the
+            // individual match incidents.  Demand that retrieved reporting match the named
+            // teams/entities, and never promote social posts into the evidence set for this
+            // particularly hallucination-prone class of question.
+            val isSportsControversyQuery = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty|appeal|complaint|controvers(?:y|ial)|decision|foul|red card)\b""")
+                .containsMatchIn(qLower) && Regex("""\b(?:football|soccer|premier league|arsenal|city|united|chelsea|liverpool|tottenham|barcelona|madrid|bayern|dortmund|match)\b""")
+                .containsMatchIn(qLower)
+            val sportsEntityTerms = coreKeywords.filterNot {
+                it in setOf("specific", "incident", "incidents", "appeal", "complaint", "complaints", "decision", "decisions", "controversial", "controversy", "referee", "refereeing", "match", "matches", "prompted", "against", "across", "last", "night", "about", "what", "which", "city")
+            }.take(4)
+
             val effectivePrimaryQuery = if (isMatchupQuery && !qLower.contains("score") && !qLower.contains("result")) {
                 "$primaryQuery score result"
             } else {
                 primaryQuery
+            }
+
+            fun isFreshEnoughForUpdate(src: CorroboratedSource): Boolean {
+                val timestamp = src.timestamp.trim()
+                val lower = timestamp.lowercase(Locale.ROOT)
+                if (lower.isBlank()) return false
+                if (Regex("""\b(?:just now|today|yesterday|\d+\s*(?:m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+ago|[1-7]d\s+ago)\b""").containsMatchIn(lower)) return true
+                val formats = listOf(
+                    "EEE, dd MMM yyyy HH:mm:ss Z", "EEE, dd MMM yyyy HH:mm:ss z",
+                    "EEE, dd MMM yyyy", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"
+                )
+                val publishedMs = formats.asSequence().mapNotNull { format ->
+                    runCatching { java.text.SimpleDateFormat(format, Locale.US).parse(timestamp.take(if (format == "yyyy-MM-dd") 10 else timestamp.length))?.time }.getOrNull()
+                }.firstOrNull() ?: return false
+                val ageMs = System.currentTimeMillis() - publishedMs
+                return ageMs in 0..(7L * 86_400_000L)
             }
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
@@ -797,6 +845,26 @@ object FokkSearchAggregator {
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                // Update-seeking questions require dated, recent evidence. This is intentionally
+                // a filter rather than a ranking bonus: an old detailed article must not beat a
+                // sparse current report. Explicit historical questions bypass this rule.
+                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src)) return
+                if (isSportsControversyQuery) {
+                    if (src.sourceType == "SOCIAL" || isSocialDomain(normDomain)) return
+                    // Sources about another match (or a generic VAR explainer) must not be used
+                    // to answer a named-match complaint.  Require the identifiable team/entity
+                    // terms to be present in the headline/excerpt itself.
+                    if (sportsEntityTerms.isNotEmpty()) {
+                        val entityHits = sportsEntityTerms.count { term ->
+                            Regex("""\b${Regex.escape(term)}\b""").containsMatchIn(haystack)
+                        }
+                        val requiredHits = if (sportsEntityTerms.size >= 2) 2 else 1
+                        if (entityHits < requiredHits) return
+                    }
+                    // A non-editorial web result is not sufficient for a disputed officiating
+                    // claim. Keep established reporting and official competition/club statements.
+                    if (!isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
+                }
                 if (haystack.contains("products, competitors, financials") ||
                     haystack.contains("employees, headquarters") ||
                     haystack.contains("it department") ||
@@ -1285,7 +1353,9 @@ object FokkSearchAggregator {
                     val cleanTitle = cleanHtmlText(rawTitle)
                     val cleanDesc = cleanHtmlText(rawDesc)
                     if (cleanTitle.isNotBlank() && targetUrl.startsWith("http")) {
-                        val formattedDate = pubDate.take(31).trim()
+                        // Keep the complete RFC-822 timestamp. Truncating it can cut the timezone
+                        // (for example "GMT") and prevents the freshness validator from parsing it.
+                        val formattedDate = pubDate.trim()
                         val snippet = when {
                             cleanDesc.isNotBlank() && sourceName.isNotBlank() -> "$cleanDesc ($sourceName)"
                             cleanDesc.isNotBlank() -> cleanDesc
@@ -1452,7 +1522,8 @@ object FokkSearchAggregator {
                         .ifBlank { cleanTitleRaw }
 
                     if (cleanTitle.isNotBlank() && rawLink.isNotBlank()) {
-                        val formattedDate = pubDate.take(31).trim()
+                        // Keep the complete RFC-822 timestamp for reliable freshness validation.
+                        val formattedDate = pubDate.trim()
                         val richSnippet = cleanGoogleNewsDescription(rawDesc)
                         val normTitle = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
                         val normRich = richSnippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")

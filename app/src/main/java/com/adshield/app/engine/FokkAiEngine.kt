@@ -337,6 +337,11 @@ object FokkAiEngine {
         // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
         s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
         s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
+        // Models often hide unsupported additions inside parenthetical examples such as
+        // "(e.g., Rodri and De Bruyne)".  Evidence should be stated directly, not padded with
+        // illustrative names, incidents or scores that were never retrieved.
+        s = s.replace(Regex("""(?i)\s*\((?:e\.?\s*g\.?|i\.?\s*e\.?|for example|such as|including)\s*[^)]{0,240}\)"""), "")
+        s = s.replace(Regex("""(?i)\s*(?:for\s+example|e\.?\s*g\.?)\s*\([^)]{0,240}\)"""), "")
         // Strip stale "The provided LIVE WEB SOURCES do not contain" mid-sentence variants missed by line-start anchors
         s = s.replace(Regex("""(?i)\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b"""), "the retrieved results")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
@@ -363,6 +368,58 @@ object FokkAiEngine {
         // Apply overconfidence scrubber as final pass
         cleaned = stripOverconfidenceMarkers(cleaned)
         return cleaned
+    }
+
+    /**
+     * Disputed sports decisions are a common source of convincing fabricated details: a short
+     * social post can confirm that a club is unhappy without identifying a foul, player, score or
+     * VAR sequence.  Do not let a fluent model turn that absence into a match report.
+     */
+    private fun applySportsControversyEvidenceGate(
+        query: String,
+        answer: String,
+        sources: List<CorroboratedSource>
+    ): String {
+        val q = query.lowercase(Locale.ROOT)
+        val isSports = Regex("""\b(?:football|soccer|premier league|arsenal|city|united|chelsea|liverpool|tottenham|barcelona|madrid|bayern|dortmund|match)\b""")
+            .containsMatchIn(q)
+        val isDispute = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty|appeal|complaint|controvers(?:y|ial)|decision|foul|red card)\b""")
+            .containsMatchIn(q)
+        if (!isSports || !isDispute) return answer
+
+        val evidence = sources.joinToString("\n") { "${it.title} ${it.snippet}" }
+        val evidenceLower = evidence.lowercase(Locale.ROOT)
+        val hasTrustedReport = sources.any { source ->
+            source.sourceType == "NEWS" && FokkSearchAggregator.isReputableDomain(source.domain)
+        } || sources.any { source ->
+            source.sourceType == "NEWS" && Regex("""(?:premierleague|pgmol|thefa|uefa|fifa|arsenal|mancity)\.com$""")
+                .containsMatchIn(source.domain.lowercase(Locale.ROOT))
+        }
+        // "Decision" or "complaint" alone only establishes that a dispute exists. A source has
+        // to name an actual type of incident before the answer may describe one.
+        val hasSpecificIncident = Regex("""\b(?:offside|handball|penalty|foul|red card|yellow card|disallowed goal|goal ruled out)\b""")
+            .containsMatchIn(evidenceLower)
+        val safeFallback = "The retrieved material does not independently identify the individual incidents behind the complaint. It is therefore not enough to verify an offside, handball, scoreline, minute, player involvement, or a VAR protocol breach. Those details should not be stated as fact until an official statement or a reliable match report names them."
+        if (!hasTrustedReport || !hasSpecificIncident) return safeFallback
+
+        // Scores and timings are precise, high-risk claims. If they are absent from the evidence,
+        // reject the entire generated draft rather than leaving one invented detail behind.
+        val numericClaims = Regex("""\b\d{1,2}\s*[-–]\s*\d{1,2}\b|\b\d{1,3}(?:st|nd|rd|th)?\s+minute\b""", RegexOption.IGNORE_CASE)
+            .findAll(answer)
+            .map { it.value.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ") }
+            .toList()
+        if (numericClaims.any { claim -> !evidenceLower.contains(claim) }) return safeFallback
+
+        // Do the same for named people: a player can be mentioned only when that name appears in
+        // the question or one of the retrieved sources. This catches invented names such as Rodri,
+        // De Bruyne, Saka or Gyokeres without maintaining a brittle player blacklist.
+        val supportedNames = "$query\n$evidence".lowercase(Locale.ROOT)
+        val ignoredCapitalizedWords = setOf("the", "this", "that", "these", "those", "there", "here", "city", "arsenal", "var", "premier", "league", "key", "why", "what", "sources", "source", "official", "reported", "reports", "according", "however", "only")
+        val unsupportedName = Regex("""\b[A-Z][a-zÀ-ÿ'-]{3,}\b""")
+            .findAll(answer)
+            .map { it.value.lowercase(Locale.ROOT) }
+            .firstOrNull { name -> name !in ignoredCapitalizedWords && !Regex("""\b${Regex.escape(name)}\b""").containsMatchIn(supportedNames) }
+        return if (unsupportedName == null) answer else safeFallback
     }
 
     /**
@@ -703,7 +760,9 @@ object FokkAiEngine {
             append("     * If a [FactDB] ESPN source says 'No matches are currently live or scheduled', that IS the ground truth. Do NOT supplement it with historical, remembered, or imagined scores. The correct reply is: state that no live matches were found in real-time data for that league.\n")
             append("     * NEVER use your training-data memory to fill in sports scores. Memory scores are always stale and will be wrong. Scores MUST come from LIVE WEB SOURCES only.\n")
             append("     * If a news headline mentions a result (e.g. 'Arsenal beat City') without a numeric score, only write 'Arsenal won' — NEVER invent the numeric scoreline.\n")
+            append("   - SOCIAL-POST SPORTS DISPUTE LOCK (ABSOLUTE): A social post or short report saying that a club will appeal, complain, seek clarification, or question VAR does NOT establish which incidents happened. Unless an attached official statement or reliable match report explicitly names an incident, NEVER add player names, old or current player names, scorelines, minute-by-minute timelines, offside, handball, foul, penalty, card, disallowed-goal, or VAR-protocol narratives. Do not use football knowledge, a similar past match, fan discussion, or what seems likely to fill the gap. State only the limited claim actually reported and say that the individual incidents are not independently identified.\n")
             append("   - STRICT LIVE-DATA & DATE HONESTY LOCK (CRITICAL): Always compare each source's `[Published: ...]` date AND any date inside the title/snippet against TEMPORAL CONTEXT (`$fullDateTimeStr`). If the user asks for today's or live prices, rates, weather, stocks, or breaking updates and sources only show an older date or lack today's date, NEVER present that older figure as today's live rate—clearly label the source's exact date (e.g., 'Most recent published figure (Nov 15): ...'). NEVER mention internal rule cutoffs (such as 'within 48 hours' or 'older than 48 hours') in your reply.\n")
+            append("   - UPDATE-FIRST RETRIEVAL LOCK: For questions asking for the latest, current, recent, updated, new, live, today, tonight, yesterday, breaking, or what happened, use the newest dated evidence first and ignore undated or stale articles unless the user explicitly asks about a past date, history, archive, prior season, or older event. Never let an old article answer a current question merely because it has more detail.\n")
             append("   - LOCATION PRIVACY & CLARITY LOCK: FokkNox does not track the user's physical GPS/location. If the user asks about \"my hometown\", \"my city\", \"near me\", or \"here\" without naming a city/region in the query or conversation history, NEVER guess a random city or fabricate a local rate—state clearly that you don't know their location for privacy and ask which city or town to check.\n")
             append("   - STRICT BIOGRAPHY & FILMOGRAPHY LOCK: NEVER add parenthetical 'known for ...' filmographies, discographies, awards, or career credits from memory unless explicitly stated in LIVE WEB SOURCES or ACTIVE WEBPAGE CONTEXT. NEVER mix the biography, discography, controversies, or public statements of one person into an answer about a different person who happens to share part of the same name (e.g. never mix a politician's parliament speeches into an answer about a musician with a similar first name).\n")
             append("   - Ground claims in the provided LIVE WEB SOURCES and verified consensus knowledge. Never cite 'Latest Verified Sources' or 'Confirmed Details' unless the provided sources genuinely confirm them.\n")
@@ -839,6 +898,11 @@ object FokkAiEngine {
                 if (idx in 1..externalSources.size) m.value else ""
             }.trim()
         }
+        val evidenceGatedAnswer = applySportsControversyEvidenceGate(
+            query = userQuery,
+            answer = answerText,
+            sources = externalSources
+        )
         val followUps = if (followUpSplit.size > 1) {
             followUpSplit[1].trim().split(Regex("[|\n]"))
                 .map {
@@ -855,11 +919,11 @@ object FokkAiEngine {
             buildContextualFollowUps(pageTitle, userQuery)
         }
 
-        if (qaCacheKey.isNotEmpty() && rawAnswer.isNotBlank() && answerText.isNotBlank()) {
-            qaResponseCache[qaCacheKey] = CachedQaResponse(answerText, followUps, System.currentTimeMillis())
+        if (qaCacheKey.isNotEmpty() && rawAnswer.isNotBlank() && evidenceGatedAnswer.isNotBlank()) {
+            qaResponseCache[qaCacheKey] = CachedQaResponse(evidenceGatedAnswer, followUps, System.currentTimeMillis())
         }
 
-        Pair(answerText, followUps)
+        Pair(evidenceGatedAnswer, followUps)
     }
 
     private fun buildContextualFollowUps(pageTitle: String, lastQuery: String): List<String> {

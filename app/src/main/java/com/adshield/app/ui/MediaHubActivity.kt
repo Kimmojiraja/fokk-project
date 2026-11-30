@@ -16531,7 +16531,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isDefinitePageQuery = !isInternalOrHomePage && !hasProperNounAfterFirst && qTokens.size <= 10 &&
                     Regex("""\b(the|explain|describe|break\s+down|analyze|analyse|what\s+does|what\s+are|who\s+(?:is|was|are|sang|wrote|made|created|directed))\b""")
                         .containsMatchIn(qLower)
-                val isReferentialQuery = isDefinitePageQuery || Regex(
+                // A question such as "which incidents prompted the complaint?" while viewing an
+                // X/Instagram/Facebook post is normally about that post, even when it does not
+                // literally say "this post".  Previously these questions were treated as a fresh
+                // web search, losing the only supplied claim and encouraging the model to fill the
+                // gaps with a plausible-but-unrelated match narrative.
+                val isLikelySocialPostFollowUp = !isInternalOrHomePage &&
+                    FokkSearchAggregator.isSocialDomain(sourceHost) &&
+                    lastAiPageContext.isNotBlank() &&
+                    Regex("""\b(?:post|claim|complaint|appeal|incident|incidents|decision|decisions|var|referee|controvers(?:y|ial))\b""")
+                        .containsMatchIn(qLower)
+                val isReferentialQuery = isLikelySocialPostFollowUp || isDefinitePageQuery || Regex(
                     """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
                 ).containsMatchIn(qLower) || (
                     Regex("""\bfact[\s-]check\b""").containsMatchIn(qLower) &&
@@ -16802,6 +16812,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
+                            pagePublished = if (attachPage) pagePublished else "",
                             maxResults = maxSearchResults
                         )
                     } else if (effectiveSearchQuery.isNotBlank()) {
@@ -16809,6 +16820,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
+                            pagePublished = if (attachPage) pagePublished else "",
                             maxResults = 3
                         )
                     } else {
