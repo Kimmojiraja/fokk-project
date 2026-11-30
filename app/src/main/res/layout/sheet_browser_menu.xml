@@ -235,7 +235,8 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -245,8 +246,8 @@
 
                     <ImageView
                         android:id="@+id/imgMenuMeshIcon"
-                        android:layout_width="26dp"
-                        android:layout_height="28dp"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
                         android:src="@drawable/ic_fokk_veil_logo"
                         android:scaleType="fitCenter"
                         android:contentDescription="Fokk Veil" />
@@ -288,7 +289,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
-                    android:text="Off · connection privacy"
+                    android:text="Off · Private routing"
                     android:textColor="#8B95A5"
                     android:textSize="10.5sp"
                     android:maxLines="1"
@@ -306,7 +307,8 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:orientation="vertical"
-                android:padding="12dp">
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="9dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -315,10 +317,11 @@
                     android:orientation="horizontal">
 
                     <ImageView
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
                         android:src="@drawable/ic_shield_check"
                         app:tint="#34D399"
+                        android:scaleType="fitCenter"
                         android:contentDescription="Shield" />
 
                     <View
@@ -358,9 +361,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="1dp"
-                    android:text="On"
+                    android:text="On · Blocks ads &amp; trackers"
                     android:textColor="#34D399"
-                    android:textSize="10.5sp" />
+                    android:textSize="10.5sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 
