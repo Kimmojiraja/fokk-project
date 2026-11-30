@@ -3587,6 +3587,8 @@ function updateVpnUI(status) {
     const isConn = state === 'connected';
     const isConnecting = state === 'connecting';
     const isErr = state === 'error';
+    const masksIp = /^veil_/.test(status.activeMode || '') || status.activeMode === 'custom' || status.activeMode === 'home_base';
+    const ipMaskVerified = masksIp && browserExitDiffersFromDirect && verifiedExitRouteKey === getVpnRouteKey(status);
     if (!isConn || (verifiedExitRouteKey && verifiedExitRouteKey !== getVpnRouteKey(status))) {
         verifiedExitIp = null;
         browserExitDiffersFromDirect = false;
@@ -3607,7 +3609,7 @@ function updateVpnUI(status) {
     // 2. Popover Status Pill
     if (vpnStatusPill) {
         vpnStatusPill.className = 'vpn-status-pill ' + state;
-        vpnStatusPill.textContent = isConn ? 'Protected' : isConnecting ? 'Connecting...' : isErr ? 'Unavailable' : 'Disconnected';
+        vpnStatusPill.textContent = isConn ? (masksIp ? (ipMaskVerified ? 'IP protected' : 'Verifying IP') : 'Privacy active') : isConnecting ? 'Connecting...' : isErr ? 'Unavailable' : 'Disconnected';
     }
 
     // 3. Power Button & Radar Ring (Keep mesh-* classes intact!)
@@ -3621,7 +3623,7 @@ function updateVpnUI(status) {
         if (isErr && status.errorMessage) {
             vpnPowerLabel.innerHTML = `<span style="color:#F87171;font-size:12px;display:block;line-height:1.35;">${status.errorMessage}</span>`;
         } else {
-            vpnPowerLabel.textContent = isConn ? 'Protected' : isConnecting ? 'Connecting...' : 'Disconnected';
+            vpnPowerLabel.textContent = isConn ? (masksIp ? (ipMaskVerified ? 'IP protected' : 'Verifying route...') : 'Privacy active') : isConnecting ? 'Connecting...' : 'Disconnected';
         }
     }
     if (vpnPowerSub) {
@@ -3778,7 +3780,13 @@ function initVpnUI() {
                 if (newStatus) {
                     updateVpnUI(newStatus);
                     if (newStatus.state === 'connected') {
-                        showToast(`Fokk Veil protected via ${newStatus.virtualCountry || 'best available route'}${newStatus.ping ? ` (${newStatus.ping} ms)` : ''}`);
+                        const needsVerification = /^veil_/.test(newStatus.activeMode || '') || newStatus.activeMode === 'custom' || newStatus.activeMode === 'home_base';
+                        if (needsVerification && btnVpnVerifyExit && tabs.find(tab => tab.id === activeTabId)?.webview) {
+                            setTimeout(() => btnVpnVerifyExit.click(), 500);
+                        }
+                        showToast(needsVerification
+                            ? 'Route connected. Checking IP protection...'
+                            : 'Smart-Cloak privacy protection is active; it does not change your public IP.');
                     } else if (newStatus.state === 'error' && newStatus.errorMessage) {
                         showToast(newStatus.errorMessage);
                     } else {
@@ -3840,7 +3848,7 @@ function initVpnUI() {
                 if (textHomeBaseStatus) textHomeBaseStatus.textContent = `Active (${hb.lanIp}:${hb.port})`;
             } else {
                 homeBaseCard?.classList.add('hidden');
-                if (textHomeBaseStatus) textHomeBaseStatus.textContent = "Turn PC into phone's personal relay";
+                if (textHomeBaseStatus) textHomeBaseStatus.textContent = "Trusted home Wi-Fi beta relay for your paired phone";
             }
         } catch (_) {}
     }

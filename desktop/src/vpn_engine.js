@@ -18,7 +18,7 @@ const PRESET_LOCATIONS = {
         name: 'Fokk Smart-Cloak',
         badge: 'Free · Fastest',
         protocol: 'DoH + TLS SNI Shield',
-        description: 'Full native internet speed with encrypted DoH DNS and local TLS ClientHello SNI fragmentation (zero proxy lag).',
+        description: 'Full-speed DNS and connection privacy protection. Your public IP is not changed.',
         region: 'Smart-Cloak (Local Shield)',
         meshRegion: 'SMART_CLOAK',
         color: '#34D399',
