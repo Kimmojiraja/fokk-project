@@ -10108,7 +10108,7 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.switchMenuMesh.trackTintList = ColorStateList.valueOf(
             Color.parseColor(if (isQuickVpnActive) "#00D4B4" else if (isLightMenu) "#CBD5E1" else "#3F3F46")
         )
-        sheetBinding.textMenuQuickVpnStatus.text = if (isQuickVpnActive) "Privacy active" else "Off · connection privacy"
+        sheetBinding.textMenuQuickVpnStatus.text = if (isQuickVpnActive) "On · Private routing" else "Off · Private routing"
         sheetBinding.textMenuQuickVpnStatus.setTextColor(android.graphics.Color.parseColor(if (isQuickVpnActive) "#00D4B4" else "#8B95A5"))
         sheetBinding.btnMenuQuickVpn.setOnClickListener {
             dialog.dismiss()
@@ -10124,7 +10124,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         var suppressShieldSwitchEvent = false
         val isGlobalShieldActive = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
-        sheetBinding.textMenuQuickShieldStatus.text = if (isGlobalShieldActive) "On" else "Off"
+        sheetBinding.textMenuQuickShieldStatus.text = if (isGlobalShieldActive) "On · Blocks ads & trackers" else "Off · Blocks ads & trackers"
         sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isGlobalShieldActive) "#34D399" else "#8E8E93"))
         sheetBinding.switchMenuShieldQuick.isChecked = isGlobalShieldActive
         sheetBinding.switchMenuShieldQuick.trackTintList = ColorStateList.valueOf(
@@ -10149,7 +10149,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             syncDocumentStartScripts(activeWebView, currentUrl)
 
-            sheetBinding.textMenuQuickShieldStatus.text = if (newGlobalState) "On" else "Off"
+            sheetBinding.textMenuQuickShieldStatus.text = if (newGlobalState) "On · Blocks ads & trackers" else "Off · Blocks ads & trackers"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (newGlobalState) "#34D399" else "#8E8E93"))
             sheetBinding.switchMenuShieldQuick.isChecked = newGlobalState
             sheetBinding.switchMenuShieldQuick.trackTintList = ColorStateList.valueOf(
@@ -10366,7 +10366,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 isShieldEnabled = isChecked
             }
             syncDocumentStartScripts(activeWebView, currentUrl)
-            sheetBinding.textMenuQuickShieldStatus.text = if (isChecked) "On" else "Off"
+            sheetBinding.textMenuQuickShieldStatus.text = if (isChecked) "On · Blocks ads & trackers" else "Off · Blocks ads & trackers"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isChecked) "#34D399" else "#8E8E93"))
             sheetBinding.badgeSocialShield.alpha = if (isChecked) 1.0f else 0.4f
             val isAiOn = prefs.getBoolean(PREF_AI_FILTER, true)
@@ -11550,7 +11550,12 @@ open class MediaHubActivity : AppCompatActivity() {
         trackActiveBottomSheet("vpn_selector", sheetDialog)
         val b = SheetVpnGatewayBinding.inflate(layoutInflater)
         sheetDialog.setContentView(b.root)
-        if (isAppInLightMode()) {
+        val isLightSheet = isAppInLightMode()
+        b.imgVeilHeaderLogo.setImageResource(
+            if (isLightSheet) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
+        )
+        b.imgVeilHeaderLogo.imageTintList = null
+        if (isLightSheet) {
             applyLightThemeToSheet(b.root, sheetDialog)
         }
 
