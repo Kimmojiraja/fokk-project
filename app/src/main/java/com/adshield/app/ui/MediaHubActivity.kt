@@ -9394,18 +9394,23 @@ open class MediaHubActivity : AppCompatActivity() {
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
         b.imgMenuAskAi.setImageResource(aiLogoRes)
         b.imgMenuAskAi.imageTintList = null
+        val meshLogoRes = if (isLight) R.drawable.ic_fokk_mesh_logo_light else R.drawable.ic_fokk_mesh_logo
+        b.imgMenuMeshIcon.setImageResource(meshLogoRes)
+        b.imgMenuMeshIcon.imageTintList = null
         if (!isLight) return
         val bgSheet = Color.parseColor("#FAF9F6")
         val textPrimary = Color.parseColor("#0F172A")
         val textSecondary = Color.parseColor("#64748B")
         val iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+        val subIconTint = ColorStateList.valueOf(Color.parseColor("#334155"))
+        val dividerColor = Color.parseColor("#E2E8F0")
 
         b.root.setBackgroundColor(bgSheet)
+        b.viewMenuDragHandle.setBackgroundColor(Color.parseColor("#CBD5E1"))
 
         // Profile row
         b.textMenuProfileName.setTextColor(textPrimary)
         b.rowMenuProfile.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
-        // Profile avatar: circular outline
         b.imgMenuProfileAvatar.background = null
         b.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
 
@@ -9414,92 +9419,136 @@ open class MediaHubActivity : AppCompatActivity() {
         listOf(b.btnMenuBack, b.btnMenuForward, b.btnMenuRefresh, b.btnMenuHome, b.btnMenuHistory, b.btnMenuDownloads)
             .forEach { it.imageTintList = iconTint }
 
-        // Quick action squircles
-        listOf(b.btnMenuQuickVpn, b.btnMenuQuickShield, b.btnMenuQuickReader, b.btnMenuQuickNight).forEach { card ->
-            card.setBackgroundResource(R.drawable.bg_menu_squircle_light)
+        // Ask AI Hero Card (keep purple gradient & crisp white text in light mode)
+        b.btnMenuAskAi.setBackgroundResource(R.drawable.bg_menu_ai_hero_light)
+
+        // Fokk Mesh & Shield cards
+        b.btnMenuQuickVpn.setBackgroundResource(R.drawable.bg_menu_mesh_card_light)
+        val isGlobalShieldOn = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
+        b.btnMenuQuickShield.setBackgroundResource(
+            if (isGlobalShieldOn) R.drawable.bg_menu_shield_active_light else R.drawable.bg_menu_squircle_light
+        )
+        listOf(b.btnMenuQuickVpn, b.btnMenuQuickShield).forEach { card ->
             for (i in 0 until card.childCount) {
                 val child = card.getChildAt(i)
-                if (child is TextView && child.id != R.id.textMenuQuickVpnStatus && child.id != R.id.textMenuQuickShieldStatus && child.id != R.id.textMenuQuickNightStatus) {
+                if (child is TextView && child.id != R.id.textMenuQuickVpnStatus && child.id != R.id.textMenuQuickShieldStatus) {
                     child.setTextColor(textPrimary)
                 }
             }
         }
 
-        // Ask AI bar
-        b.btnMenuAskAi.setBackgroundResource(R.drawable.bg_menu_ai_pill_light)
-        for (i in 0 until b.btnMenuAskAi.childCount) {
-            val child = b.btnMenuAskAi.getChildAt(i)
-            if (child is LinearLayout) {
-                for (j in 0 until child.childCount) {
-                    val sub = child.getChildAt(j)
-                    if (sub is TextView) {
-                        if (j == 0) sub.setTextColor(textPrimary) else sub.setTextColor(textSecondary)
-                    }
+        // Reader & Night pill buttons
+        listOf(b.btnMenuQuickReader, b.btnMenuQuickNight).forEach { card ->
+            card.setBackgroundResource(R.drawable.bg_menu_squircle_light)
+            for (i in 0 until card.childCount) {
+                val child = card.getChildAt(i)
+                if (child is TextView && child.id != R.id.textMenuQuickReaderStatus && child.id != R.id.textMenuQuickNightStatus) {
+                    child.setTextColor(textPrimary)
                 }
             }
         }
 
-        // Daily Essentials grid rows
+        // Menu Search Bar
+        b.layoutMenuSearchBar.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        b.imgMenuSearchIcon.imageTintList = ColorStateList.valueOf(textSecondary)
+        b.editMenuSearch.setTextColor(textPrimary)
+        b.editMenuSearch.setHintTextColor(textSecondary)
+
+        // Section headings
+        listOf(b.textHeadingEssentials, b.textHeadingProSuite, b.textHeadingHubs).forEach {
+            it.setTextColor(textSecondary)
+        }
+
+        // Essentials 4-column tiles
         listOf(
-            b.rowNewTab, b.rowPrivateTab, b.rowDesktopSite, b.rowShare,
+            b.rowNewTab, b.rowPrivateTab, b.btnToolLiveSports, b.rowShare,
             b.rowAddToHomeScreen, b.rowAddToStartpageShortcuts, b.rowTranslate,
-            b.rowSavePdf, b.rowFindInPage, b.rowCopyLink
+            b.rowSavePdf, b.rowFindInPage, b.rowCopyLink, b.btnToolSavedSummaries
         ).forEach { row ->
             row.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
             for (i in 0 until row.childCount) {
                 val child = row.getChildAt(i)
-                if (child is ImageView) child.imageTintList = iconTint
+                if (child is ImageView) child.imageTintList = subIconTint
                 if (child is TextView) child.setTextColor(textPrimary)
             }
         }
+        b.rowBurnSession.setBackgroundResource(R.drawable.bg_menu_burn_item_light)
 
-        // More row
+        // More button
         b.btnMenuMoreRow.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        b.frameMenuMoreChevron.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
+        b.imgMenuMoreChevron.imageTintList = iconTint
         for (i in 0 until b.btnMenuMoreRow.childCount) {
             val child = b.btnMenuMoreRow.getChildAt(i)
-            if (child is ImageView) child.imageTintList = iconTint
+            if (child is ImageView) child.imageTintList = subIconTint
             if (child is TextView) child.setTextColor(textPrimary)
         }
 
-        // Advanced Pro Suite grid
-        listOf(
-            b.btnToolSavedSummaries, b.rowBurnSession, b.btnToolDualScreen,
-            b.btnToolThemes, b.btnToolAiSummary, b.btnToolAiBlocker,
-            b.btnToolDiagnostics, b.btnToolDnsShield, b.btnToolMediaGrabber,
-            b.btnToolReadAloud, b.btnToolQrScanner, b.btnToolLiveSports,
-            b.btnToolWatchPage, b.btnToolListenLater
-        ).forEach { row ->
-            row.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
-            for (i in 0 until row.childCount) {
-                val child = row.getChildAt(i)
-                if (child is ImageView && child.id != R.id.imgAiBlockerIcon) child.imageTintList = iconTint
-                if (child is TextView && child.id != R.id.textAiBlockerStatus && row != b.rowBurnSession) child.setTextColor(textPrimary)
-                if (child is ViewGroup) {
-                    for (j in 0 until child.childCount) {
-                        val sub = child.getChildAt(j)
-                        if (sub is TextView && sub.id != R.id.textAiBlockerStatus) sub.setTextColor(textPrimary)
+        // Pro Suite grouped card
+        b.layoutProSuiteGroup.setBackgroundResource(R.drawable.bg_menu_hub_group_light)
+        for (i in 0 until b.layoutProSuiteGroup.childCount) {
+            val rowOrDiv = b.layoutProSuiteGroup.getChildAt(i)
+            if (rowOrDiv is View && rowOrDiv !is ViewGroup) {
+                rowOrDiv.setBackgroundColor(dividerColor)
+            } else if (rowOrDiv is LinearLayout) {
+                for (j in 0 until rowOrDiv.childCount) {
+                    val cellOrDiv = rowOrDiv.getChildAt(j)
+                    if (cellOrDiv is View && cellOrDiv !is ViewGroup) {
+                        cellOrDiv.setBackgroundColor(dividerColor)
+                    } else if (cellOrDiv is LinearLayout) {
+                        for (k in 0 until cellOrDiv.childCount) {
+                            val item = cellOrDiv.getChildAt(k)
+                            if (item is ImageView && item.id != R.id.imgAiBlockerIcon) {
+                                item.imageTintList = ColorStateList.valueOf(Color.parseColor("#4F46E5"))
+                            }
+                            if (item is TextView && item.id != R.id.textAiBlockerStatus) {
+                                item.setTextColor(textPrimary)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Feature Hub rows: text color + light circle icon backgrounds
-        listOf(
-            b.rowNavFundraising, b.rowNavGeneral, b.rowNavShield,
-            b.rowNavVault, b.rowNavMediaHub, b.rowNavExtensions, b.rowNavShieldStatus,
-            b.rowNavAbout
-        ).forEach { row ->
-            for (i in 0 until row.childCount) {
-                val child = row.getChildAt(i)
-                // The circle icon ImageView is the first child in each hub row
-                if (child is ImageView) {
-                    child.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
-                }
-                if (child is TextView) child.setTextColor(textPrimary)
-                if (child is LinearLayout) {
-                    for (j in 0 until child.childCount) {
-                        val sub = child.getChildAt(j)
-                        if (sub is TextView && sub.id != R.id.badgeSocialShield) sub.setTextColor(textPrimary)
+        // Fokk Pro standalone card
+        b.rowNavFundraising.setBackgroundResource(R.drawable.bg_menu_hub_group_light)
+        for (i in 0 until b.rowNavFundraising.childCount) {
+            val child = b.rowNavFundraising.getChildAt(i)
+            if (child is TextView && child.text == "Fokk Pro") child.setTextColor(textPrimary)
+            if (child is TextView && child.text == "PRO") {
+                child.setBackgroundResource(R.drawable.bg_badge_pill_light)
+                child.setTextColor(Color.parseColor("#B45309"))
+            }
+        }
+
+        // Hubs grouped card
+        b.layoutHubsGroup.setBackgroundResource(R.drawable.bg_menu_hub_group_light)
+        for (i in 0 until b.layoutHubsGroup.childCount) {
+            val child = b.layoutHubsGroup.getChildAt(i)
+            if (child is View && child !is ViewGroup) {
+                child.setBackgroundColor(dividerColor)
+            } else if (child is LinearLayout) {
+                for (j in 0 until child.childCount) {
+                    val item = child.getChildAt(j)
+                    if (item is FrameLayout) {
+                        item.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
+                        val innerIcon = item.getChildAt(0)
+                        if (innerIcon is ImageView && child != b.rowNavGeneral && child != b.rowNavShieldStatus) {
+                            innerIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#4F46E5"))
+                        }
+                    } else if (item is TextView) {
+                        if (item.text == "ACTIVE") {
+                            item.setBackgroundResource(R.drawable.bg_badge_pill_light)
+                        } else {
+                            item.setTextColor(textPrimary)
+                        }
+                    } else if (item is LinearLayout) {
+                        for (k in 0 until item.childCount) {
+                            val sub = item.getChildAt(k)
+                            if (sub is TextView && k == 0) sub.setTextColor(textPrimary)
+                        }
+                    } else if (item is ImageView) {
+                        item.imageTintList = ColorStateList.valueOf(textSecondary)
                     }
                 }
             }
@@ -9787,6 +9836,61 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgMenuMoreChevron.animate().rotation(if (isToolsShelfExpanded) 180f else 0f).setDuration(200).start()
         }
 
+        // Live search filter for menu actions
+        val searchableItems: List<Pair<View, String>> = listOf(
+            sheetBinding.rowNewTab to "new tab",
+            sheetBinding.rowPrivateTab to "private incognito tab",
+            sheetBinding.btnToolLiveSports to "live sports",
+            sheetBinding.rowShare to "share",
+            sheetBinding.rowAddToHomeScreen to "add to home screen",
+            sheetBinding.rowAddToStartpageShortcuts to "add to shortcuts",
+            sheetBinding.rowTranslate to "translate page",
+            sheetBinding.rowSavePdf to "save as pdf print",
+            sheetBinding.rowFindInPage to "find in page search",
+            sheetBinding.rowCopyLink to "copy link url",
+            sheetBinding.btnToolSavedSummaries to "saved summaries bookmark",
+            sheetBinding.rowBurnSession to "burn session clear",
+            sheetBinding.btnToolDualScreen to "dual screen split",
+            sheetBinding.btnToolThemes to "wallpapers themes",
+            sheetBinding.btnToolAiSummary to "fokk summary ai",
+            sheetBinding.btnToolAiBlocker to "ai defuser blocker",
+            sheetBinding.btnToolDiagnostics to "inspector diagnostics source",
+            sheetBinding.btnToolDnsShield to "doh privacy dns",
+            sheetBinding.btnToolMediaGrabber to "media grabber video",
+            sheetBinding.btnToolReadAloud to "read aloud tts",
+            sheetBinding.btnToolQrScanner to "scan qr code",
+            sheetBinding.rowDesktopSite to "desktop site",
+            sheetBinding.btnToolWatchPage to "watch page alerts",
+            sheetBinding.btnToolListenLater to "listen queue later",
+            sheetBinding.rowNavFundraising to "fokk pro",
+            sheetBinding.rowNavGeneral to "general search engines",
+            sheetBinding.rowNavShield to "shield ghost stealth",
+            sheetBinding.rowNavVault to "sovereign vault 2fa",
+            sheetBinding.rowNavMediaHub to "media hub stream vault",
+            sheetBinding.rowNavExtensions to "extensions user scripts",
+            sheetBinding.rowNavShieldStatus to "fokk shield protection",
+            sheetBinding.rowNavNotifications to "notifications alerts",
+            sheetBinding.rowNavAbout to "about privacy community"
+        )
+        sheetBinding.editMenuSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val q = s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                if (q.isEmpty()) {
+                    searchableItems.forEach { (view, _) -> view.visibility = View.VISIBLE }
+                    sheetBinding.layoutMenuExpandedTools.visibility = if (isToolsShelfExpanded) View.VISIBLE else View.GONE
+                    sheetBinding.btnMenuMoreRow.visibility = View.VISIBLE
+                } else {
+                    sheetBinding.layoutMenuExpandedTools.visibility = View.VISIBLE
+                    sheetBinding.btnMenuMoreRow.visibility = View.GONE
+                    searchableItems.forEach { (view, label) ->
+                        view.visibility = if (label.contains(q)) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+        })
+
         sheetBinding.btnToolDualScreen.setOnClickListener {
             dialog.dismiss()
             toggleDualDeckMode()
@@ -9977,10 +10081,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // --- Opera-Style Top Quick Squircles & Actions ---
         val isQuickVpnActive = activeVpnMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF
-        sheetBinding.imgMenuMeshIcon.setImageResource(R.drawable.ic_mesh_shield)
-        sheetBinding.imgMenuMeshIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isQuickVpnActive) "#00E5FF" else "#8E8E93"))
-        sheetBinding.textMenuQuickVpnStatus.text = if (isQuickVpnActive) "Protected" else "Off"
-        sheetBinding.textMenuQuickVpnStatus.setTextColor(android.graphics.Color.parseColor(if (isQuickVpnActive) "#00E5FF" else "#8E8E93"))
+        val isLightMenu = isAppInLightMode()
+        sheetBinding.imgMenuMeshIcon.setImageResource(
+            if (isLightMenu) R.drawable.ic_fokk_mesh_logo_light else R.drawable.ic_fokk_mesh_logo
+        )
+        sheetBinding.imgMenuMeshIcon.imageTintList = null
+        sheetBinding.switchMenuMesh.isChecked = isQuickVpnActive
+        sheetBinding.switchMenuMesh.trackTintList = ColorStateList.valueOf(
+            Color.parseColor(if (isQuickVpnActive) "#00D4B4" else if (isLightMenu) "#CBD5E1" else "#3F3F46")
+        )
+        sheetBinding.textMenuQuickVpnStatus.text = if (isQuickVpnActive) "Protected" else "Off · dual-hop relay"
+        sheetBinding.textMenuQuickVpnStatus.setTextColor(android.graphics.Color.parseColor(if (isQuickVpnActive) "#00D4B4" else "#8B95A5"))
         sheetBinding.btnMenuQuickVpn.setOnClickListener {
             dialog.dismiss()
             showVpnModeSelector()
@@ -9997,6 +10108,18 @@ open class MediaHubActivity : AppCompatActivity() {
         val isGlobalShieldActive = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
         sheetBinding.textMenuQuickShieldStatus.text = if (isGlobalShieldActive) "On" else "Off"
         sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isGlobalShieldActive) "#34D399" else "#8E8E93"))
+        sheetBinding.switchMenuShieldQuick.isChecked = isGlobalShieldActive
+        sheetBinding.switchMenuShieldQuick.trackTintList = ColorStateList.valueOf(
+            Color.parseColor(if (isGlobalShieldActive) "#10B981" else if (isLightMenu) "#CBD5E1" else "#3F3F46")
+        )
+        sheetBinding.btnMenuQuickShield.setBackgroundResource(
+            when {
+                isGlobalShieldActive && isLightMenu -> R.drawable.bg_menu_shield_active_light
+                isGlobalShieldActive -> R.drawable.bg_menu_shield_active
+                isLightMenu -> R.drawable.bg_menu_squircle_light
+                else -> R.drawable.bg_menu_squircle
+            }
+        )
         sheetBinding.btnMenuQuickShield.setOnClickListener {
             val currentlyGlobalOn = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
             val newGlobalState = !currentlyGlobalOn
@@ -10010,6 +10133,18 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetBinding.textMenuQuickShieldStatus.text = if (newGlobalState) "On" else "Off"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (newGlobalState) "#34D399" else "#8E8E93"))
+            sheetBinding.switchMenuShieldQuick.isChecked = newGlobalState
+            sheetBinding.switchMenuShieldQuick.trackTintList = ColorStateList.valueOf(
+                Color.parseColor(if (newGlobalState) "#10B981" else if (isLightMenu) "#CBD5E1" else "#3F3F46")
+            )
+            sheetBinding.btnMenuQuickShield.setBackgroundResource(
+                when {
+                    newGlobalState && isLightMenu -> R.drawable.bg_menu_shield_active_light
+                    newGlobalState -> R.drawable.bg_menu_shield_active
+                    isLightMenu -> R.drawable.bg_menu_squircle_light
+                    else -> R.drawable.bg_menu_squircle
+                }
+            )
             suppressShieldSwitchEvent = true
             sheetBinding.switchMenuShield.isChecked = newGlobalState
             suppressShieldSwitchEvent = false
@@ -16357,6 +16492,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isAnaphoric = hasPronounFollowup || hasLooseDeictic || looksIncomplete
 
                     if (!isAnaphoric) {
+                        // Even for self-contained queries, if the query references a person/title/entity
+                        // that is also present in the page topic (e.g. artist name on a YouTube music page),
+                        // anchor the search to the full page entity to prevent cross-domain conflation
+                        // (e.g. musician "Raghav" vs politician "Raghav", song "Closer" vs film "Closer").
+                        if (activePageTopic.isNotBlank()) {
+                            val queryLower = clean.lowercase(Locale.ROOT)
+                            val topicLower = activePageTopic.lowercase(Locale.ROOT)
+                            // Extract meaningful words from the page topic (drop short filler words)
+                            val topicWords = topicLower.split(Regex("""[\s\-|–]+"""))
+                                .filter { it.length >= 3 && !it.all { c -> c.isDigit() } }
+                                .filter { w -> !setOf("the", "and", "for", "with", "from", "official", "video", "audio", "music", "lyrics", "lyric").contains(w) }
+                            // Check if any page-topic keyword appears in the user query
+                            val querySharesTopicWord = topicWords.any { tw -> queryLower.contains(tw) }
+                            // If the query mentions something that could overlap with the page topic,
+                            // prepend the full page topic to disambiguate the web search
+                            if (querySharesTopicWord && !clean.contains(activePageTopic.take(40), ignoreCase = true)) {
+                                return "${activePageTopic.take(60)} $clean".take(120)
+                            }
+                        }
                         return clean.take(120)
                     }
 
@@ -16471,7 +16625,33 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         Triple(combinedTopic, searchTopic, sourceHost)
                     }
-                    else -> Triple(resolvedQuery.take(120), "", "")
+                    else -> {
+                        // For open-domain queries asked while on a media/content page (YouTube, Spotify, etc.),
+                        // anchor the search query to the page's specific song/artist/title so we don't
+                        // pull results about an unrelated entity that shares a keyword with the query.
+                        // E.g. "What are Raghav's most popular songs?" on "Desperado - Raghav" YouTube page
+                        // should search "Raghav Desperado singer popular songs", not generic "Raghav songs"
+                        // which may fetch political news about a politician named Raghav.
+                        val isMediaPage = !isInternalOrHomePage && sourceHost.isNotBlank() && (
+                            sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be") ||
+                            sourceHost.contains("spotify.com") || sourceHost.contains("soundcloud.com") ||
+                            sourceHost.contains("music.") || sourceHost.contains("vimeo.com") ||
+                            sourceHost.contains("tidal.com") || sourceHost.contains("deezer.com") ||
+                            sourceHost.contains("apple.com") || sourceHost.contains("pandora.com")
+                        )
+                        if (isMediaPage && searchTopic.isNotBlank()) {
+                            val resolvedWithPageContext = resolvedQuery.take(120)
+                            // Only inject topic if it's not already contained in the resolved query
+                            val anchoredQuery = if (!resolvedWithPageContext.contains(searchTopic.take(30), ignoreCase = true)) {
+                                "${searchTopic.take(50)} $resolvedWithPageContext".take(120)
+                            } else {
+                                resolvedWithPageContext
+                            }
+                            Triple(anchoredQuery, searchTopic, sourceHost)
+                        } else {
+                            Triple(resolvedQuery.take(120), "", "")
+                        }
+                    }
                 }
 
                 val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection)\b""").containsMatchIn(qLower)

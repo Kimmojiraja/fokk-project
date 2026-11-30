@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ask Fokk AI hero card — light theme: soft lavender gradient -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:startColor="#6B5EF8"
+        android:centerColor="#7C74FF"
+        android:endColor="#9185FF"
+        android:type="linear" />
+    <corners android:radius="20dp" />
+</shape>
