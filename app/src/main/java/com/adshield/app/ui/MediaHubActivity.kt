@@ -16812,7 +16812,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
-                            pagePublished = if (attachPage) pagePublished else "",
+                            pagePublished = if (isReferentialQuery && !isInternalOrHomePage) pagePublished else "",
                             maxResults = maxSearchResults
                         )
                     } else if (effectiveSearchQuery.isNotBlank()) {
@@ -16820,7 +16820,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
-                            pagePublished = if (attachPage) pagePublished else "",
+                            pagePublished = if (isReferentialQuery && !isInternalOrHomePage) pagePublished else "",
                             maxResults = 3
                         )
                     } else {
