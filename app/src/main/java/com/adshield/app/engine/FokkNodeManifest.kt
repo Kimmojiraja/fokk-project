@@ -248,7 +248,10 @@ object FokkNodeManifest {
             val type = if (n.optString("type", "socks5").equals("http", ignoreCase = true)) "http" else "socks5"
             val country = n.optString("country", "").trim().uppercase()
             val ingressFlag = if (n.optBoolean("ingress_relay", false)) "1" else "0"
-            entries.add("$host:$port:$type:$country:$ingressFlag")
+            val tlsFlag = if (n.optBoolean("tls", false)) "1" else "0"
+            val sni = n.optString("sni", "").trim().lowercase()
+            val operatorId = n.optString("operator_id", "").trim()
+            entries.add("$host:$port:$type:$country:$ingressFlag:$tlsFlag:$sni:$operatorId")
         }
         return "v2|$issuedAt|${entries.joinToString(";")}"
     }
@@ -260,6 +263,11 @@ object FokkNodeManifest {
             if (nodesArray.length() == 0) return false
             val issuedAt = json.optString("issued_at", "").trim()
             val signatureB64 = json.optString("signature", "").trim()
+
+            if (!isFreshSignedManifest(json, issuedAt)) {
+                Log.e(TAG, "Manifest is unsigned, expired, future-dated, or has an invalid lifetime")
+                return false
+            }
 
             if (!verifySignature(issuedAt, nodesArray, signatureB64)) {
                 Log.e(TAG, "Manifest Ed25519 signature verification FAILED — discarding untrusted payload")
@@ -284,6 +292,13 @@ object FokkNodeManifest {
                 val password = n.optString("password", "").trim()
                 val useTls = n.optBoolean("tls", false)
                 val sni = n.optString("sni", "").trim()
+                val operatorId = n.optString("operator_id", "").trim()
+                // Plain public proxies are not privacy Mesh relays. A trusted
+                // manifest must identify an operator and require TLS transport.
+                if (!useTls || sni.isBlank() || operatorId.isBlank()) {
+                    Log.w(TAG, "Skipping relay without encrypted, attributable transport: $host:$port")
+                    continue
+                }
                 val node = FokkTunnelEngine.PrivacyNode(
                     host = host,
                     port = port,
@@ -293,7 +308,8 @@ object FokkNodeManifest {
                     username = username,
                     password = password,
                     useTls = useTls,
-                    tlsServerName = sni
+                    tlsServerName = sni,
+                    operatorId = operatorId
                 )
                 nodes.add(node)
                 if (isIngressRelay) ingress.add(node)
@@ -332,7 +348,9 @@ object FokkNodeManifest {
     }
 
     private fun verifySignature(issuedAt: String, nodesArray: JSONArray, signatureB64: String): Boolean {
-        if (!isRealSigningKeyConfigured()) return true
+        // The node manifest selects privacy relays; a missing verification key
+        // must disable remote manifests rather than silently trust them.
+        if (!isRealSigningKeyConfigured()) return false
         if (signatureB64.isBlank() || signatureB64.startsWith("PLACEHOLDER") || signatureB64.startsWith("UNSIGNED")) {
             return false
         }
@@ -351,5 +369,13 @@ object FokkNodeManifest {
             Log.e(TAG, "Ed25519 verification error (fail-closed): ${e.message}")
             false
         }
+    }
+
+    private fun isFreshSignedManifest(json: JSONObject, issuedAt: String): Boolean {
+        if (json.optInt("version", 0) != 2 || !json.optBoolean("signed", false)) return false
+        val issued = runCatching { java.time.Instant.parse(issuedAt).toEpochMilli() }.getOrNull() ?: return false
+        val expires = runCatching { java.time.Instant.parse(json.optString("expires_at", "")).toEpochMilli() }.getOrNull() ?: return false
+        val now = System.currentTimeMillis()
+        return issued <= now + 5 * 60_000L && expires > now && expires - issued <= 7 * 24 * 60 * 60_000L
     }
 }

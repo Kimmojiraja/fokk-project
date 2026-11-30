@@ -1738,6 +1738,7 @@ async function fokkAiAskQuestion(queryText) {
     const answer = (res && res.answer) ? res.answer : 'Unable to answer right now. Please try again.';
     const followUps = (res && Array.isArray(res.followUps)) ? res.followUps : [];
     const extSources = (res && Array.isArray(res.sources)) ? res.sources : [];
+    const evidenceClaims = (res && Array.isArray(res.evidence)) ? res.evidence : [];
     fokkAiState.chatHistory.push([q, answer]);
 
     const bodyEl = turn.querySelector('.fokk-ai-reply-body');
@@ -1786,6 +1787,10 @@ async function fokkAiAskQuestion(queryText) {
         turn.append(lbl, row);
     }
 
+    if (evidenceClaims.length > 0) {
+        turn.appendChild(fokkAiRenderEvidenceContract(evidenceClaims));
+    }
+
     if (followUps.length > 0) {
         const lbl = document.createElement('div');
         lbl.className = 'fokk-ai-sub-label';
@@ -1800,6 +1805,54 @@ async function fokkAiAskQuestion(queryText) {
         const dist = scrollEl.scrollHeight - (scrollEl.scrollTop + scrollEl.clientHeight);
         if (dist < 280) scrollEl.scrollTop = scrollEl.scrollHeight;
     }
+}
+
+function fokkAiRenderEvidenceContract(claims) {
+    const section = document.createElement('section');
+    section.className = 'fokk-ai-evidence-contract';
+    const label = document.createElement('div');
+    label.className = 'fokk-ai-sub-label';
+    label.textContent = 'Evidence check';
+    section.appendChild(label);
+
+    claims.forEach(claim => {
+        const card = document.createElement('details');
+        card.className = 'fokk-ai-evidence-card';
+        const summary = document.createElement('summary');
+        const badge = document.createElement('span');
+        const status = ['SUPPORTED', 'PARTIAL', 'UNVERIFIED', 'CONTRADICTED'].includes(claim.status) ? claim.status : 'UNVERIFIED';
+        badge.className = `fokk-ai-evidence-status ${status.toLowerCase()}`;
+        badge.textContent = status === 'SUPPORTED' ? 'Supported' : status === 'PARTIAL' ? 'Limited support' : status === 'CONTRADICTED' ? 'Conflicting evidence' : 'Unverified';
+        const text = document.createElement('span');
+        text.className = 'fokk-ai-evidence-claim';
+        text.textContent = claim.text;
+        summary.append(badge, text);
+        card.appendChild(summary);
+
+        const detail = document.createElement('div');
+        detail.className = 'fokk-ai-evidence-detail';
+        const evidence = Array.isArray(claim.evidence) ? claim.evidence : [];
+        if (evidence.length === 0) {
+            detail.textContent = 'No retrieved source excerpt directly supports this claim.';
+        } else {
+            evidence.slice(0, 2).forEach(item => {
+                const quote = document.createElement('div');
+                quote.className = 'fokk-ai-evidence-quote';
+                quote.textContent = item.excerpt || 'No excerpt available.';
+                detail.appendChild(quote);
+                if (item.url && /^https?:\/\//i.test(item.url)) {
+                    const link = document.createElement('button');
+                    link.className = 'fokk-ai-evidence-link';
+                    link.textContent = `Open ${item.publisher || 'source'}`;
+                    link.onclick = () => createTab(item.url);
+                    detail.appendChild(link);
+                }
+            });
+        }
+        card.appendChild(detail);
+        section.appendChild(card);
+    });
+    return section;
 }
 
 async function openFokkAiDrawer(initialTab = 'summary', forceRefresh = false) {
@@ -3451,9 +3504,9 @@ function showMeshView(view) {
 function renderProtocolPicker(locations, activeMode) {
     if (!vpnProtocolPicker || !Array.isArray(locations)) return;
 
-    const autoLoc = locations.find(l => l.id === 'relay_auto');
-    const countries = locations.filter(l => l.isCountry);
-    const clustersAndAdv = locations.filter(l => ['relay_eu', 'relay_am', 'relay_as', 'tor', 'custom'].includes(l.id));
+    const cloak = locations.find(l => l.id === 'smart_cloak');
+    const veilRoutes = locations.filter(l => ['veil_auto', 'veil_route_1', 'veil_route_2', 'veil_route_3'].includes(l.id));
+    const sovereignRoutes = locations.filter(l => l.id === 'custom');
 
     const makeRow = (loc, pillText, isFree) => {
         const isActive = loc.id === activeMode;
@@ -3476,23 +3529,19 @@ function renderProtocolPicker(locations, activeMode) {
     };
 
     let html = '';
-    if (autoLoc) {
-        html += `<div class="mesh-loc-section-label">Optimal Routing (Free)</div>`;
-        html += makeRow({
-            ...autoLoc,
-            name: 'Optimal location (Automatic)',
-            description: 'Lowest latency routing across nearest privacy nodes'
-        }, 'FREE', true);
+    if (cloak) {
+        html += `<div class="mesh-loc-section-label">Free protection</div>`;
+        html += makeRow(cloak, 'FREE', true);
     }
 
-    if (countries.length > 0) {
-        html += `<div class="mesh-loc-section-label">Verified Privacy Countries</div>`;
-        html += countries.map(c => makeRow(c, c.countryCode, false)).join('');
+    if (veilRoutes.length > 0) {
+        html += `<div class="mesh-loc-section-label">Fokk Veil Pro routes</div>`;
+        html += veilRoutes.map(route => makeRow(route, 'PRO', false)).join('');
     }
 
-    if (clustersAndAdv.length > 0) {
-        html += `<div class="mesh-loc-section-label">Regional Clusters &amp; Advanced</div>`;
-        html += clustersAndAdv.map(c => makeRow(c, c.badge, false)).join('');
+    if (sovereignRoutes.length > 0) {
+        html += `<div class="mesh-loc-section-label">Your private infrastructure</div>`;
+        html += sovereignRoutes.map(route => makeRow(route, 'PRO', false)).join('');
     }
 
     vpnProtocolPicker.innerHTML = html;
@@ -3520,7 +3569,13 @@ function renderProtocolPicker(locations, activeMode) {
                 if (!isCustom) {
                     showMeshView('main');
                 }
-            } catch (_) {}
+            } catch (err) {
+                row.classList.remove('active');
+                const current = ipcRenderer.sendSync('fokk-vpn-get-status');
+                if (current) updateVpnUI(current);
+                if (vpnCustomConfigWrap) vpnCustomConfigWrap.classList.add('hidden');
+                showToast(err?.message || 'That Veil route is unavailable.');
+            }
         });
     });
 }
@@ -3545,8 +3600,8 @@ function updateVpnUI(status) {
     if (btnVpnToggle) {
         btnVpnToggle.classList.toggle('active', isConn || (vpnPopover && !vpnPopover.classList.contains('hidden')));
         btnVpnToggle.title = isConn
-            ? `Fokk Mesh: Protected (${status.virtualCountry || 'Optimal'}${status.ping ? ` · ${status.ping} ms` : ''})`
-            : isConnecting ? 'Fokk Mesh: Connecting...' : 'Fokk Mesh — Multi-Region Privacy Routing';
+            ? `Fokk Veil: Protected (${status.virtualCountry || 'Optimal'}${status.ping ? ` · ${status.ping} ms` : ''})`
+            : isConnecting ? 'Fokk Veil: Connecting...' : 'Fokk Veil — Private browser routing';
     }
 
     // 2. Popover Status Pill
@@ -3573,7 +3628,7 @@ function updateVpnUI(status) {
         vpnPowerSub.textContent = isConn
             ? (status.activeMeshNode ? `Your browsing is secured · ${status.virtualCountry}` : 'Your browsing is secured')
             : isConnecting
-            ? 'Probing fastest Fokk Mesh relay...'
+            ? 'Checking the healthiest private route...'
             : 'Your real IP is visible';
     }
 
@@ -3611,7 +3666,7 @@ function updateVpnUI(status) {
         vpnMetricIp.className = 'metric-val mesh-tele-val ' + ((verifiedExitIp && browserExitDiffersFromDirect) || (isConn && status.activeMeshNode) ? 'masked' : isConn || isConnecting ? 'connecting' : 'unmasked');
     }
     if (vpnMetricLocation) vpnMetricLocation.textContent = status.virtualCountry || loc.region || 'Local Direct';
-    if (vpnMetricProtocol) vpnMetricProtocol.textContent = loc.protocol || 'Fokk Mesh';
+    if (vpnMetricProtocol) vpnMetricProtocol.textContent = loc.protocol || 'Fokk Veil';
     if (vpnMetricPing) vpnMetricPing.textContent = status.ping ? status.ping + ' ms' : '—';
 
     // 6. Active Location Selection in Picker
@@ -3643,7 +3698,7 @@ function initVpnUI() {
     } catch (_) {}
 
     if (Array.isArray(locations) && locations.length > 0) {
-        renderProtocolPicker(locations, initialStatus ? initialStatus.activeMode : 'relay_auto');
+        renderProtocolPicker(locations, initialStatus ? initialStatus.activeMode : 'veil_auto');
     }
 
     if (initialStatus) {
@@ -3706,7 +3761,12 @@ function initVpnUI() {
             if (vpnCustomConfigWrap && !vpnCustomConfigWrap.classList.contains('hidden') && vpnCustomInput) {
                 const text = vpnCustomInput.value.trim();
                 if (text) {
-                    try { await ipcRenderer.invoke('fokk-vpn-set-custom', text); } catch (_) {}
+                    try {
+                        await ipcRenderer.invoke('fokk-vpn-set-custom', text);
+                    } catch (err) {
+                        showToast(err?.message || 'Unable to save trusted route.');
+                        return;
+                    }
                 }
             }
 
@@ -3718,11 +3778,11 @@ function initVpnUI() {
                 if (newStatus) {
                     updateVpnUI(newStatus);
                     if (newStatus.state === 'connected') {
-                        showToast(`Fokk Mesh protected via ${newStatus.virtualCountry || 'Optimal location'}${newStatus.ping ? ` (${newStatus.ping} ms)` : ''}`);
+                        showToast(`Fokk Veil protected via ${newStatus.virtualCountry || 'best available route'}${newStatus.ping ? ` (${newStatus.ping} ms)` : ''}`);
                     } else if (newStatus.state === 'error' && newStatus.errorMessage) {
                         showToast(newStatus.errorMessage);
                     } else {
-                        showToast('Fokk Mesh disconnected.');
+                        showToast('Fokk Veil disconnected.');
                     }
                 }
             } catch (err) {
@@ -3746,7 +3806,9 @@ function initVpnUI() {
             try {
                 await ipcRenderer.invoke('fokk-vpn-set-custom', cfg);
                 showToast('Custom proxy saved');
-            } catch (_) {}
+            } catch (err) {
+                showToast(err?.message || 'Unable to save trusted route.');
+            }
         });
     }
 
@@ -3788,6 +3850,11 @@ function initVpnUI() {
         checkHomeBase.addEventListener('change', async () => {
             try {
                 const res = await ipcRenderer.invoke('fokk-homebase-toggle');
+                if (res?.error) {
+                    await syncHomeBaseUI();
+                    showToast(res.error);
+                    return;
+                }
                 syncHomeBaseUI();
                 showToast(res.isRunning ? 'Home-Base Relay Active' : 'Home-Base Stopped');
             } catch (_) {

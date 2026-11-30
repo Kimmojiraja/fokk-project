@@ -151,7 +151,11 @@ object FokkCircuitManager {
         var attempts = 0
         for (egress in egressCandidates) {
             val ingressCandidates = NodeRegistry.getBestIngress(excludeHosts = setOf(egress.host))
-                .filter { !it.isHttpConnect && FokkNodeManifest.isSafePublicRelayHost(it.host) }
+                .filter {
+                    !it.isHttpConnect && FokkNodeManifest.isSafePublicRelayHost(it.host) &&
+                        it.operatorId.isNotBlank() && egress.operatorId.isNotBlank() &&
+                        it.operatorId != egress.operatorId
+                }
                 .take(2)
             for (ingress in ingressCandidates) {
                 if (attempts >= 3) return null

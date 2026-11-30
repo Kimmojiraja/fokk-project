@@ -3375,6 +3375,67 @@ body.theme-light .hud-footer-hint strong {
     border-radius: 3px;
 }
 
+.fokk-ai-evidence-contract {
+    margin-top: 14px;
+}
+.fokk-ai-evidence-card {
+    margin-top: 6px;
+    border: 1px solid #202938;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .018);
+    overflow: hidden;
+}
+.fokk-ai-evidence-card summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 9px 10px;
+    cursor: pointer;
+    list-style: none;
+}
+.fokk-ai-evidence-card summary::-webkit-details-marker { display: none; }
+.fokk-ai-evidence-claim {
+    color: #CBD5E1;
+    font-size: 11.5px;
+    line-height: 1.4;
+}
+.fokk-ai-evidence-status {
+    flex: 0 0 auto;
+    border-radius: 4px;
+    border: 1px solid #334155;
+    padding: 2px 5px;
+    font-size: 9px;
+    font-weight: 650;
+    letter-spacing: .03em;
+    color: #A8B4C5;
+    background: transparent;
+}
+.fokk-ai-evidence-status.supported { border-color: #315D58; color: #9FC8BF; }
+.fokk-ai-evidence-status.partial { border-color: #62573B; color: #C9BD97; }
+.fokk-ai-evidence-status.unverified { border-color: #4B5563; color: #A8B4C5; }
+.fokk-ai-evidence-status.contradicted { border-color: #68516A; color: #CBB4CD; }
+.fokk-ai-evidence-detail {
+    border-top: 1px solid #202938;
+    padding: 9px 10px;
+    color: #94A3B8;
+    font-size: 12px;
+    line-height: 1.45;
+}
+.fokk-ai-evidence-quote {
+    border-left: 2px solid #475569;
+    margin: 0 0 8px;
+    padding-left: 8px;
+    color: #CBD5E1;
+}
+.fokk-ai-evidence-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: #A7C7D8;
+    font: inherit;
+    cursor: pointer;
+}
+
 .fokk-ai-audio-card {
     margin-top: 22px;
     background: #0E131D;

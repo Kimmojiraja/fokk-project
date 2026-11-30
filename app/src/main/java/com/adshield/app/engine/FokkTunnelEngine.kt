@@ -65,7 +65,9 @@ object FokkTunnelEngine {
         val username: String = "",
         val password: String = "",
         val useTls: Boolean = false,
-        val tlsServerName: String = ""
+        val tlsServerName: String = "",
+        /** Signed manifest operator identity; used to preserve dual-hop split trust. */
+        val operatorId: String = ""
     ) {
         val hasAuth: Boolean get() = username.isNotBlank() && password.isNotBlank()
     }

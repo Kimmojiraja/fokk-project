@@ -380,7 +380,7 @@ def test_dual_hop_chain(ingress: dict, egress: dict) -> bool:
 def build_canonical_payload(issued_at: str, verified_nodes: list) -> bytes:
     """
     Deterministic cross-platform canonical signing payload (identical across Python, Kotlin, and Node.js):
-      v2|<issued_at>|<host>:<port>:<type>:<country>:<1|0>;...
+      v2|<issued_at>|<host>:<port>:<type>:<country>:<1|0>:<tls>:<sni>:<operator_id>;...
     """
     entries = []
     for n in verified_nodes:
@@ -389,7 +389,10 @@ def build_canonical_payload(issued_at: str, verified_nodes: list) -> bytes:
         ntype = "http" if str(n.get("type", "socks5")).lower() == "http" else "socks5"
         country = str(n.get("country", "")).strip().upper()
         ingress = "1" if n.get("ingress_relay", False) else "0"
-        entries.append(f"{host}:{port}:{ntype}:{country}:{ingress}")
+        tls_enabled = "1" if n.get("tls", False) else "0"
+        sni = str(n.get("sni", "")).strip().lower()
+        operator_id = str(n.get("operator_id", "")).strip()
+        entries.append(f"{host}:{port}:{ntype}:{country}:{ingress}:{tls_enabled}:{sni}:{operator_id}")
     return f"v2|{issued_at}|{';'.join(entries)}".encode("utf-8")
 
 
@@ -632,6 +635,15 @@ def main() -> None:
         if len(selected) >= MAX_MANIFEST_NODES:
             break
     verified = selected
+
+    # Never publish arbitrary public proxies as a Fokk Mesh privacy manifest.
+    # Production operators must provide TLS, an SNI hostname and a stable operator
+    # identity. The identity is signed and later used to guarantee that dual-hop
+    # paths do not reuse the same operator at both ends.
+    verified = [n for n in verified if n.get("tls") and str(n.get("sni", "")).strip() and str(n.get("operator_id", "")).strip()]
+    if not verified:
+        print("No encrypted, attributable Mesh relays passed policy; refusing to publish a manifest.")
+        return
 
     # Phase 2: Real Dual-Hop Chaining Verification for SOCKS5 ingress relays
     dual_hop_verified = 0
