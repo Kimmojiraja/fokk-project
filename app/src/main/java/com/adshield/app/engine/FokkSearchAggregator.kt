@@ -915,8 +915,8 @@ object FokkSearchAggregator {
                     }
                 }
                 if (isReputableDomain(normDomain)) score += 35
-                if (src.sourceType == "NEWS") score += if (isGuideOrListIntent) 5 else 25
-                if (src.sourceType == "ENCYCLOPEDIA") score += 25
+                if (src.sourceType == "NEWS") score += if (isNewsIntent || isLiveTodayIntent) 25 else 5
+                if (src.sourceType == "ENCYCLOPEDIA") score += if (!isNewsIntent && !isLiveTodayIntent) 45 else 25
                 if (src.sourceType == "FACT_DB") score += 20
                 if (isGuideOrListIntent && src.sourceType == "WEB" && src.snippet.length > 60) {
                     score += 35
@@ -924,31 +924,33 @@ object FokkSearchAggregator {
 
                 val tsLower = src.timestamp.lowercase(Locale.ROOT)
                 var recencyBoost = 0
-                if (Regex("""\b(minute|minutes|min|hour|hours|hr|hrs|just now|today)\b""").containsMatchIn(tsLower)) {
-                    recencyBoost = 110
-                } else if (Regex("""\b([12]\s*days?\s*ago|yesterday)\b""").containsMatchIn(tsLower)) {
-                    recencyBoost = 75
-                } else if (src.timestamp.isNotBlank()) {
-                    val parsedMs = runCatching {
-                        java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(src.timestamp)?.time
-                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(src.timestamp)?.time
-                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(src.timestamp.take(16).trim())?.time
-                            ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(src.timestamp.take(19))?.time
-                            ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(src.timestamp.take(10))?.time
-                    }.getOrNull()
-                    if (parsedMs != null) {
-                        val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
-                        recencyBoost = when {
-                            ageHours in 0..24 -> 110   // BUG FIX: was -6..24, negative hours (future-dated articles) are not "fresh"
-                            ageHours <= 72 -> 75
-                            ageHours <= 24 * 7 -> 35
-                            isNewsIntent && ageHours > 24 * 21 -> -60
-                            else -> 0
+                if (isNewsIntent || isLiveTodayIntent) {
+                    if (Regex("""\b(minute|minutes|min|hour|hours|hr|hrs|just now|today)\b""").containsMatchIn(tsLower)) {
+                        recencyBoost = 110
+                    } else if (Regex("""\b([12]\s*days?\s*ago|yesterday)\b""").containsMatchIn(tsLower)) {
+                        recencyBoost = 75
+                    } else if (src.timestamp.isNotBlank()) {
+                        val parsedMs = runCatching {
+                            java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(src.timestamp)?.time
+                                ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(src.timestamp)?.time
+                                ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(src.timestamp.take(16).trim())?.time
+                                ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(src.timestamp.take(19))?.time
+                                ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(src.timestamp.take(10))?.time
+                        }.getOrNull()
+                        if (parsedMs != null) {
+                            val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
+                            recencyBoost = when {
+                                ageHours in 0..24 -> 110   // BUG FIX: was -6..24, negative hours (future-dated articles) are not "fresh"
+                                ageHours <= 72 -> 75
+                                ageHours <= 24 * 7 -> 35
+                                isNewsIntent && ageHours > 24 * 21 -> -60
+                                else -> 0
+                            }
                         }
                     }
-                }
-                if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
-                    recencyBoost = 15
+                    if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
+                        recencyBoost = 15
+                    }
                 }
                 score += recencyBoost
 
