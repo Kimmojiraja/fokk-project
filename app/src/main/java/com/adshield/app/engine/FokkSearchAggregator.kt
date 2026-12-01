@@ -1720,6 +1720,20 @@ object FokkSearchAggregator {
             }
             if (rawHtml.length < 400) return ""
 
+            // Extract JSON-LD articleBody and meta descriptions before stripping <script> tags
+            // (essential for modern React/Next.js news sites with sparse SSR <p> tags).
+            val jsonLdBody = Regex(""""articleBody"\s*:\s*"((?:\\.|[^"\\]){80,3000})"""")
+                .find(rawHtml)?.groupValues?.get(1)
+                ?.replace("\\n", " ")?.replace("\\\"", "\"")?.replace("\\/", "/")
+                ?.let { cleanHtmlText(it) }
+                .orEmpty()
+            val metaDesc = (Regex("""(?is)<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']{40,500})["']""")
+                .find(rawHtml)?.groupValues?.get(1)
+                ?: Regex("""(?is)<meta[^>]+content=["']([^"']{40,500})["'][^>]+(?:property=["']og:description["']|name=["']description["'])""")
+                    .find(rawHtml)?.groupValues?.get(1))
+                ?.let { cleanHtmlText(it) }
+                .orEmpty()
+
             val cleanedBody = rawHtml
                 .replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>.*?</\\1>"), " ")
 
@@ -1795,7 +1809,14 @@ object FokkSearchAggregator {
                 }
             }
 
-            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1200)
+            if (parts.size < 2) {
+                if (jsonLdBody.length >= 80) parts.add(jsonLdBody.take(1100))
+                else if (metaDesc.length >= 45 && parts.none { it.contains(metaDesc.take(40), ignoreCase = true) }) {
+                    parts.add(metaDesc)
+                }
+            }
+
+            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1500)
             if (combined.length < 55) "" else combined
         } catch (_: Exception) {
             ""

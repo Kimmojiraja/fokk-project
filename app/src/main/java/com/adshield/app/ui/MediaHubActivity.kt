@@ -16842,8 +16842,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else ""
 
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically)\b""").containsMatchIn(qLower)
-                    val maxSearchResults = if (isMultiComparison) 7 else 5
+                    val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|fact[\s-]?check|verify|real\s+or\s+fake)\b""").containsMatchIn(qLower)
+                    val maxSearchResults = if (isMultiComparison) 8 else 6
                     val effectiveSearchQuery = if (!base64Img.isNullOrBlank() && !isPureReasoningOrCreative && !hasDeicticImageQuery) {
                         val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
                             context = this@MediaHubActivity,
