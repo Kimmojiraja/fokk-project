@@ -16526,11 +16526,27 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Precision Intent Routing: Distinguish page-referential queries from open-domain questions
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
-                val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
-                val hasProperNounAfterFirst = qTokens.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
-                val isDefinitePageQuery = !isInternalOrHomePage && !hasProperNounAfterFirst && qTokens.size <= 10 &&
-                    Regex("""\b(the|explain|describe|break\s+down|analyze|analyse|what\s+does|what\s+are|who\s+(?:is|was|are|sang|wrote|made|created|directed))\b""")
-                        .containsMatchIn(qLower)
+                val isPureSummaryRequest = Regex(
+                    """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
+                ).containsMatchIn(qLower)
+                val pageAnchorWords = title.lowercase(Locale.ROOT)
+                    .split(Regex("""[^a-z0-9]+"""))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                    .filterNot { it in setOf("youtube", "instagram", "facebook", "twitter", "video", "official", "channel", "music", "shorts", "reels") }
+                    .distinct()
+                val queryWords = qLower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
+                val sharesSpecificPageEntity = pageAnchorWords.any { it in queryWords }
+                // Only treat a query as page-bound when it explicitly refers to the open page/post/video/song
+                // or is a pure summary/fact-check of it. Sharing a broad keyword (e.g. "France", "2018", "Final")
+                // with the page title must NOT hijack fresh factual follow-ups into a narrow page-only search.
+                val hasExplicitPageDeixis = Regex(
+                    """\b(?:this|that|it|the above)\s+(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code|scene|reel|short)|\b(?:who|what)\s+(?:made|wrote|posted|published|sang|sings|created|directed|uploaded)\s+(?:this|it)\b|\b(?:about\s+this|what\s+is\s+this|explain\s+this)\b"""
+                ).containsMatchIn(qLower)
+                val isDefinitePageQuery = !isInternalOrHomePage && (
+                    isPureSummaryRequest || hasExplicitPageDeixis || (
+                        sharesSpecificPageEntity && Regex("""\b(?:explain|describe|break\s+down|analyze|analyse)\b""").containsMatchIn(qLower)
+                    )
+                )
                 // A question such as "which incidents prompted the complaint?" while viewing an
                 // X/Instagram/Facebook post is normally about that post, even when it does not
                 // literally say "this post".  Previously these questions were treated as a fresh
@@ -16541,9 +16557,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     lastAiPageContext.isNotBlank() &&
                     Regex("""\b(?:post|claim|complaint|appeal|incident|incidents|decision|decisions|var|referee|controvers(?:y|ial))\b""")
                         .containsMatchIn(qLower)
-                val isReferentialQuery = isLikelySocialPostFollowUp || isDefinitePageQuery || Regex(
-                    """\b(this\s+(page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code)|about\s+this|what\s+is\s+this|who\s+(made|wrote|posted|published|sang|sings|created)\s+this|who\s+wrote|who\s+published|explain\s+this|summarize|summary|tldr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
-                ).containsMatchIn(qLower) || (
+                val isReferentialQuery = isLikelySocialPostFollowUp || isDefinitePageQuery || (
                     Regex("""\bfact[\s-]check\b""").containsMatchIn(qLower) &&
                         Regex("""\b(this|it|article|page|post|above|claim)\b""").containsMatchIn(qLower)
                 )
@@ -16571,6 +16585,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> lastAiPageContext.take(8500)
                 }
                 val historySnapshot = chatHistory.toList()
+
+                val isSocialOrMediaPage = !isInternalOrHomePage && (
+                    FokkSearchAggregator.isSocialDomain(sourceHost) ||
+                        sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be") ||
+                        sourceHost.contains("vimeo.com") || sourceHost.contains("tiktok.com")
+                    )
+                val pageTitleAndContext = "$title\n$pageCtx"
+                val hasReliableMovieIdentifier = Regex(
+                    """(?i)\b(?:official\s+(?:movie\s+)?trailer|film\s+trailer|movie\s*[:\-]|film\s*[:\-]|from\s+the\s+(?:movie|film)|starring)\b|\(\s*(?:19|20)\d{2}\s*\)"""
+                ).containsMatchIn(pageTitleAndContext)
+                val asksAboutMovieOrScene = !isPureSummaryRequest && Regex(
+                    """\b(?:what|which|who|explain|describe|tell|name|climax|ending|cast|actor|actress|director|hero|villain|release|ott|netflix|prime|hotstar|stream(?:ing)?)\b.*\b(?:this|that|the)\s+(?:movie|film|scene|clip)\b|\b(?:this|that|the)\s+(?:movie|film|scene)\b"""
+                ).containsMatchIn(qLower)
+                val queryNamedPair = Regex("""\b(?:between|with)\s+([a-zÀ-ÿ'-]{3,})\s+(?:and|vs\.?|versus)\s+([a-zÀ-ÿ'-]{3,})\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery) ||
+                    Regex("""\b([a-zÀ-ÿ'-]{3,})\s+(?:vs\.?|versus)\s+([a-zÀ-ÿ'-]{3,})\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery)
+                val nonEntityCapWords = setOf(
+                    "what", "which", "this", "that", "recent", "between", "explain", "describe",
+                    "tell", "about", "youtube", "instagram", "facebook", "twitter", "tiktok", "shorts", "reels"
+                )
+                val capitalizedNamesInQuery = Regex("""\b[A-Z][a-zÀ-ÿ'-]{2,}\b""").findAll(cleanQuery)
+                    .map { it.value }.filterNot { it.lowercase(Locale.ROOT) in nonEntityCapWords }.distinct().toList()
+                val pageHasTwoNamedEntities = Regex("""\b[A-Z][a-zÀ-ÿ'-]{2,}\b""").findAll(title)
+                    .map { it.value }.filterNot { it.lowercase(Locale.ROOT) in nonEntityCapWords }.distinct().count() >= 2 ||
+                    Regex("""\b(?:vs\.?|versus)\b""", RegexOption.IGNORE_CASE).containsMatchIn(pageTitleAndContext)
+                val asksAmbiguousConflict = !isPureSummaryRequest &&
+                    Regex("""\b(?:fight|fighting|conflict|rivalry|clash|argument|arguing|incident|beef|feud|controversy)\b""").containsMatchIn(qLower) &&
+                    !queryNamedPair && capitalizedNamesInQuery.size < 2 && !pageHasTwoNamedEntities
+                val clarificationAnswer = when {
+                    isSocialOrMediaPage && attachedBmp == null && asksAboutMovieOrScene && !hasReliableMovieIdentifier ->
+                        "This post/video does not clearly name the movie in its title or description. Could you clarify the movie name (or share a screenshot/original title) so I can give you an accurate answer?"
+                    isSocialOrMediaPage && attachedBmp == null && asksAmbiguousConflict ->
+                        "Social posts like this often lack full context. Could you mention the names of the two players or people involved in this conflict so I can verify and describe it accurately?"
+                    else -> ""
+                }
 
                 fun resolveConversationalSearchQuery(
                     rawUserQuery: String,
@@ -16648,18 +16696,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
                     )
 
-                    // Extract prominent capitalized words from last question + page topic;
-                    // if absent (e.g. X post with title "X" + typoed turn), mine proper-noun entity from previous AI reply
+                    // Search anchors must come from the user's prior question or the explicitly
+                    // relevant page—not from a previous AI reply, which may itself be wrong.
                     val capitalizedEntities = words.filter { w ->
-                        w.length >= 3 && w.first().isUpperCase() && !stopWords.contains(w.lowercase(Locale.ROOT))
-                    }.distinct().take(3).ifEmpty {
-                        val prevReply = history.lastOrNull()?.second?.take(500).orEmpty()
-                        val propRegex = Regex("""\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2})\b""")
-                        val propMatch = propRegex.findAll(prevReply)
-                            .map { it.groupValues[1] }
-                            .firstOrNull { !Regex("""^(?:The|Here|This|That|However|Official|Google|Based|Although)\b""").containsMatchIn(it) }
-                        if (!propMatch.isNullOrBlank()) listOf(propMatch) else emptyList()
-                    }
+                        ((w.length >= 3 && w.first().isUpperCase()) || Regex("""^(?:19|20)\d{2}$""").matches(w)) &&
+                            !stopWords.contains(w.lowercase(Locale.ROOT))
+                    }.distinct().take(4)
                     val entityCandidates = capitalizedEntities.ifEmpty {
                         words.filter { w ->
                             w.length >= 4 &&
@@ -16703,7 +16745,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val resolvedQuery = resolveConversationalSearchQuery(
                     rawUserQuery = cleanQuery,
                     history = historySnapshot,
-                    activePageTopic = if (isInternalOrHomePage) "" else title
+                    activePageTopic = if (isReferentialQuery) title else ""
                 )
 
                 // Formulate search query: never search literal meta-prompts like "summarize this page"!
@@ -16723,7 +16765,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     "summarize", "summary", "tldr", "explain", "tell", "give", "what", "who", "when",
                     "where", "why", "how", "is", "are", "was", "were", "does", "did", "do", "the", "a",
                     "an", "of", "about", "in", "on", "for", "to", "key", "main", "points", "point",
-                    "takeaways", "takeaway", "bullet", "bullets", "here", "above", "me"
+                    "takeaways", "takeaway", "bullet", "bullets", "here", "above", "me", "between", "and",
+                    "from", "with", "over", "into"
                 )
                 val referentialAspectTerms = cleanQuery
                     .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
@@ -16733,46 +16776,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             !searchTopic.contains(wl, ignoreCase = true)
                     }
                     .distinct()
-                    .take(4)
                     .joinToString(" ")
+                val isGenericSocialTitle = searchTopic.lowercase(Locale.ROOT) in setOf("x", "twitter", "instagram", "facebook", "tiktok", "youtube", "shorts", "reels", "home")
+                val hasUserSuppliedEntities = queryNamedPair || capitalizedNamesInQuery.isNotEmpty()
                 val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
                     isReferentialQuery -> {
                         val combinedTopic = when {
-                            searchTopic.isNotBlank() && referentialAspectTerms.isNotBlank() ->
-                                "${searchTopic.take(75)} $referentialAspectTerms".take(120)
-                            searchTopic.isNotBlank() -> searchTopic.take(85)
+                            !isPureSummaryRequest && hasUserSuppliedEntities ->
+                                if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(120) else resolvedQuery.take(120)
+                            searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
+                                "${searchTopic.take(70)} $referentialAspectTerms".take(120)
+                            searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
                             else -> resolvedQuery.take(120)
                         }
-                        Triple(combinedTopic, searchTopic, sourceHost)
+                        Triple(combinedTopic, if (isGenericSocialTitle || hasUserSuppliedEntities) "" else searchTopic, if (hasUserSuppliedEntities) "" else sourceHost)
                     }
-                    else -> {
-                        // For open-domain queries asked while on a media/content page (YouTube, Spotify, etc.),
-                        // anchor the search query to the page's specific song/artist/title so we don't
-                        // pull results about an unrelated entity that shares a keyword with the query.
-                        // E.g. "What are Raghav's most popular songs?" on "Desperado - Raghav" YouTube page
-                        // should search "Raghav Desperado singer popular songs", not generic "Raghav songs"
-                        // which may fetch political news about a politician named Raghav.
-                        val isMediaPage = !isInternalOrHomePage && sourceHost.isNotBlank() && (
-                            sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be") ||
-                            sourceHost.contains("spotify.com") || sourceHost.contains("soundcloud.com") ||
-                            sourceHost.contains("music.") || sourceHost.contains("vimeo.com") ||
-                            sourceHost.contains("tidal.com") || sourceHost.contains("deezer.com") ||
-                            sourceHost.contains("apple.com") || sourceHost.contains("pandora.com")
-                        )
-                        if (isMediaPage && searchTopic.isNotBlank()) {
-                            val resolvedWithPageContext = resolvedQuery.take(120)
-                            // Only inject topic if it's not already contained in the resolved query
-                            val anchoredQuery = if (!resolvedWithPageContext.contains(searchTopic.take(30), ignoreCase = true)) {
-                                "${searchTopic.take(50)} $resolvedWithPageContext".take(120)
-                            } else {
-                                resolvedWithPageContext
-                            }
-                            Triple(anchoredQuery, searchTopic, sourceHost)
-                        } else {
-                            Triple(resolvedQuery.take(120), "", "")
-                        }
-                    }
+                    else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
                 val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection)\b""").containsMatchIn(qLower)
@@ -16805,23 +16825,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else {
                         searchQuery
                     }
-                    val sources = if (isPureReasoningOrCreative || hasDeicticImageQuery) {
+                    val sources = if (clarificationAnswer.isNotBlank() || isPureReasoningOrCreative || hasDeicticImageQuery) {
                         emptyList()
-                    } else if (effectiveSearchQuery.isNotBlank() && (!isReferentialQuery || pageCtx.length < 500 || !base64Img.isNullOrBlank())) {
-                        FokkSearchAggregator.aggregate(
-                            query = effectiveSearchQuery,
-                            pageTitle = anchorTitle,
-                            pageHost = anchorHost,
-                            pagePublished = if (isReferentialQuery && !isInternalOrHomePage) pagePublished else "",
-                            maxResults = maxSearchResults
-                        )
                     } else if (effectiveSearchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
                             query = effectiveSearchQuery,
                             pageTitle = anchorTitle,
                             pageHost = anchorHost,
                             pagePublished = if (isReferentialQuery && !isInternalOrHomePage) pagePublished else "",
-                            maxResults = 3
+                            maxResults = maxSearchResults
                         )
                     } else {
                         emptyList()
@@ -16835,7 +16847,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     var hasReceivedStreamChunk = false
                     var lastStreamUiUpdateMs = 0L
                     var liveStreamTv: TextView? = null
-                    val (answer, followUps) = FokkAiEngine.queryInteractiveResearch(
+                    val (answer, followUps) = if (clarificationAnswer.isNotBlank()) {
+                        Pair(clarificationAnswer, emptyList())
+                    } else FokkAiEngine.queryInteractiveResearch(
                         context = this@MediaHubActivity,
                         userQuery = cleanQuery,
                         pageTitle = if (attachPage) title else "",
