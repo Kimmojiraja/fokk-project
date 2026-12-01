@@ -10493,13 +10493,17 @@
         setTimeout(initCommandCard, 80);
         setTimeout(initCommandCard, 350);
 
-        // Auto-open Visual Hub if requested by native menu or intent
+        // Auto-open Visual Hub or Fokk News (Truth Pulse) if requested by native menu or AI link
         try {
             const urlParams = new URLSearchParams(window.location.search);
             const act = urlParams.get('action');
             if (act === 'visuals' || act === 'wallpapers') {
                 setTimeout(() => {
                     if (typeof openVisualHub === 'function') openVisualHub();
+                }, 120);
+            } else if (act === 'news' || act === 'pulse') {
+                setTimeout(() => {
+                    if (typeof openLivePulseHub === 'function') openLivePulseHub();
                 }, 120);
             }
         } catch (e) {}
