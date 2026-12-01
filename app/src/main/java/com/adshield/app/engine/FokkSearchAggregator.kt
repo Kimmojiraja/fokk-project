@@ -153,7 +153,11 @@ object FokkSearchAggregator {
     private val AUTHORITATIVE_SPORTS_DOMAINS = setOf(
         "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com",
         "arsenal.com", "mancity.com", "chelseafc.com", "liverpoolfc.com",
-        "manutd.com", "tottenhamhotspur.com"
+        "manutd.com", "tottenhamhotspur.com", "newcastleunited.com", "southampton.com",
+        "brighton.com", "hullcity.com", "wolves.com", "everton.com",
+        "westham.com", "leedsunited.com", "fulham.com", "crystalpalace.com",
+        "bournemouth.com", "burnley.com", "ipswichtown.com", "nottinghamforest.com",
+        "astonvilla.com"
     )
 
     private val REPUTABLE_DOMAINS = setOf(

@@ -114,8 +114,8 @@ const BLOCKED_DOMAINS = new Set([
     'ebay.com', 'amazon.com', 'aliexpress.com', 'walmart.com',
     'etsy.com', 'tiktok.com', 'facebook.com', 'instagram.com',
     'linkedin.com', 'youtube.com', 'youtu.be', 'fixthecourt.com',
-    'duckduckgo.com', 'bing.com', 'google.com', 'msn.com',
-    'cbinsights.com', 'rocketreach.co', 'zoominfo.com', 'crunchbase.com', 'tavily.com'
+    'msn.com',
+    'cbinsights.com', 'rocketreach.co', 'zoominfo.com', 'crunchbase.com'
 ]);
 
 const REPUTABLE_DOMAINS = new Set([
@@ -799,7 +799,7 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         if (!normUrl || seenUrls.has(normUrl)) return;
         if (normPageHost && normDomain === normPageHost) return;
         if (isBlockedDomain(normDomain)) return;
-        if ((seenDomainCounts[normDomain] || 0) >= 3) return;
+        if ((seenDomainCounts[normDomain] || 0) >= 5) return;
 
         const haystack = `${src.title} ${src.snippet}`.toLowerCase();
         if (haystack.includes('products, competitors, financials') ||
