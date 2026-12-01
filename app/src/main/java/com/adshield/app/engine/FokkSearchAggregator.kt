@@ -1079,14 +1079,31 @@ object FokkSearchAggregator {
             fun foldAccents(s: String): String =
                 java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
                     .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            fun editDistanceLeq(a: String, b: String, maxDist: Int): Boolean {
+                if (kotlin.math.abs(a.length - b.length) > maxDist) return false
+                var prev = IntArray(b.length + 1) { it }
+                var curr = IntArray(b.length + 1)
+                for (i in 1..a.length) {
+                    curr[0] = i
+                    var rowMin = curr[0]
+                    for (j in 1..b.length) {
+                        val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                        curr[j] = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+                        if (curr[j] < rowMin) rowMin = curr[j]
+                    }
+                    if (rowMin > maxDist) return false
+                    val tmp = prev; prev = curr; curr = tmp
+                }
+                return prev[b.length] <= maxDist
+            }
             fun fuzzyWordMatch(kw: String, hayFolded: String, hayWords: List<String>): Boolean {
                 val kwFolded = foldAccents(kw)
                 if (Regex("""\b${Regex.escape(kwFolded)}\b""").containsMatchIn(hayFolded)) return true
                 if (kwFolded.length >= 5 && hayFolded.contains(kwFolded)) return true
-                if (kwFolded.length >= 6) {
-                    val prefix = kwFolded.take(4)
+                if (kwFolded.length >= 4) {
+                    val maxDist = if (kwFolded.length >= 6) 2 else 1
                     return hayWords.any { w ->
-                        w.length >= 5 && w.startsWith(prefix) && kotlin.math.abs(w.length - kwFolded.length) <= 2
+                        w.length >= 4 && w.first() == kwFolded.first() && editDistanceLeq(kwFolded, w, maxDist)
                     }
                 }
                 return false
