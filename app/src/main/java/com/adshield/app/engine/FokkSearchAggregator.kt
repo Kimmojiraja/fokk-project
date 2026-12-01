@@ -148,12 +148,9 @@ object FokkSearchAggregator {
         "instagram.com", "facebook.com", "youtube.com", "youtu.be", "tiktok.com"
     )
 
-    // Club, competition and refereeing-body statements can establish what was formally
-    // complained about. They are not interchangeable with fan/social-media speculation.
+    // Governing and competition bodies can establish formal rulings/statements.
     private val AUTHORITATIVE_SPORTS_DOMAINS = setOf(
-        "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com",
-        "arsenal.com", "mancity.com", "chelseafc.com", "liverpoolfc.com",
-        "manutd.com", "tottenhamhotspur.com"
+        "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com"
     )
 
     private val REPUTABLE_DOMAINS = setOf(
@@ -711,7 +708,7 @@ object FokkSearchAggregator {
         val primaryQuery = searchVariants.firstOrNull() ?: cleanQuery
 
         val tokens = cleanQuery.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
 
         val isIndependentQuery = tokens.size >= 2
@@ -722,7 +719,7 @@ object FokkSearchAggregator {
         }
 
         val topicKeywords = anchorText.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
             .distinct()
             .take(14)
@@ -865,8 +862,8 @@ object FokkSearchAggregator {
                         if (entityHits < requiredHits) return
                     }
                     // A non-editorial web result is not sufficient for a disputed officiating
-                    // claim. Keep established reporting and official competition/club statements.
-                    if (!isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
+                    // claim. Keep established reporting, news outlets, and official competition statements.
+                    if (src.sourceType != "NEWS" && !isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
                 }
                 if (haystack.contains("products, competitors, financials") ||
                     haystack.contains("employees, headquarters") ||
@@ -1046,14 +1043,28 @@ object FokkSearchAggregator {
 
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
             // when the query specifies concrete topic entities that have zero match in the candidate.
+            // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
+            fun foldAccents(s: String): String =
+                java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                    .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            fun fuzzyWordMatch(kw: String, hayFolded: String, hayWords: List<String>): Boolean {
+                val kwFolded = foldAccents(kw)
+                if (Regex("""\b${Regex.escape(kwFolded)}\b""").containsMatchIn(hayFolded)) return true
+                if (kwFolded.length >= 5 && hayFolded.contains(kwFolded)) return true
+                if (kwFolded.length >= 6) {
+                    val prefix = kwFolded.take(4)
+                    return hayWords.any { w ->
+                        w.length >= 5 && w.startsWith(prefix) && kotlin.math.abs(w.length - kwFolded.length) <= 2
+                    }
+                }
+                return false
+            }
             val relevantCandidates = if (coreKeywords.size >= 2) {
                 candidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true
-                    val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                    coreKeywords.any { kw ->
-                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(hay) ||
-                            (kw.length >= 5 && hay.contains(kw))
-                    }
+                    val hayFolded = foldAccents("${src.title} ${src.snippet}".lowercase(Locale.ROOT))
+                    val hayWords = hayFolded.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
+                    coreKeywords.any { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) }
                 }
             } else {
                 candidates
