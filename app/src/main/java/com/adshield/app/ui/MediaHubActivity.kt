@@ -16702,13 +16702,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         ((w.length >= 3 && w.first().isUpperCase()) || Regex("""^(?:19|20)\d{2}$""").matches(w)) &&
                             !stopWords.contains(w.lowercase(Locale.ROOT))
                     }.distinct().take(4)
-                    val entityCandidates = capitalizedEntities.ifEmpty {
-                        words.filter { w ->
-                            w.length >= 4 &&
-                                !stopWords.contains(w.lowercase(Locale.ROOT)) &&
-                                !FokkSearchAggregator.isFunctionalStopWord(w)
-                        }.distinct().take(3)
-                    }
+                    val lowercaseSubjectWords = words.filter { w ->
+                        w.length >= 4 &&
+                            !stopWords.contains(w.lowercase(Locale.ROOT)) &&
+                            !FokkSearchAggregator.isFunctionalStopWord(w) &&
+                            capitalizedEntities.none { it.equals(w, ignoreCase = true) }
+                    }.distinct().take(3)
+                    val entityCandidates = (capitalizedEntities + lowercaseSubjectWords).distinct().take(5)
 
                     val strippedQuery = clean
                         .replace(Regex("(?i)^(what about|how about|i mean|tell me about)\\s*"), "")
@@ -16766,7 +16766,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     "where", "why", "how", "is", "are", "was", "were", "does", "did", "do", "the", "a",
                     "an", "of", "about", "in", "on", "for", "to", "key", "main", "points", "point",
                     "takeaways", "takeaway", "bullet", "bullets", "here", "above", "me", "between", "and",
-                    "from", "with", "over", "into"
+                    "from", "with", "over", "into", "real", "fake", "misleading", "fact", "check",
+                    "fact-check", "verify", "true", "false", "legit", "claim", "claims"
                 )
                 val referentialAspectTerms = cleanQuery
                     .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
@@ -16779,12 +16780,31 @@ open class MediaHubActivity : AppCompatActivity() {
                     .joinToString(" ")
                 val isGenericSocialTitle = searchTopic.lowercase(Locale.ROOT) in setOf("x", "twitter", "instagram", "facebook", "tiktok", "youtube", "shorts", "reels", "home")
                 val hasUserSuppliedEntities = queryNamedPair || capitalizedNamesInQuery.isNotEmpty()
+                val extractedSocialClaimQuery = if (isGenericSocialTitle && pageCtx.isNotBlank()) {
+                    val uiNoiseLine = Regex("""^(?:follow|following|followers|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|post|conversation|quote|quotes|translate post|see more|show more|\d+(?:\.\d+)?[kmb]?|\d{1,2}:\d{2}\s*(?:am|pm)?|@\w+)$""", RegexOption.IGNORE_CASE)
+                    pageCtx.lines()
+                        .map { it.trim() }
+                        .filter { line ->
+                            line.length >= 12 &&
+                                !uiNoiseLine.matches(line) &&
+                                !line.startsWith("http", ignoreCase = true) &&
+                                !line.startsWith("ACTIVE PAGE CONTEXT", ignoreCase = true) &&
+                                !line.startsWith("ATTACHED DOCUMENT", ignoreCase = true)
+                        }
+                        .take(3)
+                        .joinToString(" ")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                        .take(120)
+                } else ""
                 val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
                     isReferentialQuery -> {
                         val combinedTopic = when {
                             !isPureSummaryRequest && hasUserSuppliedEntities ->
                                 if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(120) else resolvedQuery.take(120)
+                            isGenericSocialTitle && extractedSocialClaimQuery.isNotBlank() ->
+                                if (referentialAspectTerms.isNotBlank()) "${extractedSocialClaimQuery.take(90)} $referentialAspectTerms".take(120) else extractedSocialClaimQuery
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
                                 "${searchTopic.take(70)} $referentialAspectTerms".take(120)
                             searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
