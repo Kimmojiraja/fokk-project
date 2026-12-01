@@ -52,7 +52,7 @@ jobs:
           FOKK_AI_ZHIPU_KEY: ${{ secrets.FOKK_AI_ZHIPU_KEY }}
           FOKK_AI_OPENROUTER_KEY: ${{ secrets.FOKK_AI_OPENROUTER_KEY }}
           FOKK_AI_TAVILY_KEY: ${{ secrets.FOKK_AI_TAVILY_KEY }}
-          FOKK_AI_TINYFISH_KEY: ${{ secrets.FOKK_AI_TINYFISH_KEY }}
+          FOKK_AI_TINYFISH_KEY: ${{ secrets.FOKK_AI_TINYFISH_KEY || vars.FOKK_AI_TINYFISH_KEY }}
           FOKK_AI_GNEWS_KEYS: ${{ secrets.FOKK_AI_GNEWS_KEYS }}
           FOKK_AI_NEWSAPI_KEY: ${{ secrets.FOKK_AI_NEWSAPI_KEY }}
           FOKK_AI_NEWSDATA_KEY: ${{ secrets.FOKK_AI_NEWSDATA_KEY }}
