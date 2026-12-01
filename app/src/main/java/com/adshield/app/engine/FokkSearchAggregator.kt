@@ -1031,6 +1031,15 @@ object FokkSearchAggregator {
                     }
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
+
+                // TinyFish Search fallback (unlimited search quota): only fires when Stage 1 + news APIs fall short
+                val afterNewsCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
+                if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
+                    val tinyResults = runCatching {
+                        fetchTinyFishSearch(cleanQuery, max = maxResults)
+                    }.getOrDefault(emptyList())
+                    tinyResults.forEach { evaluateAndAdd(it, baseScore = 68, strictRelevance = true) }
+                }
             }
 
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
@@ -1103,7 +1112,17 @@ object FokkSearchAggregator {
                 topRanked
             } else {
                 val enrichedMap = indicesToEnrich.map { idx ->
-                    idx to async { fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords) }
+                    idx to async {
+                        val localExcerpt = fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords)
+                        if (localExcerpt.isNotBlank()) {
+                            localExcerpt
+                        } else if (BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish_fetch")) {
+                            // Fallback to TinyFetch only when in-browser HTTP extraction fails (e.g. JS-only/anti-bot)
+                            fetchTinyFishContent(topRanked[idx].url, coreKeywords)
+                        } else {
+                            ""
+                        }
+                    }
                 }.associate { (idx, def) ->
                     idx to runCatching { def.await() }.getOrDefault("")
                 }
@@ -1201,6 +1220,119 @@ object FokkSearchAggregator {
             conn?.disconnect()
         }
         return results
+    }
+
+    /**
+     * Fallback web search via TinyFish Search API (GET https://api.search.tinyfish.ai).
+     * Only invoked in Stage 2 when free in-browser Stage 1 sources fall short.
+     */
+    fun fetchTinyFishSearch(query: String, max: Int = 6): List<CorroboratedSource> {
+        val apiKey = BuildConfig.FOKK_AI_TINYFISH_KEY.trim()
+        if (apiKey.isBlank() || !isProviderReady("tinyfish")) return emptyList()
+        val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
+        try {
+            val encoded = java.net.URLEncoder.encode(query.take(180), StandardCharsets.UTF_8.name())
+            conn = (URL("https://api.search.tinyfish.ai?query=$encoded").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("X-API-Key", apiKey)
+                setRequestProperty("Accept", "application/json")
+                connectTimeout = 5000
+                readTimeout = 7000
+            }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(body).optJSONArray("results") ?: JSONArray()
+                for (i in 0 until minOf(arr.length(), max)) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val title = cleanHtmlText(obj.optString("title", ""))
+                    val url = obj.optString("url", "").trim()
+                    val snippet = cleanHtmlText(obj.optString("snippet", ""))
+                    val published = obj.optString("date", "").trim()
+                    val domain = runCatching { Uri.parse(url).host }.getOrNull().orEmpty().removePrefix("www.")
+                    if (title.isNotBlank() && url.startsWith("http") && domain.isNotBlank()) {
+                        results.add(
+                            CorroboratedSource(
+                                title = title,
+                                url = url,
+                                domain = domain,
+                                snippet = snippet.take(360),
+                                timestamp = published,
+                                sourceType = when {
+                                    domain.contains("wikipedia.org") -> "ENCYCLOPEDIA"
+                                    published.isNotBlank() || isReputableDomain(domain) -> "NEWS"
+                                    else -> "WEB"
+                                }
+                            )
+                        )
+                    }
+                }
+            } else if (code == 401 || code == 402 || code == 403 || code == 429) {
+                markProviderCooldown("tinyfish", code)
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+        return results
+    }
+
+    /**
+     * Fallback full-page content extraction via TinyFish Fetch API (POST https://api.fetch.tinyfish.ai).
+     * Only invoked when in-browser HTTP extraction returns empty (e.g. JS-rendered or anti-bot pages).
+     */
+    fun fetchTinyFishContent(url: String, focusKeywords: List<String> = emptyList()): String {
+        val apiKey = BuildConfig.FOKK_AI_TINYFISH_KEY.trim()
+        if (apiKey.isBlank() || !url.startsWith("http") || !isProviderReady("tinyfish_fetch")) return ""
+        var conn: HttpURLConnection? = null
+        return try {
+            val payload = JSONObject().apply {
+                put("urls", JSONArray().put(url))
+            }.toString().toByteArray(StandardCharsets.UTF_8)
+            conn = (URL("https://api.fetch.tinyfish.ai").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                setRequestProperty("X-API-Key", apiKey)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                setFixedLengthStreamingMode(payload.size)
+                connectTimeout = 5000
+                readTimeout = 8000
+                doOutput = true
+            }
+            conn.outputStream.use { it.write(payload) }
+            val code = conn.responseCode
+            if (code == HttpURLConnection.HTTP_OK) {
+                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(body).optJSONArray("results") ?: return ""
+                val first = arr.optJSONObject(0) ?: return ""
+                val rawText = cleanHtmlText(first.optString("text", ""))
+                if (rawText.length < 60) return ""
+                val blocks = rawText.split(Regex("""(?:\n+|\s{2,}|(?<=[.!?])\s+(?=[A-Z]))"""))
+                    .map { it.trim() }
+                    .filter { it.length >= 45 }
+                if (blocks.size <= 6 || focusKeywords.isEmpty()) {
+                    blocks.take(6).joinToString(" | ").take(1500)
+                } else {
+                    val bestIdx = blocks.indices.maxByOrNull { idx ->
+                        val bLower = blocks[idx].lowercase(Locale.ROOT)
+                        focusKeywords.count { kw -> bLower.contains(kw) }
+                    } ?: 0
+                    val startIdx = (bestIdx - 1).coerceAtLeast(0)
+                    val endIdx = (startIdx + 5).coerceAtMost(blocks.lastIndex)
+                    blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(1500)
+                }
+            } else {
+                if (code == 401 || code == 402 || code == 403 || code == 429) {
+                    markProviderCooldown("tinyfish_fetch", code)
+                }
+                ""
+            }
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
     }
 
     /**
@@ -1708,6 +1840,32 @@ object FokkSearchAggregator {
                 sb.toString()
             }
             if (rawHtml.length < 400) return ""
+
+            // On-device Readability4J DOM extraction first (strips sidebars, nav, related-post boxes)
+            if (!preferListHeadings) {
+                val readabilityText = runCatching {
+                    net.dankito.readability4j.Readability4J(url, rawHtml).parse().textContent.orEmpty()
+                }.getOrDefault("")
+                if (readabilityText.length >= 160) {
+                    val blocks = readabilityText.split(Regex("""\n+"""))
+                        .map { cleanHtmlText(it) }
+                        .filter { it.length >= 45 && !it.contains("cookie", ignoreCase = true) && !it.contains("all rights reserved", ignoreCase = true) }
+                    if (blocks.isNotEmpty()) {
+                        val excerpt = if (blocks.size <= 6 || focusKeywords.isEmpty()) {
+                            blocks.take(6).joinToString(" | ").take(1500)
+                        } else {
+                            val bestIdx = blocks.indices.maxByOrNull { idx ->
+                                val bLower = blocks[idx].lowercase(Locale.ROOT)
+                                focusKeywords.count { kw -> bLower.contains(kw) }
+                            } ?: 0
+                            val startIdx = (bestIdx - 1).coerceAtLeast(0)
+                            val endIdx = (startIdx + 5).coerceAtMost(blocks.lastIndex)
+                            blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(1500)
+                        }
+                        if (excerpt.length >= 80) return excerpt
+                    }
+                }
+            }
 
             // Extract JSON-LD articleBody and meta descriptions before stripping <script> tags
             // (essential for modern React/Next.js news sites with sparse SSR <p> tags).
