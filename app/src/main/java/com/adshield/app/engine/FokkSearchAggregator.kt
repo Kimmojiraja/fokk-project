@@ -1121,13 +1121,17 @@ object FokkSearchAggregator {
             if (indicesToEnrich.isEmpty()) {
                 topRanked
             } else {
+                val tinyFetchRemaining = java.util.concurrent.atomic.AtomicInteger(1)
                 val enrichedMap = indicesToEnrich.map { idx ->
                     idx to async {
                         val localExcerpt = fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords)
                         if (localExcerpt.isNotBlank()) {
                             localExcerpt
-                        } else if (BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish_fetch")) {
-                            // Fallback to TinyFetch only when in-browser HTTP extraction fails (e.g. JS-only/anti-bot)
+                        } else if (BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() &&
+                            isProviderReady("tinyfish_fetch") &&
+                            tinyFetchRemaining.getAndDecrement() > 0
+                        ) {
+                            // Fallback to TinyFetch (max 1/query) only when in-browser Readability4J/HTTP extraction fails
                             fetchTinyFishContent(topRanked[idx].url, coreKeywords)
                         } else {
                             ""
