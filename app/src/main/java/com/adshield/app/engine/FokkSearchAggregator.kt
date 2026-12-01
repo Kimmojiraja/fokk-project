@@ -771,6 +771,8 @@ object FokkSearchAggregator {
             val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better than|difference between)\b""")
                 .containsMatchIn(qLower)
             val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
+            val isSongOrAlbumQuery = !isComparisonQuery && Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography)\b""").containsMatchIn(qLower)
+            val isMovieCatalogQuery = !isComparisonQuery && !isSongOrAlbumQuery && Regex("""\b(movies?|films?|thrillers?|comedies|dramas?|horror|sci-fi|action)\b""").containsMatchIn(qLower)
             val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
                 .containsMatchIn(qLower)
 
@@ -818,6 +820,9 @@ object FokkSearchAggregator {
                 async { fetchBingNews(q, max = 5) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList()) }
+            val itunesCatalogDeferred = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
+                async { runCatching { fetchItunesCatalogSource(cleanQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
+            } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
@@ -846,7 +851,8 @@ object FokkSearchAggregator {
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
                 entity to runCatching { def.await() }.getOrDefault(emptyList())
             }
-            val liveStructuredResults = liveStructuredDeferred.await()
+            val liveStructuredResults = liveStructuredDeferred.await() +
+                (itunesCatalogDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
 
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
@@ -1167,12 +1173,16 @@ object FokkSearchAggregator {
                 sortedCandidates.take(maxResults)
             }
 
-            // Deep-enrich up to 3 top non-encyclopedia web results (prioritizing direct URLs over news.google.com)
+            // Deep-enrich up to 3 top non-encyclopedia web results (skip JS-only streaming/media landing pages that block HTTP)
             val indicesToEnrich = topRanked.mapIndexedNotNull { idx, src ->
+                val d = src.domain.lowercase(Locale.ROOT)
+                val isUnreadableMediaSite = d.contains("imdb.com") || d.contains("spotify.com") ||
+                    d.contains("jiosaavn.com") || d.contains("music.apple.com") ||
+                    d.contains("gaana.com") || d.contains("wynk.in") || d.contains("youtube.com")
                 val isEnrichable = src.sourceType != "ENCYCLOPEDIA" &&
                     src.sourceType != "FACT_DB" &&
                     (src.snippet.length < 500 || src.snippet.endsWith("...") || src.snippet.endsWith("…")) &&
-                    !src.domain.contains("imdb.com")
+                    !isUnreadableMediaSite
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
                 if (topRanked[idx].url.contains("news.google.com")) 1 else 0
@@ -1700,6 +1710,61 @@ object FokkSearchAggregator {
     }
 
     /**
+     * Queries Apple iTunes Search API for verified music tracks/albums or movies so the AI
+     * never has to guess titles from unreadable Spotify/JioSaavn landing pages.
+     */
+    fun fetchItunesCatalogSource(query: String, isSong: Boolean): List<CorroboratedSource> {
+        var conn: HttpURLConnection? = null
+        return try {
+            val cleanTerm = query.lowercase(Locale.ROOT)
+                .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|songs?|tracks?|albums?|soundtrack|tracklist|movies?|films?|recommendations?|recommend|watchlist|please|right|now|in|of|for|and)\b"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .ifBlank { query.take(80) }
+            val entity = if (isSong) "song" else "movie"
+            val limit = if (isSong) 10 else 8
+            val apiUrl = "https://itunes.apple.com/search?term=${Uri.encode(cleanTerm)}&entity=$entity&limit=$limit"
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                connectTimeout = 2500
+                readTimeout = 2500
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val arr = JSONObject(jsonText).optJSONArray("results") ?: return emptyList()
+                val items = mutableListOf<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val track = obj.optString("trackName", "").trim()
+                    val artist = obj.optString("artistName", "").trim()
+                    val album = obj.optString("collectionName", "").trim()
+                    val year = obj.optString("releaseDate", "").take(4)
+                    if (track.isNotBlank()) {
+                        val meta = listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(", ")
+                        items.add(if (meta.isNotBlank()) "$track ($meta)" else track)
+                    }
+                }
+                val distinct = items.distinct()
+                if (distinct.size >= 2) {
+                    listOf(
+                        CorroboratedSource(
+                            title = "Apple Music / iTunes Catalog: $cleanTerm",
+                            url = "https://music.apple.com/search?term=${Uri.encode(cleanTerm)}",
+                            domain = "music.apple.com",
+                            snippet = "Verified catalog entries: " + distinct.joinToString("; "),
+                            sourceType = "FACT_DB"
+                        )
+                    )
+                } else emptyList()
+            } else emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
      * Fetches real-time top headlines from Google News RSS for broad breaking-news / daily-update queries.
      */
     fun fetchGoogleNewsHeadlines(queryLower: String, max: Int = 8): List<CorroboratedSource> {
@@ -2164,6 +2229,29 @@ object FokkSearchAggregator {
         }
     }
 
+    private fun fetchWikipediaDeepExtract(title: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            val encodedTitle = Uri.encode(title)
+            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedTitle&prop=extracts&explaintext=1&exchars=2400&format=json&utf8="
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
+                connectTimeout = 2500
+                readTimeout = 2500
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages") ?: return ""
+                val firstKey = pages.keys().asSequence().firstOrNull() ?: return ""
+                pages.optJSONObject(firstKey)?.optString("extract", "")?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+            } else ""
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     /**
      * Fetches encyclopedic summaries from Wikipedia search API.
      */
@@ -2192,9 +2280,16 @@ object FokkSearchAggregator {
                     val searchSnippet = cleanHtmlText(item.optString("snippet", ""))
                     val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
 
-                    // Fetch authoritative first-paragraph REST extract for deep factual accuracy
+                    // Fetch authoritative REST extract, plus deeper section text for soundtrack/filmography/cast queries
+                    val wantsDeepSections = Regex("""(?i)\b(songs?|soundtrack|tracklist|discography|movies?|films?|filmography|cast|awards?|episodes?)\b""")
+                        .containsMatchIn(query)
                     val restExtract = fetchWikipediaSummaryExtract(title)
-                    val bestSnippet = if (restExtract.isNotBlank()) restExtract else searchSnippet
+                    val deepExtract = if (wantsDeepSections) fetchWikipediaDeepExtract(title) else ""
+                    val bestSnippet = when {
+                        deepExtract.length > restExtract.length -> deepExtract
+                        restExtract.isNotBlank() -> restExtract
+                        else -> searchSnippet
+                    }
 
                     results.add(
                         CorroboratedSource(

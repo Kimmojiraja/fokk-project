@@ -274,29 +274,31 @@ object FokkAiEngine {
         val zhipuKey = BuildConfig.FOKK_AI_ZHIPU_KEY.trim()
         val orKey = BuildConfig.FOKK_AI_OPENROUTER_KEY.trim()
 
-        // Tier 1: Interleaved across verified high-accuracy orgs for high-concurrency round-robin balancing
+        // Tier 1: Interleaved across strongest verified high-accuracy models
         groqKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("groq_${idx}_120b", "Groq · GPT-OSS-120B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-120b", tier = 1))
         }
-        mistralKeys.forEachIndexed { idx, key ->
-            slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 1))
+        if (githubKey.isNotBlank()) {
+            slots.add(AiEndpointSlot("gh_gpt41", "GitHub · GPT-4.1", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1", supportsVision = true, tier = 1))
+            slots.add(AiEndpointSlot("gh_llama70b", "GitHub · Llama-3.3-70B", "https://models.github.ai/inference/chat/completions", githubKey, "meta/llama-3.3-70b-instruct", tier = 1))
         }
         groqKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("groq_${idx}_qwen", "Groq · Qwen-3.8-27B", "https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", tier = 1))
         }
 
         // Tier 2: High-throughput fast & backup orgs
+        if (githubKey.isNotBlank()) {
+            slots.add(AiEndpointSlot("gh_gpt41mini", "GitHub · GPT-4.1-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1-mini", supportsVision = true, tier = 2))
+            slots.add(AiEndpointSlot("gh_gpt4omini", "GitHub · GPT-4o-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4o-mini", supportsVision = true, tier = 2))
+        }
+        mistralKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 2))
+        }
         groqKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("groq_${idx}_20b", "Groq · GPT-OSS-20B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-20b", tier = 2))
         }
         mistralKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("mistral_${idx}_8b", "Mistral · Ministral-8B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-8b-latest", tier = 2))
-        }
-        if (githubKey.isNotBlank()) {
-            slots.add(AiEndpointSlot("gh_gpt41mini", "GitHub · GPT-4.1-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1-mini", supportsVision = true, tier = 2))
-            slots.add(AiEndpointSlot("gh_gpt41", "GitHub · GPT-4.1", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4.1", supportsVision = true, tier = 2))
-            slots.add(AiEndpointSlot("gh_llama70b", "GitHub · Llama-3.3-70B", "https://models.github.ai/inference/chat/completions", githubKey, "meta/llama-3.3-70b-instruct", tier = 2))
-            slots.add(AiEndpointSlot("gh_gpt4omini", "GitHub · GPT-4o-mini", "https://models.github.ai/inference/chat/completions", githubKey, "openai/gpt-4o-mini", supportsVision = true, tier = 2))
         }
         if (zhipuKey.isNotBlank()) {
             slots.add(AiEndpointSlot("zhipu_glm45", "Zhipu · GLM-4.5-Flash", "https://open.bigmodel.cn/api/paas/v4/chat/completions", zhipuKey, "glm-4.5-flash", tier = 2))
@@ -1403,7 +1405,7 @@ object FokkAiEngine {
             val body = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 2800)
-                put("temperature", 0.05)
+                put("temperature", 0.18)
                 if (useStream) put("stream", true)
                 if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
