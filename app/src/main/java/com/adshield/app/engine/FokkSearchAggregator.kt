@@ -1841,6 +1841,32 @@ object FokkSearchAggregator {
             }
             if (rawHtml.length < 400) return ""
 
+            // On-device Readability4J DOM extraction first (strips sidebars, nav, related-post boxes)
+            if (!preferListHeadings) {
+                val readabilityText = runCatching {
+                    net.dankito.readability4j.Readability4J(url, rawHtml).parse().textContent.orEmpty()
+                }.getOrDefault("")
+                if (readabilityText.length >= 160) {
+                    val blocks = readabilityText.split(Regex("""\n+"""))
+                        .map { cleanHtmlText(it) }
+                        .filter { it.length >= 45 && !it.contains("cookie", ignoreCase = true) && !it.contains("all rights reserved", ignoreCase = true) }
+                    if (blocks.isNotEmpty()) {
+                        val excerpt = if (blocks.size <= 6 || focusKeywords.isEmpty()) {
+                            blocks.take(6).joinToString(" | ").take(1500)
+                        } else {
+                            val bestIdx = blocks.indices.maxByOrNull { idx ->
+                                val bLower = blocks[idx].lowercase(Locale.ROOT)
+                                focusKeywords.count { kw -> bLower.contains(kw) }
+                            } ?: 0
+                            val startIdx = (bestIdx - 1).coerceAtLeast(0)
+                            val endIdx = (startIdx + 5).coerceAtMost(blocks.lastIndex)
+                            blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(1500)
+                        }
+                        if (excerpt.length >= 80) return excerpt
+                    }
+                }
+            }
+
             // Extract JSON-LD articleBody and meta descriptions before stripping <script> tags
             // (essential for modern React/Next.js news sites with sparse SSR <p> tags).
             val jsonLdBody = Regex(""""articleBody"\s*:\s*"((?:\\.|[^"\\]){80,3000})"""")

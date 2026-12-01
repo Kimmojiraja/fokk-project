@@ -148,6 +148,9 @@ dependencies {
     implementation("io.github.mlm-games:adblock:0.1.3")
     // Zero-permission lightweight QR / Barcode scanner
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // On-device Mozilla Readability article extractor + Jsoup DOM parser (zero API cost)
+    implementation("net.dankito.readability4j:readability4j:1.0.8")
+    implementation("org.jsoup:jsoup:1.17.2")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
