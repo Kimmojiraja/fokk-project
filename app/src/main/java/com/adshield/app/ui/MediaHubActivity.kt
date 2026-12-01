@@ -16016,8 +16016,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             } catch (_: Exception) {}
                         }
-                        // Copyright-free Wikimedia Commons photo fallback when web sources lack visuals
-                        if (loadedCards.size < 2 && !Regex("""\b(calculate|solve|code|python|kotlin|java|sql|json|error|bug)\b""").containsMatchIn(question.lowercase(Locale.ROOT))) {
+                        // Copyright-free Wikimedia Commons photo fallback ONLY for explicit visual/place/landmark queries (never movies/songs)
+                        val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action)\b""").containsMatchIn(question.lowercase(Locale.ROOT))
+                        if (loadedCards.size < 2 && isExplicitVisualStripQuery && !isMovieOrSongQuery) {
                             runCatching {
                                 val commonsQ = question
                                     .replace(Regex("""(?i)\b(what|which|who|where|when|how|show|give|me|images?|photos?|pictures?|best|top|about|the|of|in|for)\b"""), " ")
@@ -17605,34 +17606,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         """^(?:(?!(?:what|who|when|why|how|did|does|do|is|are|was|were|can|will|has|have|he|she|we|they|it|this|that)\b)[a-z]{1,4},?\s+then\s+|(?:ok|okay|alright|got it|sure|right|fine|cool|nice|hmm+|uh+|ah+|oh+|well|so|btw|anyway|actually|thanks|ty|yep|yup|nah),?\s+(?:then\s+)?)""",
                         RegexOption.IGNORE_CASE
                     )
-                    val hadDiscourseTransition = discourseRegex.containsMatchIn(trimmedRaw) ||
-                        Regex("""^(?:then|so|also|and|plus)\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmedRaw)
                     val clean = trimmedRaw.replace(discourseRegex, "").trim().ifBlank { trimmedRaw }
                     if (history.isEmpty() && activePageTopic.isBlank()) return clean
                     val qLower = clean.lowercase(Locale.ROOT)
 
-                    // Structural anaphora / incomplete follow-up detection (works regardless of capitalization or slang)
+                    // Structural anaphora / incomplete follow-up detection (check ALL words, never skip word 0!)
                     val qWords = clean.split(Regex("""\s+""")).filter { it.isNotBlank() }
-                    val hasPronounFollowup = hadDiscourseTransition ||
-                            qLower.startsWith("what about") ||
-                            qLower.startsWith("how about") ||
+                    val queryMetaIgnore = setOf(
+                        "what", "who", "which", "where", "when", "why", "how", "is", "are", "was", "were",
+                        "can", "could", "would", "should", "do", "does", "did", "tell", "give", "show",
+                        "find", "list", "best", "top", "most", "all", "the", "about", "for", "and", "with",
+                        "from", "into", "right", "now", "today", "recent", "latest"
+                    )
+                    val substantiveWords = qWords.filter { w ->
+                        val wl = w.lowercase(Locale.ROOT).trim('?', '!', '.', ',', '"', '\'')
+                        wl.length >= 3 && !queryMetaIgnore.contains(wl) && !FokkSearchAggregator.isFunctionalStopWord(wl)
+                    }
+                    val hasExplicitPronounOrCorrection =
                             qLower.startsWith("i mean") ||
-                            qLower.startsWith("tell me about") ||
+                            qLower.startsWith("how about") ||
                             qLower.startsWith("who else") ||
                             qLower.startsWith("what else") ||
-                            qLower.startsWith("and ") ||
-                            qLower.startsWith("why ") ||
-                            qLower.startsWith("then ") ||
-                            qLower.startsWith("any ") ||
+                            (qLower.startsWith("what about") && substantiveWords.size <= 2) ||
                             Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
                     val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
                             qWords.size <= 7
-                    val substantiveWords = qWords.drop(1).filter { w ->
-                        w.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(w.lowercase(Locale.ROOT))
-                    }
-                    val hasDistinctProperSubject = qWords.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
-                    val looksIncomplete = history.isNotEmpty() && !hasDistinctProperSubject && substantiveWords.size <= 2
-                    val isAnaphoric = hasPronounFollowup || hasLooseDeictic || looksIncomplete
+                    // A query with 2+ real substantive words (e.g. "Puspa 2 trailer video", "Allu arjun top 5 songs",
+                    // "Best ram charan songs", "Top crime movies in Hollywood") is a brand-new self-contained topic!
+                    val looksIncomplete = history.isNotEmpty() && substantiveWords.size <= 1
+                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || looksIncomplete
 
                     if (!isAnaphoric) {
                         // Even for self-contained queries, if the query references a person/title/entity
