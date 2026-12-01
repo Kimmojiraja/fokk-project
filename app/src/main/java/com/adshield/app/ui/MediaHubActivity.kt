@@ -16130,11 +16130,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
                 })
 
-                // 2.8 Clean Inline Media Rows (songs with album art + inline audio preview, movies/shows with posters)
+                // 2.8 Clean Inline Media Rows (songs with playable audio, movies, books, podcasts, apps, and general entity lists)
                 val qMetaLower = question.lowercase(Locale.ROOT)
                 val isSongListQuery = Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music)\b""").containsMatchIn(qMetaLower)
                 val isMovieListQuery = !isSongListQuery && Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?)\b""").containsMatchIn(qMetaLower)
-                if (isSongListQuery || isMovieListQuery) {
+                val isBookListQuery = !isSongListQuery && !isMovieListQuery && Regex("""\b(books?|novels?|reading\s+list)\b""").containsMatchIn(qMetaLower)
+                val isPodcastListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
+                val isAppListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && Regex("""\b(apps?|games?|software)\b""").containsMatchIn(qMetaLower)
+                val isGeneralListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery &&
+                    Regex("""\b(best|top|famous|popular|greatest|legends?|players?|places?|cities|countries|phones?|laptops?|cars?|tools?|recommend(?:ed|ations)?)\b""").containsMatchIn(qMetaLower)
+                if (isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isGeneralListQuery) {
                     val itemTitleRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,65}?)\*\*|([^:\n—–-]{2,55}?)\s*(?:[:—–-]|$))""")
                     val extractedItems = itemTitleRegex.findAll(cleanAnswerText)
                         .map { m -> (m.groupValues[1].ifBlank { m.groupValues[2] }).trim().trimEnd(':', '-', '—', '–', '.') }
@@ -16172,6 +16177,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val openUrl: String
                             )
                             val resolvedRows = mutableListOf<MediaRowItem>()
+                            val itunesEntity = when {
+                                isSongListQuery -> "song"
+                                isMovieListQuery -> "movie"
+                                isBookListQuery -> "ebook"
+                                isPodcastListQuery -> "podcast"
+                                isAppListQuery -> "software"
+                                else -> ""
+                            }
                             for (rawItem in extractedItems) {
                                 val cleanSearchTitle = rawItem.replace(Regex("""\s*\([^)]*\)\s*"""), " ").trim()
                                 val term = if (isSongListQuery && artistHint.isNotBlank() && !cleanSearchTitle.contains(artistHint, ignoreCase = true)) {
@@ -16179,57 +16192,61 @@ open class MediaHubActivity : AppCompatActivity() {
                                 } else {
                                     cleanSearchTitle
                                 }
-                                val entityParam = if (isSongListQuery) "song" else "movie"
                                 var displayTitle = rawItem
                                 var subtitle = ""
                                 var artUrl = ""
                                 var previewUrl = ""
-                                val openUrl = if (isSongListQuery) {
+                                var openUrl = if (isSongListQuery) {
                                     "https://m.youtube.com/results?search_query=${Uri.encode(term)}"
                                 } else {
-                                    currentSearchEngine.searchUrl + Uri.encode("$cleanSearchTitle movie")
+                                    currentSearchEngine.searchUrl + Uri.encode(cleanSearchTitle)
                                 }
 
-                                runCatching {
-                                    val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$entityParam&limit=1"
-                                    val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
-                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                        connectTimeout = 2500; readTimeout = 2500
-                                    }
-                                    val json = c.inputStream.bufferedReader().use { it.readText() }
-                                    c.disconnect()
-                                    val arr = JSONObject(json).optJSONArray("results")
-                                    val obj = if (arr != null && arr.length() > 0) arr.getJSONObject(0) else null
-                                    if (obj != null) {
-                                        displayTitle = obj.optString("trackName", rawItem).ifBlank { rawItem }
-                                        val artist = obj.optString("artistName", "").trim()
-                                        val album = obj.optString("collectionName", "").trim()
-                                        val genre = obj.optString("primaryGenreName", "").trim()
-                                        val year = obj.optString("releaseDate", "").take(4)
-                                        subtitle = if (isSongListQuery) {
-                                            listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(" · ")
-                                        } else {
-                                            listOf(genre, year).filter { it.isNotBlank() }.joinToString(" · ")
-                                        }
-                                        artUrl = obj.optString("artworkUrl100", "").trim()
-                                        previewUrl = if (isSongListQuery) obj.optString("previewUrl", "").trim() else ""
-                                    }
-                                }
-
-                                if (artUrl.isBlank() && isMovieListQuery) {
+                                if (itunesEntity.isNotBlank()) {
                                     runCatching {
-                                        val wApi = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanSearchTitle.replace(' ', '_'))}&prop=pageimages&pithumbsize=240&format=json"
+                                        val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$itunesEntity&limit=1"
+                                        val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
+                                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                            connectTimeout = 2500; readTimeout = 2500
+                                        }
+                                        val json = c.inputStream.bufferedReader().use { it.readText() }
+                                        c.disconnect()
+                                        val arr = JSONObject(json).optJSONArray("results")
+                                        val obj = if (arr != null && arr.length() > 0) arr.getJSONObject(0) else null
+                                        if (obj != null) {
+                                            displayTitle = obj.optString("trackName", obj.optString("collectionName", rawItem)).ifBlank { rawItem }
+                                            val artist = obj.optString("artistName", "").trim()
+                                            val album = obj.optString("collectionName", "").trim()
+                                            val genre = obj.optString("primaryGenreName", "").trim()
+                                            val year = obj.optString("releaseDate", "").take(4)
+                                            subtitle = when {
+                                                isSongListQuery -> listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                                isBookListQuery || isPodcastListQuery || isAppListQuery ->
+                                                    listOf(artist, genre, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                                else -> listOf(genre, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                            }
+                                            artUrl = obj.optString("artworkUrl100", "").trim()
+                                            previewUrl = if (isSongListQuery) obj.optString("previewUrl", "").trim() else ""
+                                        }
+                                    }
+                                }
+
+                                if (artUrl.isBlank() && !isSongListQuery) {
+                                    runCatching {
+                                        val wApi = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(cleanSearchTitle.replace(' ', '_'))}"
                                         val wc = (java.net.URL(wApi).openConnection() as java.net.HttpURLConnection).apply {
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                             connectTimeout = 2200; readTimeout = 2200
                                         }
                                         val wBody = wc.inputStream.bufferedReader().use { it.readText() }
                                         wc.disconnect()
-                                        val pages = JSONObject(wBody).optJSONObject("query")?.optJSONObject("pages")
-                                        val fk = pages?.keys()?.asSequence()?.firstOrNull()
-                                        if (fk != null) {
-                                            artUrl = pages.optJSONObject(fk)?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                        }
+                                        val wObj = JSONObject(wBody)
+                                        val wDesc = wObj.optString("description", "").trim()
+                                        val wThumb = wObj.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                        val wPage = wObj.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page", "").orEmpty()
+                                        if (wThumb.startsWith("http")) artUrl = wThumb
+                                        if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
+                                        if (wPage.startsWith("http")) openUrl = wPage
                                     }
                                 }
 
