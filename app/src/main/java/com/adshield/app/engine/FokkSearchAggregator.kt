@@ -851,7 +851,8 @@ object FokkSearchAggregator {
                 // Update-seeking questions require dated, recent evidence. This is intentionally
                 // a filter rather than a ranking bonus: an old detailed article must not beat a
                 // sparse current report. Explicit historical questions bypass this rule.
-                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src)) return
+                // Allow undated live-search fallback results only if we still have < 3 candidates.
+                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && !(baseScore >= 68 && src.timestamp.isBlank() && candidates.size < 3)) return
                 if (isSportsControversyQuery) {
                     if (src.sourceType == "SOCIAL" || isSocialDomain(normDomain)) return
                     // Sources about another match (or a generic VAR explainer) must not be used
@@ -1014,9 +1015,17 @@ object FokkSearchAggregator {
                 }
             }
 
-            // STAGE 2: Escalate to quota-limited APIs ONLY when Stage 1 free sources fall short
-            val strongFreeCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
-            val minNeeded = minOf(maxResults, 3)
+            // STAGE 2: Escalate to quota-limited / fallback APIs when Stage 1 genuinely relevant sources fall short
+            fun countStrongCandidates(): Int {
+                val minCore = if (coreKeywords.size >= 2) minOf(2, coreKeywords.size) else 1
+                return candidates.count { (src, _, _) ->
+                    if (src.sourceType == "ENCYCLOPEDIA" || src.sourceType == "FACT_DB") return@count true
+                    val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                    coreKeywords.count { kw -> hay.contains(kw) } >= minCore
+                }
+            }
+            val strongFreeCount = countStrongCandidates()
+            val minNeeded = minOf(maxResults, 4)
             if (strongFreeCount < minNeeded) {
                 if (isNewsIntent) {
                     val newsSlots = listOf<suspend () -> List<CorroboratedSource>>(
@@ -1032,11 +1041,12 @@ object FokkSearchAggregator {
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
 
-                // TinyFish Search fallback (unlimited search quota): only fires when Stage 1 + news APIs fall short
-                val afterNewsCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
+                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + news APIs have < 4 strong matches
+                val afterNewsCount = countStrongCandidates()
                 if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
+                    val tinyQuery = if (primaryQuery.length >= 6) primaryQuery else cleanQuery
                     val tinyResults = runCatching {
-                        fetchTinyFishSearch(cleanQuery, max = maxResults)
+                        fetchTinyFishSearch(tinyQuery, max = maxResults)
                     }.getOrDefault(emptyList())
                     tinyResults.forEach { evaluateAndAdd(it, baseScore = 68, strictRelevance = true) }
                 }
