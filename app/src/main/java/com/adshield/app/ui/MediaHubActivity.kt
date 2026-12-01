@@ -16796,6 +16796,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         .take(3)
                         .joinToString(" ")
+                        .replace(Regex("""(?i)^(?:breaking|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]\s*"""), "")
                         .replace(Regex("""\s+"""), " ")
                         .trim()
                         .take(120)

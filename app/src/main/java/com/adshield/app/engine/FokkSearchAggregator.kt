@@ -1043,14 +1043,28 @@ object FokkSearchAggregator {
 
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
             // when the query specifies concrete topic entities that have zero match in the candidate.
+            // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
+            fun foldAccents(s: String): String =
+                java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                    .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            fun fuzzyWordMatch(kw: String, hayFolded: String, hayWords: List<String>): Boolean {
+                val kwFolded = foldAccents(kw)
+                if (Regex("""\b${Regex.escape(kwFolded)}\b""").containsMatchIn(hayFolded)) return true
+                if (kwFolded.length >= 5 && hayFolded.contains(kwFolded)) return true
+                if (kwFolded.length >= 6) {
+                    val prefix = kwFolded.take(4)
+                    return hayWords.any { w ->
+                        w.length >= 5 && w.startsWith(prefix) && kotlin.math.abs(w.length - kwFolded.length) <= 2
+                    }
+                }
+                return false
+            }
             val relevantCandidates = if (coreKeywords.size >= 2) {
                 candidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true
-                    val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                    coreKeywords.any { kw ->
-                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(hay) ||
-                            (kw.length >= 5 && hay.contains(kw))
-                    }
+                    val hayFolded = foldAccents("${src.title} ${src.snippet}".lowercase(Locale.ROOT))
+                    val hayWords = hayFolded.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
+                    coreKeywords.any { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) }
                 }
             } else {
                 candidates
