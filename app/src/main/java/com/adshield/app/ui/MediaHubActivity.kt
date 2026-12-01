@@ -16530,11 +16530,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?)\b"""
                 ).containsMatchIn(qLower)
                 val pageAnchorWords = title.lowercase(Locale.ROOT)
-                    .split(Regex("""[^a-z0-9]+"""))
+                    .split(Regex("""[^\p{L}\p{N}]+"""))
                     .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .filterNot { it in setOf("youtube", "instagram", "facebook", "twitter", "video", "official", "channel", "music", "shorts", "reels") }
                     .distinct()
-                val queryWords = qLower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
+                val queryWords = qLower.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
                 val sharesSpecificPageEntity = pageAnchorWords.any { it in queryWords }
                 // Only treat a query as page-bound when it explicitly refers to the open page/post/video/song
                 // or is a pure summary/fact-check of it. Sharing a broad keyword (e.g. "France", "2018", "Final")

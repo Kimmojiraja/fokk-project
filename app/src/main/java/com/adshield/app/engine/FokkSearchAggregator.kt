@@ -148,16 +148,9 @@ object FokkSearchAggregator {
         "instagram.com", "facebook.com", "youtube.com", "youtu.be", "tiktok.com"
     )
 
-    // Club, competition and refereeing-body statements can establish what was formally
-    // complained about. They are not interchangeable with fan/social-media speculation.
+    // Governing and competition bodies can establish formal rulings/statements.
     private val AUTHORITATIVE_SPORTS_DOMAINS = setOf(
-        "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com",
-        "arsenal.com", "mancity.com", "chelseafc.com", "liverpoolfc.com",
-        "manutd.com", "tottenhamhotspur.com", "newcastleunited.com", "southampton.com",
-        "brighton.com", "hullcity.com", "wolves.com", "everton.com",
-        "westham.com", "leedsunited.com", "fulham.com", "crystalpalace.com",
-        "bournemouth.com", "burnley.com", "ipswichtown.com", "nottinghamforest.com",
-        "astonvilla.com"
+        "premierleague.com", "pgmol.com", "thefa.com", "uefa.com", "fifa.com"
     )
 
     private val REPUTABLE_DOMAINS = setOf(
@@ -715,7 +708,7 @@ object FokkSearchAggregator {
         val primaryQuery = searchVariants.firstOrNull() ?: cleanQuery
 
         val tokens = cleanQuery.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
 
         val isIndependentQuery = tokens.size >= 2
@@ -726,7 +719,7 @@ object FokkSearchAggregator {
         }
 
         val topicKeywords = anchorText.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
             .distinct()
             .take(14)
@@ -869,8 +862,8 @@ object FokkSearchAggregator {
                         if (entityHits < requiredHits) return
                     }
                     // A non-editorial web result is not sufficient for a disputed officiating
-                    // claim. Keep established reporting and official competition/club statements.
-                    if (!isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
+                    // claim. Keep established reporting, news outlets, and official competition statements.
+                    if (src.sourceType != "NEWS" && !isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
                 }
                 if (haystack.contains("products, competitors, financials") ||
                     haystack.contains("employees, headquarters") ||
