@@ -553,7 +553,7 @@ object FokkSearchAggregator {
         return out
     }
 
-    private fun extractComparisonEntities(query: String): List<String> {
+    fun extractComparisonEntities(query: String): List<String> {
         val clean = query
             .replace(Regex("""['’]s\b"""), "")
             .replace(Regex("""[?!.,;()]+"""), " ")
