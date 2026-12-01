@@ -16542,8 +16542,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 val hasExplicitPageDeixis = Regex(
                     """\b(?:this|that|it|the above)\s+(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code|scene|reel|short)|\b(?:who|what)\s+(?:made|wrote|posted|published|sang|sings|created|directed|uploaded)\s+(?:this|it)\b|\b(?:about\s+this|what\s+is\s+this|explain\s+this)\b"""
                 ).containsMatchIn(qLower)
+                val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+                val hasProperNounAfterFirst = qTokens.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
+                val prevTurnWasPageAnchored = chatHistory.lastOrNull()?.first?.let { prevQ ->
+                    Regex("""\b(?:this|that|it|summarize|summary|tldr|explain)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
+                } ?: false
+                val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
+                    qTokens.size <= 6 &&
+                    !hasProperNounAfterFirst &&
+                    !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
+                    (prevTurnWasPageAnchored || Regex("""^(?:from\s+which|which\s+(?:movie|film|song|album|show|series|year|country|team)|who\s+(?:is|was|are|sang|wrote|directed|composed|acted|starred|made)|when\s+(?:was|did)|what\s+(?:is|was)\s+(?:the\s+)?(?:movie|film|song|album|release|year|cast|director|budget|lyrics|meaning))\b""").containsMatchIn(qLower))
                 val isDefinitePageQuery = !isInternalOrHomePage && (
-                    isPureSummaryRequest || hasExplicitPageDeixis || (
+                    isPureSummaryRequest || hasExplicitPageDeixis || isShortEntitylessPageFollowUp || (
                         sharesSpecificPageEntity && Regex("""\b(?:explain|describe|break\s+down|analyze|analyse)\b""").containsMatchIn(qLower)
                     )
                 )
