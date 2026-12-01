@@ -810,7 +810,7 @@ object FokkSearchAggregator {
             }
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
-            val broadHeadlinesDeferred = if (isBroadNewsRoundup) {
+            val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
                 async { fetchGoogleNewsHeadlines(qLower, max = 8) }
             } else null
             val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
@@ -820,7 +820,7 @@ object FokkSearchAggregator {
                 async { fetchBingNews(q, max = 5) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList()) }
-            val itunesCatalogDeferred = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
+            val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
                 async { runCatching { fetchItunesCatalogSource(cleanQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
