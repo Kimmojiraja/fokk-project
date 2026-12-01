@@ -734,6 +734,9 @@ object FokkSearchAggregator {
             "photo", "photos", "image", "images", "source", "sources", "year", "month", "week",
             "sports", "score", "scores", "match", "matches", "result", "results", "fixture", "fixtures",
             "rate", "rates", "price", "prices",
+            "fake", "real", "misleading", "fact", "check", "verify", "true", "false", "legit",
+            "claim", "claims", "post", "posts", "rumor", "rumors", "hoax", "scam", "explain",
+            "summary", "summarize", "after",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
@@ -1041,7 +1044,21 @@ object FokkSearchAggregator {
                 }
             }
 
-            val sortedCandidates = candidates.sortedByDescending { it.second }.map { it.first }
+            // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
+            // when the query specifies concrete topic entities that have zero match in the candidate.
+            val relevantCandidates = if (coreKeywords.size >= 2) {
+                candidates.filter { (src, _, _) ->
+                    if (src.sourceType == "FACT_DB") return@filter true
+                    val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                    coreKeywords.any { kw ->
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(hay) ||
+                            (kw.length >= 5 && hay.contains(kw))
+                    }
+                }
+            } else {
+                candidates
+            }
+            val sortedCandidates = relevantCandidates.sortedByDescending { it.second }.map { it.first }
             val topRanked = if (comparisonEntities.size >= 2) {
                 val balanced = mutableListOf<CorroboratedSource>()
                 val usedUrls = mutableSetOf<String>()

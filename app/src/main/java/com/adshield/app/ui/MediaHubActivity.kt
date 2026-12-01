@@ -16748,10 +16748,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     activePageTopic = if (isReferentialQuery) title else ""
                 )
 
-                // Formulate search query: never search literal meta-prompts like "summarize this page"!
+                // Layer 1: Clean page title and extract social post claim when on social/media domains
                 val cleanPageTopic = title
                     .replace(Regex("""^\(\d+\)\s*"""), "")
-                    .replace(Regex("""\s*[-–|]\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia)\s*$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s*(?:[-–|]|/)\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia|X|Twitter|Instagram|Facebook|TikTok)\s*$""", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("""\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyric\s+video|music\s+video|official\s+trailer|hd|4k|uhd)\s*[\)\]]""", RegexOption.IGNORE_CASE), "")
                     .trim()
                 val searchTopic = cleanPageTopic
@@ -16778,18 +16778,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     .distinct()
                     .joinToString(" ")
-                val isGenericSocialTitle = searchTopic.lowercase(Locale.ROOT) in setOf("x", "twitter", "instagram", "facebook", "tiktok", "youtube", "shorts", "reels", "home")
+                val isGenericSocialTitle = searchTopic.isBlank() ||
+                    searchTopic.lowercase(Locale.ROOT) in setOf("x", "twitter", "instagram", "facebook", "tiktok", "youtube", "shorts", "reels", "home", "post", "explore", "search") ||
+                    (FokkSearchAggregator.isSocialDomain(sourceHost) && searchTopic.split(Regex("""\s+""")).size <= 3)
                 val hasUserSuppliedEntities = queryNamedPair || capitalizedNamesInQuery.isNotEmpty()
-                val extractedSocialClaimQuery = if (isGenericSocialTitle && pageCtx.isNotBlank()) {
-                    val uiNoiseLine = Regex("""^(?:follow|following|followers|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|post|conversation|quote|quotes|translate post|see more|show more|\d+(?:\.\d+)?[kmb]?|\d{1,2}:\d{2}\s*(?:am|pm)?|@\w+)$""", RegexOption.IGNORE_CASE)
+                val extractedPageClaimQuery = if ((FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && pageCtx.isNotBlank()) {
+                    val uiNoiseLine = Regex("""^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|post|conversation|quote|quotes|translate post|see more|show more|read more|relevant|view quotes|from\s+\S+\.\S+|\d+(?:\.\d+)?[kmb]?(?:\s+views)?|\d{1,2}:\d{2}\s*(?:am|pm)?.*|@\w+.*)$""", RegexOption.IGNORE_CASE)
                     pageCtx.lines()
-                        .map { it.trim() }
+                        .map { it.trim().replace(Regex("""^[^\p{L}\p{N}]+"""), "").trim() }
                         .filter { line ->
-                            line.length >= 12 &&
+                            line.length >= 16 &&
                                 !uiNoiseLine.matches(line) &&
                                 !line.startsWith("http", ignoreCase = true) &&
                                 !line.startsWith("ACTIVE PAGE CONTEXT", ignoreCase = true) &&
-                                !line.startsWith("ATTACHED DOCUMENT", ignoreCase = true)
+                                !line.startsWith("ATTACHED DOCUMENT", ignoreCase = true) &&
+                                !line.contains("@grok", ignoreCase = true)
                         }
                         .take(3)
                         .joinToString(" ")
@@ -16803,8 +16806,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         val combinedTopic = when {
                             !isPureSummaryRequest && hasUserSuppliedEntities ->
                                 if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(120) else resolvedQuery.take(120)
-                            isGenericSocialTitle && extractedSocialClaimQuery.isNotBlank() ->
-                                if (referentialAspectTerms.isNotBlank()) "${extractedSocialClaimQuery.take(90)} $referentialAspectTerms".take(120) else extractedSocialClaimQuery
+                            (FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && extractedPageClaimQuery.isNotBlank() ->
+                                if (referentialAspectTerms.isNotBlank()) "${extractedPageClaimQuery.take(90)} $referentialAspectTerms".take(120) else extractedPageClaimQuery
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
                                 "${searchTopic.take(70)} $referentialAspectTerms".take(120)
                             searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
