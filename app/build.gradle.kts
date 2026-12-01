@@ -81,6 +81,7 @@ android {
         buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveKey("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveKey("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_TAVILY_KEY", "\"${resolveKey("FOKK_AI_TAVILY_KEY", "TAVILY_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_TINYFISH_KEY", "\"${resolveKey("FOKK_AI_TINYFISH_KEY", "TINYFISH_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_GNEWS_KEYS", "\"${resolveKey("FOKK_AI_GNEWS_KEYS", "GNEWS_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_NEWSAPI_KEY", "\"${resolveKey("FOKK_AI_NEWSAPI_KEY", "NEWS_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_NEWSDATA_KEY", "\"${resolveKey("FOKK_AI_NEWSDATA_KEY", "NEWS_DATA_API_KEY")}\"")
