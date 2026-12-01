@@ -1103,7 +1103,7 @@ object FokkSearchAggregator {
             val indicesToEnrich = topRanked.mapIndexedNotNull { idx, src ->
                 val isEnrichable = src.sourceType != "ENCYCLOPEDIA" &&
                     src.sourceType != "FACT_DB" &&
-                    src.snippet.length < 260 &&
+                    (src.snippet.length < 500 || src.snippet.endsWith("...") || src.snippet.endsWith("…")) &&
                     !src.domain.contains("imdb.com")
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
@@ -1114,17 +1114,19 @@ object FokkSearchAggregator {
                 topRanked
             } else {
                 val enrichedMap = indicesToEnrich.map { idx ->
-                    idx to async { fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent) }
+                    idx to async { fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords) }
                 }.associate { (idx, def) ->
                     idx to runCatching { def.await() }.getOrDefault("")
                 }
 
                 topRanked.mapIndexed { idx, src ->
                     val excerpt = enrichedMap[idx].orEmpty()
-                    if (excerpt.length > src.snippet.length + 30) {
-                        src.copy(snippet = excerpt)
-                    } else {
-                        src
+                    when {
+                        excerpt.isBlank() -> src
+                        src.snippet.isBlank() -> src.copy(snippet = excerpt)
+                        excerpt.contains(src.snippet.take(60), ignoreCase = true) -> src.copy(snippet = excerpt)
+                        excerpt.length > 80 -> src.copy(snippet = "${src.snippet.trim()} | $excerpt".take(1400))
+                        else -> src
                     }
                 }
             }
@@ -1684,7 +1686,11 @@ object FokkSearchAggregator {
      * Lightweight page excerpt extractor: pulls clean headings/list items (for guides & recommendations)
      * and informative paragraphs from a top search result so the AI and fallback have concrete facts.
      */
-    fun fetchReadableArticleExcerpt(url: String, preferListHeadings: Boolean = false): String {
+    fun fetchReadableArticleExcerpt(
+        url: String,
+        preferListHeadings: Boolean = false,
+        focusKeywords: List<String> = emptyList()
+    ): String {
         if (!url.startsWith("http")) return ""
         var conn: HttpURLConnection? = null
         return try {
@@ -1693,8 +1699,8 @@ object FokkSearchAggregator {
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
                 instanceFollowRedirects = true
-                connectTimeout = 2300
-                readTimeout = 2600
+                connectTimeout = 3000
+                readTimeout = 3500
             }
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return ""
             val contentType = conn.contentType.orEmpty().lowercase(Locale.ROOT)
@@ -1743,16 +1749,31 @@ object FokkSearchAggregator {
             if (parts.size < 3) {
                 if (!preferListHeadings) parts.clear()
                 val pRegex = Regex("""(?is)<p[^>]*>(.*?)</p>""")
+                val candidateParagraphs = mutableListOf<String>()
                 for (m in pRegex.findAll(cleanedBody)) {
                     val pText = cleanHtmlText(m.groupValues[1])
-                    if (pText.length in 55..360 &&
+                    if (pText.length in 50..420 &&
                         !pText.contains("cookie", ignoreCase = true) &&
                         !pText.contains("subscribe", ignoreCase = true) &&
                         !pText.contains("all rights reserved", ignoreCase = true)
                     ) {
-                        parts.add(pText)
-                        if (parts.size >= 5) break
+                        candidateParagraphs.add(pText)
+                        if (candidateParagraphs.size >= 30) break
                     }
+                }
+                if (focusKeywords.isNotEmpty() && candidateParagraphs.size > 6) {
+                    val indexedHits = candidateParagraphs.mapIndexed { idx, p ->
+                        val pLower = p.lowercase(Locale.ROOT)
+                        val hits = focusKeywords.count { kw -> pLower.contains(kw) }
+                        Triple(idx, hits, p)
+                    }
+                    val selectedIdx = indexedHits
+                        .sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
+                        .take(8)
+                        .sortedBy { it.first }
+                    selectedIdx.forEach { parts.add(it.third) }
+                } else {
+                    parts.addAll(candidateParagraphs.take(8))
                 }
             }
 

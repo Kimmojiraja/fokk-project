@@ -16784,12 +16784,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     (FokkSearchAggregator.isSocialDomain(sourceHost) && searchTopic.split(Regex("""\s+""")).size <= 3)
                 val hasUserSuppliedEntities = queryNamedPair || capitalizedNamesInQuery.isNotEmpty()
                 val extractedPageClaimQuery = if ((FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && pageCtx.isNotBlank()) {
-                    val uiNoiseLine = Regex("""^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|post|conversation|quote|quotes|translate post|see more|show more|read more|relevant|view quotes|from\s+\S+\.\S+|\d+(?:\.\d+)?[kmb]?(?:\s+views)?|\d{1,2}:\d{2}\s*(?:am|pm)?.*|@\w+.*)$""", RegexOption.IGNORE_CASE)
+                    val uiNoiseLine = Regex("""^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|sign in|post|conversation|quote|quotes|translate post|see more|show more|read more|relevant|view quotes|discover more|sourced from across.*|from\s+\S+\.\S+|\d+(?:\.\d+)?[kmb]?(?:\s+views)?|\d{1,2}:\d{2}\s*(?:am|pm)?.*|@\w+.*)$""", RegexOption.IGNORE_CASE)
+                    val uiBannerPhrase = Regex("""(?i)\b(?:keyboard\s+shortcuts|press\s+question\s+mark|don['’]t\s+miss\s+what['’]s\s+happening|people\s+on\s+x\s+are\s+the\s+first|accept\s+(?:all\s+)?cookies|cookie\s+policy|privacy\s+policy|terms\s+of\s+service|create\s+an?\s+account|log\s+in\s+to|sign\s+up\s+for|enable\s+javascript)\b""")
                     val candidateLines = pageCtx.lines()
                         .map { it.trim().replace(Regex("""^[^\p{L}\p{N}]+"""), "").trim() }
                         .filter { line ->
                             line.length >= 16 &&
                                 !uiNoiseLine.matches(line) &&
+                                !uiBannerPhrase.containsMatchIn(line) &&
                                 !line.startsWith("http", ignoreCase = true) &&
                                 !line.startsWith("ACTIVE PAGE CONTEXT", ignoreCase = true) &&
                                 !line.startsWith("ATTACHED DOCUMENT", ignoreCase = true) &&
