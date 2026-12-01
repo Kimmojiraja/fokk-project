@@ -1776,18 +1776,19 @@ object FokkSearchAggregator {
                     }
                 }
                 if (focusKeywords.isNotEmpty() && candidateParagraphs.size > 6) {
-                    val indexedHits = candidateParagraphs.mapIndexed { idx, p ->
-                        val pLower = p.lowercase(Locale.ROOT)
-                        val hits = focusKeywords.count { kw -> pLower.contains(kw) }
-                        Triple(idx, hits, p)
+                    // Pick a contiguous window around the best-matching paragraph so adjacent
+                    // sentences stay together (never cherry-pick disconnected items from live blogs).
+                    val bestIdx = candidateParagraphs.indices.maxByOrNull { idx ->
+                        val pLower = candidateParagraphs[idx].lowercase(Locale.ROOT)
+                        focusKeywords.count { kw -> pLower.contains(kw) }
+                    } ?: 0
+                    val startIdx = (bestIdx - 1).coerceAtLeast(0)
+                    val endIdx = (startIdx + 5).coerceAtMost(candidateParagraphs.lastIndex)
+                    for (i in startIdx..endIdx) {
+                        parts.add(candidateParagraphs[i])
                     }
-                    val selectedIdx = indexedHits
-                        .sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
-                        .take(8)
-                        .sortedBy { it.first }
-                    selectedIdx.forEach { parts.add(it.third) }
                 } else {
-                    parts.addAll(candidateParagraphs.take(8))
+                    parts.addAll(candidateParagraphs.take(6))
                 }
             }
 
