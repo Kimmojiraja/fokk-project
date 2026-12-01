@@ -758,8 +758,15 @@ object FokkSearchAggregator {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
             val isMatchupQuery = Regex("""\bvs\.?\b""").containsMatchIn(qLower) &&
                 !Regex("""\b(react|vue|angular|python|java|kotlin|android|ios|iphone|samsung|mac|windows|laptop|gpu|cpu|framework|database|sql)\b""").containsMatchIn(qLower)
-            val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prices|rate|rates|cost|weather|forecast|petrol|diesel|gold|silver|chicken|mutton|egg|tomato|onion|exchange|currency|live|prime minister|president|ceo)\b""")
+            val isNewsIntent = isMatchupQuery || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|result|results|highlights|standings|injury|injuries|lineup|transfer|election|announced|updates?|currently|happening|released today|stock|price|prices|rate|rates|cost|weather|forecast|petrol|diesel|gold|silver|chicken|mutton|egg|tomato|onion|exchange|currency|live|prime minister|president|ceo|politics|headlines)\b""")
                 .containsMatchIn(qLower)
+            val broadNewsModifiers = setOf(
+                "biggest", "major", "main", "top", "headline", "headlines", "daily", "world", "global",
+                "usa", "america", "india", "uk", "britain", "europe", "politics", "political",
+                "business", "economy", "tech", "technology", "science", "entertainment", "sports"
+            )
+            val isBroadNewsRoundup = isNewsIntent && !isMatchupQuery &&
+                coreKeywords.filterNot { it in broadNewsModifiers }.isEmpty()
             val isLiveTodayIntent = requiresFreshEvidence
             val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better than|difference between)\b""")
                 .containsMatchIn(qLower)
@@ -801,6 +808,9 @@ object FokkSearchAggregator {
             }
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
+            val broadHeadlinesDeferred = if (isBroadNewsRoundup) {
+                async { fetchGoogleNewsHeadlines(qLower, max = 8) }
+            } else null
             val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
                 async { fetchGoogleNews(q, max = 5) }
             }
@@ -826,6 +836,7 @@ object FokkSearchAggregator {
             val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
+            val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val bingNewsResults = bingNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val ddgInstantResults = runCatching { ddgInstantDeferred.await() }.getOrDefault(emptyList())
@@ -886,10 +897,14 @@ object FokkSearchAggregator {
                     haystack.contains("engineering department")
                 ) return
 
-                val keywordHits = topicKeywords.count { kw -> haystack.contains(kw) }
+                val keywordHits = topicKeywords.count { kw ->
+                    haystack.contains(kw) || (kw.contains("aa") && haystack.contains(kw.replace("aa", "a")))
+                }
                 val coreHits = coreKeywords.count { kw ->
+                    val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
                     Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
-                        (kw.length >= 5 && haystack.contains(kw))
+                        (kw.length >= 5 && haystack.contains(kw)) ||
+                        (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt))))
                 }
 
                 if (strictRelevance && topicKeywords.isNotEmpty()) {
@@ -971,14 +986,17 @@ object FokkSearchAggregator {
             }
 
             liveStructuredResults.forEach { evaluateAndAdd(it, baseScore = 115, strictRelevance = false) }
+            if (isBroadNewsRoundup) {
+                broadHeadlinesResults.forEach { evaluateAndAdd(it, baseScore = 95, strictRelevance = false) }
+            }
             if (isGuideOrListIntent) {
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = true) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
                 googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
             } else {
-                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = true) }
-                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = true) }
+                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = !isBroadNewsRoundup) }
+                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = !isBroadNewsRoundup) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
             }
@@ -994,7 +1012,9 @@ object FokkSearchAggregator {
                 wikiResults.forEach { w ->
                     val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
                     val hits = nonStopEntityTerms.count { kw ->
-                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                        val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack))
                     }
                     if (hits >= minEntityHits) {
                         evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
@@ -1003,7 +1023,9 @@ object FokkSearchAggregator {
                 wikidataResults.forEach { wd ->
                     val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
                     val hits = nonStopEntityTerms.count { kw ->
-                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack)
+                        val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack))
                     }
                     if (hits >= minEntityHits) {
                         evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
@@ -1675,6 +1697,96 @@ object FokkSearchAggregator {
         val cleaned = cleanHtmlText(rawDesc)
         if (cleaned.startsWith("http://") || cleaned.startsWith("https://") || cleaned.contains("<") || cleaned.contains(">") || cleaned.contains("&")) return ""
         return cleaned
+    }
+
+    /**
+     * Fetches real-time top headlines from Google News RSS for broad breaking-news / daily-update queries.
+     */
+    fun fetchGoogleNewsHeadlines(queryLower: String, max: Int = 8): List<CorroboratedSource> {
+        val results = mutableListOf<CorroboratedSource>()
+        var conn: HttpURLConnection? = null
+        try {
+            val isUs = Regex("""\b(usa|u\.s\.|us|america|american|washington)\b""").containsMatchIn(queryLower)
+            val isIndia = Regex("""\b(india|indian|delhi|mumbai)\b""").containsMatchIn(queryLower)
+            val isUk = Regex("""\b(uk|britain|british|london)\b""").containsMatchIn(queryLower)
+            val (country, lang) = when {
+                isUs -> "US" to "en"
+                isIndia -> "IN" to "en"
+                isUk -> "GB" to "en"
+                else -> (Locale.getDefault().country.takeIf { it.length == 2 }?.uppercase(Locale.US) ?: "US") to
+                    (Locale.getDefault().language.takeIf { it.length == 2 }?.lowercase(Locale.US) ?: "en")
+            }
+            val rssUrl = when {
+                queryLower.contains("politic") ->
+                    "https://news.google.com/rss/search?q=${Uri.encode(if (isUs) "US politics" else if (isIndia) "India politics" else "politics news")}&hl=$lang-$country&gl=$country&ceid=$country:$lang"
+                queryLower.contains("tech") ->
+                    "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=$lang-$country&gl=$country&ceid=$country:$lang"
+                queryLower.contains("business") || queryLower.contains("econom") ->
+                    "https://news.google.com/rss/headlines/section/topic/BUSINESS?hl=$lang-$country&gl=$country&ceid=$country:$lang"
+                queryLower.contains("sport") ->
+                    "https://news.google.com/rss/headlines/section/topic/SPORTS?hl=$lang-$country&gl=$country&ceid=$country:$lang"
+                queryLower.contains("world") || queryLower.contains("global") ->
+                    "https://news.google.com/rss/headlines/section/topic/WORLD?hl=$lang-$country&gl=$country&ceid=$country:$lang"
+                else ->
+                    "https://news.google.com/rss?hl=$lang-$country&gl=$country&ceid=$country:$lang"
+            }
+            conn = (URL(rssUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                connectTimeout = CONNECT_TIMEOUT_MS
+                readTimeout = READ_TIMEOUT_MS
+            }
+            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                val xml = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val itemRegex = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+                val titleRegex = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                val linkRegex = Regex("<link>(.*?)</link>", RegexOption.DOT_MATCHES_ALL)
+                val descRegex = Regex("<description>(.*?)</description>", RegexOption.DOT_MATCHES_ALL)
+                val pubDateRegex = Regex("<pubDate>(.*?)</pubDate>", RegexOption.DOT_MATCHES_ALL)
+                val sourceRegex = Regex("<source[^>]*url=\"([^\"]*)\"[^>]*>(.*?)</source>", RegexOption.DOT_MATCHES_ALL)
+
+                for (match in itemRegex.findAll(xml)) {
+                    val itemContent = match.groupValues[1]
+                    val rawTitle = titleRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
+                    val rawLink = linkRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
+                    val rawDesc = descRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
+                    val pubDate = pubDateRegex.find(itemContent)?.groupValues?.get(1).orEmpty()
+                    val sourceMatch = sourceRegex.find(itemContent)
+
+                    val domain = runCatching {
+                        sourceMatch?.groupValues?.get(1)?.let { Uri.parse(it).host }
+                    }.getOrNull()?.ifBlank { null }
+                        ?: runCatching { Uri.parse(rawLink).host }.getOrNull()
+                        ?: "news.google.com"
+                    val cleanDomain = domain.removePrefix("www.")
+                    if (isBlockedDomain(cleanDomain)) continue
+
+                    val cleanTitleRaw = cleanHtmlText(rawTitle)
+                    val cleanTitle = cleanTitleRaw.replace(Regex("""\s+[-–—]\s+[^-–—]{2,40}$"""), "").trim()
+                        .ifBlank { cleanTitleRaw }
+                    if (cleanTitle.isNotBlank() && rawLink.isNotBlank()) {
+                        val richSnippet = cleanGoogleNewsDescription(rawDesc)
+                        val normTitle = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        val normRich = richSnippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
+                        val snippet = if (richSnippet.isNotBlank() && normRich != normTitle && !(normTitle.length >= 16 && normRich.startsWith(normTitle))) richSnippet else ""
+                        results.add(
+                            CorroboratedSource(
+                                title = cleanTitle,
+                                url = rawLink,
+                                domain = cleanDomain,
+                                snippet = snippet,
+                                sourceType = "NEWS",
+                                timestamp = pubDate.trim()
+                            )
+                        )
+                        if (results.size >= max) break
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+        return results
     }
 
     /**

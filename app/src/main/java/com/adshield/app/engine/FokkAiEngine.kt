@@ -349,6 +349,28 @@ object FokkAiEngine {
     }
 
     /**
+     * Normalizes fancy Unicode fonts (NFKC), removes invisible zero-width characters,
+     * collapses emoji/symbol spam, and strips social/web UI boilerplate lines while
+     * preserving genuine article/post prose, numbers, quotes, and paragraph breaks.
+     */
+    fun sanitizeWebpageNoise(raw: String): String {
+        if (raw.isBlank()) return ""
+        val normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
+            .replace(Regex("""[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]"""), "")
+            .replace(Regex("""[\p{So}\p{Cn}]+"""), " ")
+        val uiJunkLine = Regex(
+            """^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|liked by.*|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|sign in|post|conversation|quote|quotes|translate post|see translation|see more|show more|read more|relevant|view quotes|discover more|suggested for you|sponsored|promoted|advertisement|accept all cookies|cookie settings|privacy policy|terms of service|all rights reserved|view all \d+ comments|add a comment|\d+(?:\.\d+)?[kmb]?\s*(?:likes|views|comments|reposts|retweets|shares)?)$""",
+            RegexOption.IGNORE_CASE
+        )
+        val cleanedLines = normalized.lines()
+            .map { it.replace(Regex("""[ \t]{2,}"""), " ").trim() }
+            .filter { line ->
+                line.isBlank() || (!uiJunkLine.matches(line) && !line.matches(Regex("""^[^\p{L}\p{N}]{2,}$""")))
+            }
+        return cleanDropCaps(cleanedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
+    }
+
+    /**
      * Cleans chain-of-thought scratchpad notes and think blocks from LLM output.
      */
     fun sanitizeLlmOutput(raw: String): String {
@@ -678,11 +700,12 @@ object FokkAiEngine {
      * the opening context and original document order.
      */
     fun selectRelevantPageContext(pageContext: String, query: String, maxChars: Int = 8500): String {
-        if (pageContext.length <= maxChars) return pageContext
-        val paragraphs = pageContext.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-])"""))
+        val cleanPage = sanitizeWebpageNoise(pageContext)
+        if (cleanPage.length <= maxChars) return cleanPage
+        val paragraphs = cleanPage.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-])"""))
             .map { it.trim() }
             .filter { it.isNotBlank() }
-        if (paragraphs.size <= 3) return pageContext.take(maxChars)
+        if (paragraphs.size <= 3) return cleanPage.take(maxChars)
 
         // Build ~650-char chunks
         val chunks = mutableListOf<String>()
@@ -743,7 +766,7 @@ object FokkAiEngine {
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
         val isCustomKey = hasCustomOrBuildKey(context)
-        val cleanContext = cleanDropCaps(pageContext)
+        val cleanContext = sanitizeWebpageNoise(pageContext)
 
         val isInternalPage = pageTitle.equals("Fokk", ignoreCase = true) ||
                 pageTitle.equals("Fokk AI", ignoreCase = true) ||
@@ -815,7 +838,11 @@ object FokkAiEngine {
             append("2. DYNAMIC INTENT & CONTEXT DISCRIMINATION (TWO-WAY GROUNDING):\n")
             append("   - [OPEN-DOMAIN / OUT-OF-BOX INQUIRIES]: If the user asks a general question, recommendation, or external lookup, answer directly from LIVE WEB SOURCES and verified knowledge. NEVER contaminate the answer with unrelated ACTIVE WEBPAGE CONTEXT.\n")
             append("   - [WEBPAGE REFERENTIAL INQUIRIES]: If the user asks to summarize or explain the current webpage/post itself, treat ACTIVE WEBPAGE CONTEXT (Title, Site/Channel, URL, and Page Content) as primary ground truth and corroborate with matching LIVE WEB SOURCES. However, if the user asks a specific factual, historical, sports, or follow-up question (even if inspired by the page), treat the freshly fetched LIVE WEB SOURCES for THIS query as authoritative external evidence—do NOT discard relevant external sources merely because they come from news/encyclopedias rather than the page title, and NEVER guess from memory when external sources are thin.\n\n")
-            append("   - [UNDERSPECIFIED SOCIAL/MEDIA POSTS]: A short X, Instagram, TikTok, or YouTube post is not enough to identify an unnamed film, scene, match, person, conflict, or incident. Except for pure summary requests, if the user asks to identify or explain one of those (e.g. a movie scene without a movie title in the page title/description, or a conflict/rivalry between unnamed players) and the page metadata/text does not name it unambiguously, ask one concise clarification question first (e.g., asking for the movie name or the names of both people/players involved). Do not infer it from faces, a channel's usual content, fan edits, captions, music, or a similar event.\n\n")
+            append("   - [UNDERSPECIFIED SOCIAL/MEDIA POSTS]: A short X, Instagram, TikTok, or YouTube post is not enough to identify an unnamed film, scene, match, person, conflict, or incident. Except for pure summary requests, if the user asks to identify or explain one of those (e.g. a movie scene without a movie title in the page title/description, or a conflict/rivalry between unnamed players) and the page metadata/text does not name it unambiguously, ask one concise clarification question first (e.g., asking for the movie name or the names of both people/players involved). Do not infer it from faces, a channel's usual content, fan edits, captions, music, or a similar event.\n")
+            append("   - [NOISY WEB, THIN TEXT & SOURCE CROSS-VERIFICATION LOCK (CRITICAL)]: Real-world webpages and social posts (X, Instagram, Reddit, Facebook, YouTube, random blogs) often contain UI chrome, sidebars, cookie/promo text, emoji spam, hashtags, or very sparse text. Before generating EVERY answer:\n")
+            append("     * Isolate the core post/article claim from surrounding page noise, unrelated sidebar links, or random user replies.\n")
+            append("     * If the page text is sparse (e.g. a 1-line caption, meme, emoji-heavy post, or video clip without transcript), NEVER invent unseen visual details or unstated backstory—state plainly what the visible text says and what remains unshown.\n")
+            append("     * Compare the webpage's claims (dates, numbers, quotes, named people, events) directly against LIVE WEB SOURCES: cite `[n]` where independent sources corroborate, explicitly flag any contradiction or stale repost date (`[Stance: CONTRADICTS]` or older original date vs 'breaking' caption), and label uncorroborated viral/social claims as **Unverified**.\n\n")
             append("   - ENTITY DISAMBIGUATION & CONTEXT ANCHOR LOCK (CRITICAL — ZERO TOLERANCE FOR CONFLATION):\n")
             append("     * ALWAYS identify the full, specific entity from ACTIVE WEBPAGE CONTEXT FIRST before answering. For example: if the page is a YouTube video titled 'Closer - The Chainsmokers', the anchored entity is 'The Chainsmokers song Closer (2014)' — NOT the film Closer (2004), NOT any other work with the same name.\n")
             append("     * NEVER let a shared keyword (song title, person name, place name) silently redirect your answer to a different entity. If the ACTIVE WEBPAGE CONTEXT establishes a specific entity (e.g. artist=Raghav Chadha the musician, NOT a politician; song=Closer by The Chainsmokers, NOT a film), that entity is the ONLY valid referent for all follow-up questions in this conversation unless the user explicitly changes topic.\n")
@@ -849,11 +876,21 @@ object FokkAiEngine {
                     }
                     append("[${i + 1}] $typeTag ${s.title} (${s.domain})")
                     if (s.timestamp.isNotBlank()) append(" [Published: ${s.timestamp}]")
+                    if (s.stance != "SUPPORTS") append(" [Stance: ${s.stance}]")
                     if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
                     append("\n")
                 }
             }
             append("\nSYNTHESIS & QUALITY STANDARDS (MUST DELIVER TOP-TIER ANSWER QUALITY):\n")
+            append("- ADVANCED QUERY DECOMPOSITION & SELF-AUDIT (CRITICAL): Before writing your first word, silently decompose the user's intent and EVERY constraint (region/country/industry, language, era/year, specific entity/sequel, requested scope/count, and conversational follow-up context from earlier user questions). Audit every item you plan to include against those constraints—if an item violates even one constraint, exclude it.\n")
+            append("- QUERY CONSTRAINT LOCK (CRITICAL): Strictly honor EVERY geographic, industry, language, genre, and era constraint in the user's question. For example, if the user asks for 'Hollywood' crime movies, include ONLY American/Hollywood productions—never South Korean, Indian, or European films unless explicitly requested. If the user asks about a sequel or specific person ('Aarya 2 of Allu Arjun', 'Pushpa 2'), never mix in tracks, cast, or release years from the first film ('Arya' 2004) or an unrelated series ('Aarya' 2020).\n")
+            append("- ADAPTIVE STRUCTURE BY INTENT (NO GENERIC BOILERPLATE): Match your layout to what the user actually needs:\n")
+            append("  * Rankings / Top-N / Best-of: Lead with a 1-sentence selection criterion, then ordered items (`1.`, `2.`, ...) with concrete distinguishing merits (year, creator, achievement)—never generic praise.\n")
+            append("  * How-To / Technical / Science: Lead with the direct answer, followed by numbered actionable steps or mechanism, plus key edge cases or pitfalls.\n")
+            append("  * Deep Explanations / Concepts: Lead with a sharp 2-sentence executive summary, then 2–3 focused `###` sections with concrete examples.\n")
+            append("- RELEASE-YEAR & ENTITY SANITY LOCK: Never mistake a streaming re-upload date, YouTube upload date, or recent anniversary article date (e.g. 2022 or 2023) for a classic film or album's original release year. Verify the exact work, cast, and composer before stating a year.\n")
+            append("- COMPLETE TRACKLIST & CATALOG COMPLETENESS: When the user asks for 'all songs', 'full soundtrack', or 'full tracklist' of a well-known film or album, provide the COMPLETE tracklist (all 6–8+ official tracks) with accurate singers/composers rather than stopping after 2 songs or padding with disclaimers.\n")
+            append("- BROAD NEWS & DAILY BRIEFING SYNTHESIS: When asked for today's breaking news, headlines, or daily updates (e.g., 'biggest breaking news today', 'in USA', 'mostly politics') and LIVE WEB SOURCES contain dated `[News]` headlines, immediately synthesize the top 4–6 most significant stories as crisp bullet points with inline `[n]` citations and dates. Only say no verified reports exist if LIVE WEB SOURCES genuinely contain zero relevant news headlines.\n")
             append("- RECOMMENDATION, WATCHLIST & COMPARISON QUERIES (CRITICAL):\n")
             append("  When asked for best movies, web series, shows, apps, products, books, places, or tools:\n")
             append("  * NEVER merely list article headlines, publisher names, or link titles (e.g., never write '15 best movies on Hotstar - GQ India').\n")
