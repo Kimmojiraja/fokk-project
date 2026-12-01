@@ -1232,7 +1232,7 @@ object FokkSearchAggregator {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
-            val encoded = URLEncoder.encode(query.take(180), StandardCharsets.UTF_8.name())
+            val encoded = java.net.URLEncoder.encode(query.take(180), StandardCharsets.UTF_8.name())
             conn = (URL("https://api.search.tinyfish.ai?query=$encoded").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 setRequestProperty("X-API-Key", apiKey)
@@ -1250,8 +1250,8 @@ object FokkSearchAggregator {
                     val url = obj.optString("url", "").trim()
                     val snippet = cleanHtmlText(obj.optString("snippet", ""))
                     val published = obj.optString("date", "").trim()
-                    if (title.isNotBlank() && url.startsWith("http")) {
-                        val domain = extractDomain(url)
+                    val domain = runCatching { Uri.parse(url).host }.getOrNull().orEmpty().removePrefix("www.")
+                    if (title.isNotBlank() && url.startsWith("http") && domain.isNotBlank()) {
                         results.add(
                             CorroboratedSource(
                                 title = title,
