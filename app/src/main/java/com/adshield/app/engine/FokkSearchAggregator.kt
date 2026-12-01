@@ -1031,17 +1031,6 @@ object FokkSearchAggregator {
                     }
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
-
-                val afterNewsCount = candidates.count { it.third >= 1 || it.first.sourceType == "ENCYCLOPEDIA" || it.first.sourceType == "FACT_DB" }
-                val canUseTavily = BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank() &&
-                    isProviderReady("tavily") &&
-                    (isGuideOrListIntent || isIndependentQuery || isInternalPage || pageTitle.isBlank())
-                if (afterNewsCount < minNeeded && canUseTavily) {
-                    val tavilyResults = runCatching {
-                        fetchTavilySearch(cleanQuery, max = 4, freshOnly = isLiveTodayIntent, newsTopic = isNewsIntent)
-                    }.getOrDefault(emptyList())
-                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 65, strictRelevance = true) }
-                }
             }
 
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
@@ -1720,6 +1709,20 @@ object FokkSearchAggregator {
             }
             if (rawHtml.length < 400) return ""
 
+            // Extract JSON-LD articleBody and meta descriptions before stripping <script> tags
+            // (essential for modern React/Next.js news sites with sparse SSR <p> tags).
+            val jsonLdBody = Regex(""""articleBody"\s*:\s*"((?:\\.|[^"\\]){80,3000})"""")
+                .find(rawHtml)?.groupValues?.get(1)
+                ?.replace("\\n", " ")?.replace("\\\"", "\"")?.replace("\\/", "/")
+                ?.let { cleanHtmlText(it) }
+                .orEmpty()
+            val metaDesc = (Regex("""(?is)<meta[^>]+(?:property=["']og:description["']|name=["']description["'])[^>]+content=["']([^"']{40,500})["']""")
+                .find(rawHtml)?.groupValues?.get(1)
+                ?: Regex("""(?is)<meta[^>]+content=["']([^"']{40,500})["'][^>]+(?:property=["']og:description["']|name=["']description["'])""")
+                    .find(rawHtml)?.groupValues?.get(1))
+                ?.let { cleanHtmlText(it) }
+                .orEmpty()
+
             val cleanedBody = rawHtml
                 .replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>.*?</\\1>"), " ")
 
@@ -1762,18 +1765,19 @@ object FokkSearchAggregator {
                     }
                 }
                 if (focusKeywords.isNotEmpty() && candidateParagraphs.size > 6) {
-                    val indexedHits = candidateParagraphs.mapIndexed { idx, p ->
-                        val pLower = p.lowercase(Locale.ROOT)
-                        val hits = focusKeywords.count { kw -> pLower.contains(kw) }
-                        Triple(idx, hits, p)
+                    // Pick a contiguous window around the best-matching paragraph so adjacent
+                    // sentences stay together (never cherry-pick disconnected items from live blogs).
+                    val bestIdx = candidateParagraphs.indices.maxByOrNull { idx ->
+                        val pLower = candidateParagraphs[idx].lowercase(Locale.ROOT)
+                        focusKeywords.count { kw -> pLower.contains(kw) }
+                    } ?: 0
+                    val startIdx = (bestIdx - 1).coerceAtLeast(0)
+                    val endIdx = (startIdx + 5).coerceAtMost(candidateParagraphs.lastIndex)
+                    for (i in startIdx..endIdx) {
+                        parts.add(candidateParagraphs[i])
                     }
-                    val selectedIdx = indexedHits
-                        .sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
-                        .take(8)
-                        .sortedBy { it.first }
-                    selectedIdx.forEach { parts.add(it.third) }
                 } else {
-                    parts.addAll(candidateParagraphs.take(8))
+                    parts.addAll(candidateParagraphs.take(6))
                 }
             }
 
@@ -1795,7 +1799,14 @@ object FokkSearchAggregator {
                 }
             }
 
-            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1200)
+            if (parts.size < 2) {
+                if (jsonLdBody.length >= 80) parts.add(jsonLdBody.take(1100))
+                else if (metaDesc.length >= 45 && parts.none { it.contains(metaDesc.take(40), ignoreCase = true) }) {
+                    parts.add(metaDesc)
+                }
+            }
+
+            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1500)
             if (combined.length < 55) "" else combined
         } catch (_: Exception) {
             ""
