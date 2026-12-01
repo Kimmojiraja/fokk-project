@@ -16130,23 +16130,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
                 })
 
-                // 2.8 Clean Inline Media Rows (songs with playable audio, movies, books, podcasts, apps, and general entity lists)
+                // 2.8 Adaptive Modern Rich Media Layouts (Vertical Playable Rows, Horizontal Visual Carousel, Side-by-Side Comparison)
                 val qMetaLower = question.lowercase(Locale.ROOT)
-                val isSongListQuery = Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music)\b""").containsMatchIn(qMetaLower)
-                val isMovieListQuery = !isSongListQuery && Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?)\b""").containsMatchIn(qMetaLower)
-                val isBookListQuery = !isSongListQuery && !isMovieListQuery && Regex("""\b(books?|novels?|reading\s+list)\b""").containsMatchIn(qMetaLower)
-                val isPodcastListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
-                val isAppListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && Regex("""\b(apps?|games?|software)\b""").containsMatchIn(qMetaLower)
-                val isGeneralListQuery = !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery &&
-                    Regex("""\b(best|top|famous|popular|greatest|legends?|players?|places?|cities|countries|phones?|laptops?|cars?|tools?|recommend(?:ed|ations)?)\b""").containsMatchIn(qMetaLower)
-                if (isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isGeneralListQuery) {
-                    val itemTitleRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,65}?)\*\*|([^:\n—–-]{2,55}?)\s*(?:[:—–-]|$))""")
-                    val extractedItems = itemTitleRegex.findAll(cleanAnswerText)
-                        .map { m -> (m.groupValues[1].ifBlank { m.groupValues[2] }).trim().trimEnd(':', '-', '—', '–', '.') }
-                        .filter { it.length in 2..65 && !it.startsWith("Note", ignoreCase = true) && !it.startsWith("Key ", ignoreCase = true) }
-                        .distinct()
-                        .take(5)
-                        .toList()
+                val isComparisonDisplay = Regex("""\b(vs\.?|versus|compare|comparison)\b""").containsMatchIn(qMetaLower)
+                val isSongListQuery = !isComparisonDisplay && Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music)\b""").containsMatchIn(qMetaLower)
+                val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?)\b""").containsMatchIn(qMetaLower)
+                val isBookListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && Regex("""\b(books?|novels?|reading\s+list)\b""").containsMatchIn(qMetaLower)
+                val isPodcastListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
+                val isAppListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && Regex("""\b(apps?|games?|software)\b""").containsMatchIn(qMetaLower)
+                val isVisualPlaceOrProductList = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery &&
+                    Regex("""\b(places?|cities|countries|landmarks?|phones?|laptops?|cars?|watches?|cameras?|destinations?)\b""").containsMatchIn(qMetaLower)
+                val isGeneralListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery && !isVisualPlaceOrProductList &&
+                    Regex("""\b(best|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations)?)\b""").containsMatchIn(qMetaLower)
+                if (isComparisonDisplay || isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isVisualPlaceOrProductList || isGeneralListQuery) {
+                    val extractedItems = if (isComparisonDisplay) {
+                        FokkSearchAggregator.extractComparisonEntities(question).take(3)
+                    } else {
+                        val itemTitleRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,65}?)\*\*|([^:\n—–-]{2,55}?)\s*(?:[:—–-]|$))""")
+                        itemTitleRegex.findAll(cleanAnswerText)
+                            .map { m -> (m.groupValues[1].ifBlank { m.groupValues[2] }).trim().trimEnd(':', '-', '—', '–', '.') }
+                            .filter { it.length in 2..65 && !it.startsWith("Note", ignoreCase = true) && !it.startsWith("Key ", ignoreCase = true) }
+                            .distinct()
+                            .take(5)
+                            .toList()
+                    }
 
                     if (extractedItems.size >= 2) {
                         val artistHint = question.split(Regex("""\s+"""))
@@ -16271,7 +16278,160 @@ open class MediaHubActivity : AppCompatActivity() {
                                 withContext(Dispatchers.Main) {
                                     if (!sheetDialog.isShowing) return@withContext
                                     mediaRowsContainer.visibility = View.VISIBLE
-                                    resolvedRows.forEachIndexed { idx, item ->
+                                    val useHorizontalCarousel = isMovieListQuery || isVisualPlaceOrProductList
+                                    if (isComparisonDisplay) {
+                                        val compRow = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            layoutParams = LinearLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.WRAP_CONTENT
+                                            )
+                                        }
+                                        resolvedRows.take(2).forEachIndexed { idx, item ->
+                                            val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                                radius = 10 * density
+                                                cardElevation = 0f
+                                                setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
+                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                    if (idx == 0) marginEnd = (6 * density).toInt()
+                                                }
+                                                isClickable = true
+                                                isFocusable = true
+                                                setOnClickListener {
+                                                    stopInlineMediaPlayback()
+                                                    pendingAiReturnState = AiSourceReturnState(
+                                                        originalTabIndex = activeTabIndex,
+                                                        openedNewTab = true,
+                                                        summaryJson = persistedSummaryJson,
+                                                        activeAiTab = 1,
+                                                        sessionKey = sessionKey
+                                                    )
+                                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                                    sheetDialog.dismiss()
+                                                    addNewTab(item.openUrl, isPrivate = activeTab?.isPrivate == true)
+                                                }
+                                            }
+                                            val inner = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                gravity = Gravity.CENTER_VERTICAL
+                                                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                                            }
+                                            val thumbCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                                radius = 7 * density
+                                                cardElevation = 0f
+                                                setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                                layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
+                                            }
+                                            val thumbIv = ImageView(this@MediaHubActivity).apply {
+                                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                                if (item.bmp != null) setImageBitmap(item.bmp) else setImageResource(R.drawable.ic_search)
+                                            }
+                                            thumbCard.addView(thumbIv)
+                                            inner.addView(thumbCard)
+                                            val tCol = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.VERTICAL
+                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                    marginStart = (8 * density).toInt()
+                                                }
+                                            }
+                                            tCol.addView(TextView(this@MediaHubActivity).apply {
+                                                text = item.title
+                                                textSize = 12.5f
+                                                setTypeface(null, Typeface.BOLD)
+                                                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                                                maxLines = 1
+                                                ellipsize = TextUtils.TruncateAt.END
+                                            })
+                                            if (item.subtitle.isNotBlank()) {
+                                                tCol.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = item.subtitle
+                                                    textSize = 10.5f
+                                                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                                    maxLines = 1
+                                                    ellipsize = TextUtils.TruncateAt.END
+                                                })
+                                            }
+                                            inner.addView(tCol)
+                                            card.addView(inner)
+                                            compRow.addView(card)
+                                        }
+                                        mediaRowsContainer.addView(compRow)
+                                    } else if (useHorizontalCarousel) {
+                                        val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                                            isHorizontalScrollBarEnabled = false
+                                            overScrollMode = View.OVER_SCROLL_NEVER
+                                            layoutParams = LinearLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.WRAP_CONTENT
+                                            )
+                                        }
+                                        val hRow = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                        }
+                                        hScroll.addView(hRow)
+                                        for (item in resolvedRows) {
+                                            val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                                radius = 10 * density
+                                                cardElevation = 0f
+                                                setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
+                                                layoutParams = LinearLayout.LayoutParams((114 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                    marginEnd = (8 * density).toInt()
+                                                }
+                                                isClickable = true
+                                                isFocusable = true
+                                                setOnClickListener {
+                                                    stopInlineMediaPlayback()
+                                                    pendingAiReturnState = AiSourceReturnState(
+                                                        originalTabIndex = activeTabIndex,
+                                                        openedNewTab = true,
+                                                        summaryJson = persistedSummaryJson,
+                                                        activeAiTab = 1,
+                                                        sessionKey = sessionKey
+                                                    )
+                                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                                    sheetDialog.dismiss()
+                                                    addNewTab(item.openUrl, isPrivate = activeTab?.isPrivate == true)
+                                                }
+                                            }
+                                            val col = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.VERTICAL
+                                            }
+                                            val posterIv = ImageView(this@MediaHubActivity).apply {
+                                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (124 * density).toInt())
+                                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                                setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                                if (item.bmp != null) setImageBitmap(item.bmp) else setImageResource(R.drawable.ic_search)
+                                            }
+                                            val metaBox = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.VERTICAL
+                                                setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                                            }
+                                            metaBox.addView(TextView(this@MediaHubActivity).apply {
+                                                text = item.title
+                                                textSize = 12f
+                                                setTypeface(null, Typeface.BOLD)
+                                                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                                                maxLines = 2
+                                                ellipsize = TextUtils.TruncateAt.END
+                                            })
+                                            if (item.subtitle.isNotBlank()) {
+                                                metaBox.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = item.subtitle
+                                                    textSize = 10.5f
+                                                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                                    maxLines = 1
+                                                    ellipsize = TextUtils.TruncateAt.END
+                                                })
+                                            }
+                                            col.addView(posterIv)
+                                            col.addView(metaBox)
+                                            card.addView(col)
+                                            hRow.addView(card)
+                                        }
+                                        mediaRowsContainer.addView(hScroll)
+                                    } else {
+                                        resolvedRows.forEachIndexed { idx, item ->
                                         if (idx > 0) {
                                             val divider = View(this@MediaHubActivity).apply {
                                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -16394,6 +16554,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
 
                                         mediaRowsContainer.addView(row)
+                                        }
                                     }
                                 }
                             }
