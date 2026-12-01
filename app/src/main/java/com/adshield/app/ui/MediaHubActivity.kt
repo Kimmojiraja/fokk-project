@@ -15924,7 +15924,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 visualMediaSlot.addView(mediaRowsContainer)
 
-                // 2.5 Horizontally Scrollable Relevant Source Image Strip (fallback when rich media carousel/rows are not shown)
+                // 2.5 Horizontally Scrollable Relevant Source Image Strip (only for genuinely visual queries or 2+ corroborated photos—never random single-site banners)
+                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|cars?|animals?|nature|art|destinations?|cities|countries|people|who\s+is)\b""").containsMatchIn(qModeLower)
+                val isSongOrTextChartQuery = Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|calculate|solve|code|python|kotlin|java|sql|json|meaning|define|definition)\b""").containsMatchIn(qModeLower)
                 val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
                     .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
                     .toSet()
@@ -15939,11 +15941,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isCited = src in citedSearchSet
                     isCited || overlap >= 2
                 }
-                val imgCandidates = filteredImgSources
-                    .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
-                    .take(4)
+                val imgCandidates = if (!isSongOrTextChartQuery) {
+                    filteredImgSources
+                        .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
+                        .take(4)
+                } else emptyList()
                 var imgStripScrollRef: HorizontalScrollView? = null
-                if (imgCandidates.isNotEmpty()) {
+                if (imgCandidates.isNotEmpty() || isExplicitVisualStripQuery) {
                     val imgStripScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                         visibility = View.GONE
                         isHorizontalScrollBarEnabled = false
@@ -16050,7 +16054,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        if (loadedCards.isNotEmpty()) {
+                        if (loadedCards.size >= 2 || (isExplicitVisualStripQuery && loadedCards.isNotEmpty())) {
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) return@withContext
                                 imgStripScroll.visibility = View.VISIBLE
@@ -16082,7 +16086,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val iv = ImageView(this@MediaHubActivity).apply {
                                         setImageBitmap(bmp)
                                         scaleType = ImageView.ScaleType.CENTER_CROP
-                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (86 * density).toInt())
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (112 * density).toInt())
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
@@ -16331,31 +16335,44 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isGeneralListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery && !isVisualPlaceOrProductList &&
                     Regex("""\b(best|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations)?)\b""").containsMatchIn(qMetaLower)
                 if (isComparisonDisplay || isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isVisualPlaceOrProductList || isGeneralListQuery) {
-                    val extractedItems = if (isComparisonDisplay) {
-                        FokkSearchAggregator.extractComparisonEntities(question).take(3)
+                    val extractedPairs: List<Pair<String, String>> = if (isComparisonDisplay) {
+                        FokkSearchAggregator.extractComparisonEntities(question).take(3).map { it to "" }
                     } else {
-                        val itemTitleRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,65}?)\*\*|([^:\n—–-]{2,55}?)\s*(?:[:—–-]|$))""")
-                        itemTitleRegex.findAll(cleanAnswerText)
-                            .map { m -> (m.groupValues[1].ifBlank { m.groupValues[2] }).trim().trimEnd(':', '-', '—', '–', '.') }
-                            .filter { it.length in 2..65 && !it.startsWith("Note", ignoreCase = true) && !it.startsWith("Key ", ignoreCase = true) && !it.startsWith("Where ", ignoreCase = true) }
-                            .distinct()
+                        val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,65}?)\*\*|([^:\n—–-]{2,55}?))\s*(?:[—–:-]\s*([^\n]{2,60}?))?\s*$""")
+                        itemLineRegex.findAll(cleanAnswerText)
+                            .map { m ->
+                                val itemTitle = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim().trimEnd(':', '-', '—', '–', '.')
+                                val rawTail = m.groupValues[3]
+                                    .replace(Regex("""\[\d+]"""), "")
+                                    .replace(Regex("""\([^)]*\)"""), "")
+                                    .replace(Regex("""^by\s+""", RegexOption.IGNORE_CASE), "")
+                                    .trim()
+                                val itemArtist = if (rawTail.length in 2..40 && !rawTail.contains('.')) rawTail else ""
+                                itemTitle to itemArtist
+                            }
+                            .filter { (t, _) -> t.length in 2..65 && !t.startsWith("Note", ignoreCase = true) && !t.startsWith("Key ", ignoreCase = true) && !t.startsWith("Where ", ignoreCase = true) }
+                            .distinctBy { it.first }
                             .take(if (isSongListQuery) 8 else 6)
                             .toList()
                     }
 
-                    if (extractedItems.size >= 2) {
+                    if (extractedPairs.size >= 2) {
                         val hintStopWords = setOf(
                             "which", "what", "who", "when", "where", "why", "how", "can", "could", "would",
                             "give", "tell", "show", "list", "all", "the", "this", "that", "mean", "best",
                             "top", "popular", "songs", "song", "tracks", "track", "hits", "movies", "movie",
                             "films", "film", "album", "soundtrack", "tracklist", "full", "official", "india",
                             "today", "recommend", "please", "with", "from", "about", "featured", "hindi",
-                            "telugu", "tamil", "english", "malayalam", "kannada", "here", "are", "for", "and"
+                            "telugu", "tamil", "english", "malayalam", "kannada", "here", "are", "for", "and",
+                            "most", "streamed", "streams", "spotify", "apple", "youtube", "jiosaavn",
+                            "billboard", "chart", "charts", "global", "right", "now", "currently", "trending",
+                            "viral", "ever", "time", "daily", "weekly", "leading", "dated", "played", "listened",
+                            "2023", "2024", "2025", "2026", "jan", "feb", "mar", "apr", "may", "jun",
+                            "jul", "aug", "sep", "oct", "nov", "dec"
                         )
                         val hintSourceText = listOf(
                             question,
-                            chatHistory.lastOrNull()?.first.orEmpty(),
-                            cleanAnswerText.lines().firstOrNull { it.isNotBlank() }.orEmpty().take(120)
+                            chatHistory.lastOrNull()?.first.orEmpty()
                         ).joinToString(" ")
                         val hintTokens = hintSourceText.lowercase(Locale.ROOT)
                             .split(Regex("""[^a-z0-9]+"""))
@@ -16384,10 +16401,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 isAppListQuery -> "software"
                                 else -> ""
                             }
-                            for (rawItem in extractedItems) {
+                            for ((rawItem, lineArtist) in extractedPairs) {
                                 val cleanSearchTitle = rawItem.replace(Regex("""\s*\([^)]*\)\s*"""), " ").trim()
-                                val term = if (isSongListQuery && artistHint.isNotBlank() && !cleanSearchTitle.contains(artistHint, ignoreCase = true)) {
-                                    "$cleanSearchTitle $artistHint"
+                                val itemHint = lineArtist.ifBlank { artistHint }
+                                val term = if (isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true)) {
+                                    "$cleanSearchTitle $itemHint"
                                 } else {
                                     cleanSearchTitle
                                 }
@@ -16413,12 +16431,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val arr = JSONObject(json).optJSONArray("results")
                                         var obj: JSONObject? = null
                                         if (arr != null && arr.length() > 0) {
-                                            if (isSongListQuery && hintTokens.isNotEmpty()) {
-                                                val nonDigitHints = hintTokens.filter { it.length >= 3 }
+                                            val validationTokens = if (lineArtist.isNotBlank()) {
+                                                lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
+                                            } else {
+                                                hintTokens.filter { it.length >= 3 }
+                                            }
+                                            if (isSongListQuery && validationTokens.isNotEmpty()) {
                                                 for (k in 0 until arr.length()) {
                                                     val cand = arr.getJSONObject(k)
                                                     val candHay = "${cand.optString("artistName", "")} ${cand.optString("collectionName", "")}".lowercase(Locale.ROOT)
-                                                    if (nonDigitHints.any { ht -> candHay.contains(ht) || (ht.length >= 4 && candHay.contains(ht.replace("aa", "a"))) }) {
+                                                    if (validationTokens.any { ht -> candHay.contains(ht) || (ht.length >= 4 && candHay.contains(ht.replace("aa", "a"))) }) {
                                                         obj = cand
                                                         break
                                                     }
