@@ -629,6 +629,13 @@ object FokkSearchAggregator {
             if (!variants.contains(distilled)) {
                 variants.add(distilled)
             }
+            if (keywords.size >= 4) {
+                // Shorter 4-token fallback variant helps when one word is a user typo (e.g. "soot" vs "shot")
+                val compact = keywords.take(4).joinToString(" ")
+                if (!variants.contains(compact)) {
+                    variants.add(compact)
+                }
+            }
 
             // 4. Temporal / Modern query if the query seeks current facts / leadership / updates
             val isStatusInquiry = Regex("""^(?:who|what|where|when|which|latest|current|who's|whats|how)\b""", RegexOption.IGNORE_CASE)
@@ -690,12 +697,16 @@ object FokkSearchAggregator {
             .containsMatchIn(qLowerCheck)
         val isUpdateSeekingQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(qLowerCheck)
+        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|news|latest)\b""")
+            .containsMatchIn(qLowerCheck)
+        val isPopularOrEvergreenQuery = Regex("""\b(popular|famous|best|top|greatest|legend|history|meaning|lyrics|recommend|movies?|songs?)\b""")
+            .containsMatchIn(qLowerCheck) && !Regex("""\b(breaking|score|scores|match|weather|price|stock|news|latest)\b""").containsMatchIn(qLowerCheck)
         // A current social post is a request for current context even when the user's short
         // follow-up does not repeat words such as "latest" or "today".
         val isCurrentSocialPost = isSocialDomain(pageHost) && Regex("""\b(?:today|yesterday|hour|hours|min|minutes|just now)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(pagePublished)
-        val requiresFreshEvidence = !isHistoricalQuery && (isUpdateSeekingQuery || isCurrentSocialPost)
-        val isLiveTodayGlobal = requiresFreshEvidence
+        val requiresFreshEvidence = !isHistoricalQuery && !isPopularOrEvergreenQuery && (isStrictLiveUpdateQuery || isCurrentSocialPost)
+        val isLiveTodayGlobal = requiresFreshEvidence || isUpdateSeekingQuery
         val cacheTtl = if (isLiveTodayGlobal) 90_000L else SEARCH_CACHE_TTL_MS
         val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|${pagePublished.lowercase(Locale.ROOT)}|$maxResults"
         searchCache[cacheKey]?.let { entry ->
@@ -1047,9 +1058,17 @@ object FokkSearchAggregator {
                 val afterNewsCount = countStrongCandidates()
                 if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
                     val tinyQuery = if (primaryQuery.length >= 6) primaryQuery else cleanQuery
-                    val tinyResults = runCatching {
+                    var tinyResults = runCatching {
                         fetchTinyFishSearch(tinyQuery, max = maxResults)
                     }.getOrDefault(emptyList())
+                    if (tinyResults.isEmpty() && searchVariants.size > 1) {
+                        val fallbackVariant = searchVariants.last()
+                        if (fallbackVariant != tinyQuery) {
+                            tinyResults = runCatching {
+                                fetchTinyFishSearch(fallbackVariant, max = maxResults)
+                            }.getOrDefault(emptyList())
+                        }
+                    }
                     tinyResults.forEach { evaluateAndAdd(it, baseScore = 68, strictRelevance = true) }
                 }
             }
