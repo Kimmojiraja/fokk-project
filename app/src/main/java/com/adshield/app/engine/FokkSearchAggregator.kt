@@ -620,12 +620,12 @@ object FokkSearchAggregator {
         // 3. Distilled substantive keywords with acronym normalization
         val sourceForKeywords = if (hasAcronym) expandedWords.joinToString(" ") else cleanedOneLine
         val keywords = sourceForKeywords.lowercase(Locale.ROOT)
-            .split(Regex("[^a-z0-9]+"))
+            .split(Regex("[^\\p{L}\\p{N}]+"))
             .map { ACRONYM_MAP[it] ?: it }
             .filter { it.isNotBlank() && it.length > 1 && !isFunctionalStopWord(it) }
 
         if (keywords.isNotEmpty()) {
-            val distilled = keywords.take(8).joinToString(" ")
+            val distilled = keywords.take(6).joinToString(" ")
             if (!variants.contains(distilled)) {
                 variants.add(distilled)
             }
@@ -734,6 +734,9 @@ object FokkSearchAggregator {
             "fake", "real", "misleading", "fact", "check", "verify", "true", "false", "legit",
             "claim", "claims", "post", "posts", "rumor", "rumors", "hoax", "scam", "explain",
             "summary", "summarize", "after",
+            "rule", "rules", "make", "makes", "made", "decision", "decisions", "specific",
+            "target", "targets", "targeting", "issue", "issued", "statement", "activity",
+            "potential", "identify", "identified", "replacement", "window",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
@@ -1060,11 +1063,13 @@ object FokkSearchAggregator {
                 return false
             }
             val relevantCandidates = if (coreKeywords.size >= 2) {
+                val minCoreMatches = minOf(2, coreKeywords.size)
                 candidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true
                     val hayFolded = foldAccents("${src.title} ${src.snippet}".lowercase(Locale.ROOT))
                     val hayWords = hayFolded.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
-                    coreKeywords.any { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) }
+                    val hitCount = coreKeywords.count { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) }
+                    hitCount >= minCoreMatches
                 }
             } else {
                 candidates

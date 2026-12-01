@@ -16693,7 +16693,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         "what", "when", "where", "which", "who", "why", "how", "will", "can", "could", "should",
                         "would", "does", "did", "is", "are", "was", "were", "the", "this", "that", "these",
                         "those", "with", "from", "about", "other", "mean", "players", "player", "post", "page",
-                        "article", "report", "news", "fokk", "here", "there", "have", "been", "being"
+                        "article", "report", "news", "fokk", "here", "there", "has", "have", "had", "been",
+                        "being", "any", "specific", "issued"
                     )
 
                     // Search anchors must come from the user's prior question or the explicitly
@@ -16784,7 +16785,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val hasUserSuppliedEntities = queryNamedPair || capitalizedNamesInQuery.isNotEmpty()
                 val extractedPageClaimQuery = if ((FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && pageCtx.isNotBlank()) {
                     val uiNoiseLine = Regex("""^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|post|conversation|quote|quotes|translate post|see more|show more|read more|relevant|view quotes|from\s+\S+\.\S+|\d+(?:\.\d+)?[kmb]?(?:\s+views)?|\d{1,2}:\d{2}\s*(?:am|pm)?.*|@\w+.*)$""", RegexOption.IGNORE_CASE)
-                    pageCtx.lines()
+                    val candidateLines = pageCtx.lines()
                         .map { it.trim().replace(Regex("""^[^\p{L}\p{N}]+"""), "").trim() }
                         .filter { line ->
                             line.length >= 16 &&
@@ -16794,7 +16795,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 !line.startsWith("ATTACHED DOCUMENT", ignoreCase = true) &&
                                 !line.contains("@grok", ignoreCase = true)
                         }
-                        .take(3)
+                    val fullLines = candidateLines.filterNot { it.endsWith("...") || it.endsWith("…") }
+                    (if (fullLines.isNotEmpty()) fullLines else candidateLines)
+                        .take(2)
                         .joinToString(" ")
                         .replace(Regex("""(?i)^(?:breaking|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]\s*"""), "")
                         .replace(Regex("""\s+"""), " ")
