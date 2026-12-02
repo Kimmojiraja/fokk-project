@@ -723,7 +723,7 @@ object VpnEngine {
                             FokkNodeManifest.ensureLoadedBlocking(5_000)
                         }
                         if (NodeRegistry.getNodesForRegion(region).isEmpty()) {
-                            if (mode == VpnMode.AUTO) {
+                            if (mode != VpnMode.CUSTOM) {
                                 region = "SMART_CLOAK"
                                 effectiveMode = VpnMode.SMART_CLOAK
                                 prefs.edit().putString(KEY_VPN_MODE, VpnMode.SMART_CLOAK.id).apply()
