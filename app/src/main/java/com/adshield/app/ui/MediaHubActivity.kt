@@ -13427,7 +13427,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
-            } else {
+            } else if (activeSection == 1) {
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
