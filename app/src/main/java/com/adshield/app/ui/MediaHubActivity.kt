@@ -9521,7 +9521,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         for (k in 0 until cellOrDiv.childCount) {
                             val item = cellOrDiv.getChildAt(k)
                             if (item is ImageView && item.id != R.id.imgAiBlockerIcon) {
-                                item.imageTintList = ColorStateList.valueOf(Color.parseColor("#4F46E5"))
+                                item.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                             }
                             if (item is TextView && item.id != R.id.textAiBlockerStatus) {
                                 item.setTextColor(textPrimary)
@@ -9556,7 +9556,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         item.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
                         val innerIcon = item.getChildAt(0)
                         if (innerIcon is ImageView && child != b.rowNavGeneral && child != b.rowNavShieldStatus) {
-                            innerIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#4F46E5"))
+                            innerIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                         }
                     } else if (item is TextView) {
                         if (item.text == "ACTIVE") {
@@ -10213,10 +10213,10 @@ open class MediaHubActivity : AppCompatActivity() {
         val isSystemSync = prefs.getBoolean(PREF_THEME_SYSTEM_SYNC, true)
         val isCurrentLight = isAppInLightMode()
         sheetBinding.imgMenuNightIcon.setImageResource(if (isCurrentLight) R.drawable.ic_light_mode else R.drawable.ic_menu_crescent_moon)
-        sheetBinding.imgMenuNightIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isCurrentLight) "#F59E0B" else "#8B95A5"))
+        sheetBinding.imgMenuNightIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isCurrentLight) "#334155" else "#8B95A5"))
         sheetBinding.textMenuQuickNightTitle.text = "Night mode"
         sheetBinding.textMenuQuickNightStatus.text = if (isSystemSync) "Auto" else if (isCurrentLight) "Day" else "Night"
-        sheetBinding.textMenuQuickNightStatus.setTextColor(Color.parseColor(if (isCurrentLight) "#F59E0B" else "#7D8594"))
+        sheetBinding.textMenuQuickNightStatus.setTextColor(Color.parseColor(if (isCurrentLight) "#64748B" else "#7D8594"))
         sheetBinding.btnMenuQuickNight.setOnClickListener {
             val nextLight = !isAppInLightMode()
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).apply()
