@@ -15953,7 +15953,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 var imgStripScrollRef: HorizontalScrollView? = null
                 if (imgCandidates.isNotEmpty() || isExplicitVisualStripQuery) {
                     val imgStripScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                        visibility = View.GONE
+                        visibility = View.VISIBLE
                         isHorizontalScrollBarEnabled = false
                         overScrollMode = View.OVER_SCROLL_NEVER
                         layoutParams = LinearLayout.LayoutParams(
@@ -15969,73 +15969,84 @@ open class MediaHubActivity : AppCompatActivity() {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
+                    repeat(2) {
+                        val skelCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                            radius = 14 * density
+                            cardElevation = 0f
+                            setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            layoutParams = LinearLayout.LayoutParams((204 * density).toInt(), (140 * density).toInt()).apply {
+                                marginEnd = (10 * density).toInt()
+                            }
+                            alpha = 0.55f
+                        }
+                        imgStripRow.addView(skelCard)
+                    }
                     imgStripScroll.addView(imgStripRow)
                     visualMediaSlot.addView(imgStripScroll)
 
                     lifecycleScope.launch(Dispatchers.IO) {
-                        val loadedCards = mutableListOf<Triple<Bitmap, String, String>>()
-                        for (src in imgCandidates) {
-                            if (loadedCards.size >= 4) break
-                            try {
-                                var imgUrl = ""
-                                if (src.domain.contains("wikipedia.org", ignoreCase = true)) {
-                                    val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
-                                    val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pithumbsize=420&format=json"
-                                    val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
-                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                        connectTimeout = 2500; readTimeout = 2500
-                                    }
-                                    val body = runCatching { c.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
-                                    c.disconnect()
-                                    val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull()
-                                    val fk = pages?.keys()?.asSequence()?.firstOrNull()
-                                    if (fk != null) imgUrl = pages.optJSONObject(fk)?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                } else if (src.url.startsWith("http")) {
-                                    val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
-                                        setRequestProperty("User-Agent", "Mozilla/5.0")
-                                        connectTimeout = 2500; readTimeout = 2500
-                                    }
-                                    val htmlHead = runCatching {
-                                        c.inputStream.bufferedReader().use { br ->
-                                            val buf = CharArray(12000)
-                                            val n = br.read(buf)
-                                            if (n > 0) String(buf, 0, n) else ""
-                                        }
-                                    }.getOrDefault("")
-                                    c.disconnect()
-                                    val m = Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
-                                        ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", RegexOption.IGNORE_CASE).find(htmlHead)
-                                    imgUrl = m?.groupValues?.getOrNull(1).orEmpty()
-                                }
-                                if (imgUrl.startsWith("http")) {
-                                    val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                        connectTimeout = 3000; readTimeout = 3000
-                                    }
-                                    val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
-                                    ic.disconnect()
-                                    if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
-                                        // Reject solid-color or blank transparent placeholder images (e.g. Mofa dark box)
-                                        var hasVariance = false
-                                        val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                                        outer@ for (gx in 1..4) {
-                                            for (gy in 1..4) {
-                                                val px = bmp.getPixel((bmp.width * gx) / 5, (bmp.height * gy) / 5)
-                                                if (kotlin.math.abs(Color.red(px) - Color.red(firstPx)) +
-                                                    kotlin.math.abs(Color.green(px) - Color.green(firstPx)) +
-                                                    kotlin.math.abs(Color.blue(px) - Color.blue(firstPx)) > 24
-                                                ) {
-                                                    hasVariance = true
-                                                    break@outer
-                                                }
+                        val loadedCards = coroutineScope {
+                            imgCandidates.map { src ->
+                                async {
+                                    runCatching {
+                                        var imgUrl = ""
+                                        if (src.domain.contains("wikipedia.org", ignoreCase = true)) {
+                                            val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
+                                            val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pithumbsize=420&format=json"
+                                            val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
+                                                setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                connectTimeout = 2000; readTimeout = 2000
                                             }
+                                            val body = runCatching { c.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+                                            c.disconnect()
+                                            val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull()
+                                            val fk = pages?.keys()?.asSequence()?.firstOrNull()
+                                            if (fk != null) imgUrl = pages.optJSONObject(fk)?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                        } else if (src.url.startsWith("http")) {
+                                            val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
+                                                setRequestProperty("User-Agent", "Mozilla/5.0")
+                                                connectTimeout = 2000; readTimeout = 2000
+                                            }
+                                            val htmlHead = runCatching {
+                                                c.inputStream.bufferedReader().use { br ->
+                                                    val buf = CharArray(12000)
+                                                    val n = br.read(buf)
+                                                    if (n > 0) String(buf, 0, n) else ""
+                                                }
+                                            }.getOrDefault("")
+                                            c.disconnect()
+                                            val m = Regex("""<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                                ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                            imgUrl = m?.groupValues?.getOrNull(1).orEmpty()
                                         }
-                                        if (hasVariance) {
-                                            loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
-                                        }
-                                    }
+                                        if (imgUrl.startsWith("http")) {
+                                            val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                                setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                connectTimeout = 2400; readTimeout = 2400
+                                            }
+                                            val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
+                                            ic.disconnect()
+                                            if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
+                                                var hasVariance = false
+                                                val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                                outer@ for (gx in 1..4) {
+                                                    for (gy in 1..4) {
+                                                        val px = bmp.getPixel((bmp.width * gx) / 5, (bmp.height * gy) / 5)
+                                                        if (kotlin.math.abs(Color.red(px) - Color.red(firstPx)) +
+                                                            kotlin.math.abs(Color.green(px) - Color.green(firstPx)) +
+                                                            kotlin.math.abs(Color.blue(px) - Color.blue(firstPx)) > 24
+                                                        ) {
+                                                            hasVariance = true
+                                                            break@outer
+                                                        }
+                                                    }
+                                                }
+                                                if (hasVariance) Triple(bmp, src.domain.removePrefix("www."), src.url) else null
+                                            } else null
+                                        } else null
+                                    }.getOrNull()
                                 }
-                            } catch (_: Exception) {}
+                            }.awaitAll().filterNotNull().toMutableList()
                         }
                         // Copyright-free Wikimedia Commons photo fallback ONLY for explicit visual/place/landmark queries (never movies/songs)
                         val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action)\b""").containsMatchIn(question.lowercase(Locale.ROOT))
@@ -16078,7 +16089,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         if (loadedCards.size >= 2 || (isExplicitVisualStripQuery && loadedCards.isNotEmpty())) {
                             withContext(Dispatchers.Main) {
-                                if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) return@withContext
+                                if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) {
+                                    imgStripScroll.visibility = View.GONE
+                                    return@withContext
+                                }
+                                imgStripRow.removeAllViews()
                                 imgStripScroll.visibility = View.VISIBLE
                                 for ((bmp, dom, targetUrl) in loadedCards) {
                                     val openSourcePage = {
@@ -16120,6 +16135,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                     card.addView(iv)
                                     imgStripRow.addView(card)
                                 }
+                            }
+                        } else {
+                            withContext(Dispatchers.Main) {
+                                if (sheetDialog.isShowing) imgStripScroll.visibility = View.GONE
                             }
                         }
                     }
@@ -16539,6 +16558,37 @@ open class MediaHubActivity : AppCompatActivity() {
                             .take(5)
                         val artistHint = hintTokens.joinToString(" ")
 
+                        // Show instant lightweight skeleton placeholder so users immediately see media/tracks are loading
+                        mediaRowsContainer.removeAllViews()
+                        mediaRowsContainer.visibility = View.VISIBLE
+                        if (isMovieListQuery || isVisualPlaceOrProductList) {
+                            val skelRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                            repeat(2) {
+                                skelRow.addView(androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                    radius = 12 * density
+                                    cardElevation = 0f
+                                    setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                    layoutParams = LinearLayout.LayoutParams((126 * density).toInt(), (180 * density).toInt()).apply {
+                                        marginEnd = (10 * density).toInt()
+                                    }
+                                    alpha = 0.55f
+                                })
+                            }
+                            mediaRowsContainer.addView(skelRow)
+                        } else {
+                            repeat(2) {
+                                mediaRowsContainer.addView(androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                    radius = 10 * density
+                                    cardElevation = 0f
+                                    setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (46 * density).toInt()).apply {
+                                        bottomMargin = (6 * density).toInt()
+                                    }
+                                    alpha = 0.5f
+                                })
+                            }
+                        }
+
                         lifecycleScope.launch(Dispatchers.IO) {
                             data class MediaRowItem(
                                 val title: String,
@@ -16547,7 +16597,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val previewUrl: String,
                                 val openUrl: String
                             )
-                            val resolvedRows = mutableListOf<MediaRowItem>()
                             val itunesEntity = when {
                                 isSongListQuery -> "song"
                                 isMovieListQuery -> "movie"
@@ -16556,112 +16605,117 @@ open class MediaHubActivity : AppCompatActivity() {
                                 isAppListQuery -> "software"
                                 else -> ""
                             }
-                            for ((rawItem, lineArtist) in extractedPairs) {
-                                val cleanSearchTitle = rawItem.replace(Regex("""\s*\([^)]*\)\s*"""), " ").trim()
-                                val itemHint = lineArtist.ifBlank { artistHint }
-                                val term = if (isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true)) {
-                                    "$cleanSearchTitle $itemHint"
-                                } else {
-                                    cleanSearchTitle
-                                }
-                                var displayTitle = rawItem
-                                var subtitle = ""
-                                var artUrl = ""
-                                var previewUrl = ""
-                                var openUrl = if (isSongListQuery) {
-                                    "https://m.youtube.com/results?search_query=${Uri.encode(term)}"
-                                } else {
-                                    currentSearchEngine.searchUrl + Uri.encode(cleanSearchTitle)
-                                }
-
-                                if (itunesEntity.isNotBlank()) {
-                                    runCatching {
-                                        val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$itunesEntity&limit=3"
-                                        val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
-                                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                            connectTimeout = 2500; readTimeout = 2500
+                            val resolvedRows = coroutineScope {
+                                extractedPairs.map { (rawItem, lineArtist) ->
+                                    async {
+                                        val cleanSearchTitle = rawItem.replace(Regex("""\s*\([^)]*\)\s*"""), " ").trim()
+                                        val itemHint = lineArtist.ifBlank { artistHint }
+                                        val term = if (isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true)) {
+                                            "$cleanSearchTitle $itemHint"
+                                        } else {
+                                            cleanSearchTitle
                                         }
-                                        val json = c.inputStream.bufferedReader().use { it.readText() }
-                                        c.disconnect()
-                                        val arr = JSONObject(json).optJSONArray("results")
-                                        var obj: JSONObject? = null
-                                        if (arr != null && arr.length() > 0) {
-                                            val validationTokens = if (lineArtist.isNotBlank()) {
-                                                lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
-                                            } else {
-                                                hintTokens.filter { it.length >= 3 }
-                                            }
-                                            if (isSongListQuery && validationTokens.isNotEmpty()) {
-                                                for (k in 0 until arr.length()) {
-                                                    val cand = arr.getJSONObject(k)
-                                                    val candHay = "${cand.optString("artistName", "")} ${cand.optString("collectionName", "")}".lowercase(Locale.ROOT)
-                                                    if (validationTokens.any { ht -> candHay.contains(ht) || (ht.length >= 4 && candHay.contains(ht.replace("aa", "a"))) }) {
-                                                        obj = cand
-                                                        break
+                                        var displayTitle = rawItem
+                                        var subtitle = ""
+                                        var artUrl = ""
+                                        var previewUrl = ""
+                                        var openUrl = if (isSongListQuery) {
+                                            "https://m.youtube.com/results?search_query=${Uri.encode(term)}"
+                                        } else {
+                                            currentSearchEngine.searchUrl + Uri.encode(cleanSearchTitle)
+                                        }
+
+                                        if (itunesEntity.isNotBlank()) {
+                                            runCatching {
+                                                val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$itunesEntity&limit=3"
+                                                val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
+                                                    setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                    connectTimeout = 2000; readTimeout = 2000
+                                                }
+                                                val json = c.inputStream.bufferedReader().use { it.readText() }
+                                                c.disconnect()
+                                                val arr = JSONObject(json).optJSONArray("results")
+                                                var obj: JSONObject? = null
+                                                if (arr != null && arr.length() > 0) {
+                                                    val validationTokens = if (lineArtist.isNotBlank()) {
+                                                        lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
+                                                    } else {
+                                                        hintTokens.filter { it.length >= 3 }
+                                                    }
+                                                    if (isSongListQuery && validationTokens.isNotEmpty()) {
+                                                        for (k in 0 until arr.length()) {
+                                                            val cand = arr.getJSONObject(k)
+                                                            val candHay = "${cand.optString("artistName", "")} ${cand.optString("collectionName", "")}".lowercase(Locale.ROOT)
+                                                            if (validationTokens.any { ht -> candHay.contains(ht) || (ht.length >= 4 && candHay.contains(ht.replace("aa", "a"))) }) {
+                                                                obj = cand
+                                                                break
+                                                            }
+                                                        }
+                                                    } else {
+                                                        obj = arr.getJSONObject(0)
                                                     }
                                                 }
-                                            } else {
-                                                obj = arr.getJSONObject(0)
+                                                if (obj != null) {
+                                                    displayTitle = obj.optString("trackName", obj.optString("collectionName", rawItem)).ifBlank { rawItem }
+                                                    val artist = obj.optString("artistName", "").trim()
+                                                    val album = obj.optString("collectionName", "").trim()
+                                                    val genre = obj.optString("primaryGenreName", "").trim()
+                                                    val year = obj.optString("releaseDate", "").take(4)
+                                                    subtitle = when {
+                                                        isSongListQuery -> listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                                        isBookListQuery || isPodcastListQuery || isAppListQuery ->
+                                                            listOf(artist, genre, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                                        else -> listOf(genre, year).filter { it.isNotBlank() }.joinToString(" · ")
+                                                    }
+                                                    artUrl = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "300x300bb")
+                                                    previewUrl = if (isSongListQuery) obj.optString("previewUrl", "").trim() else ""
+                                                }
                                             }
                                         }
-                                        if (obj != null) {
-                                            displayTitle = obj.optString("trackName", obj.optString("collectionName", rawItem)).ifBlank { rawItem }
-                                            val artist = obj.optString("artistName", "").trim()
-                                            val album = obj.optString("collectionName", "").trim()
-                                            val genre = obj.optString("primaryGenreName", "").trim()
-                                            val year = obj.optString("releaseDate", "").take(4)
-                                            subtitle = when {
-                                                isSongListQuery -> listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(" · ")
-                                                isBookListQuery || isPodcastListQuery || isAppListQuery ->
-                                                    listOf(artist, genre, year).filter { it.isNotBlank() }.joinToString(" · ")
-                                                else -> listOf(genre, year).filter { it.isNotBlank() }.joinToString(" · ")
+
+                                        if (artUrl.isBlank() && !isSongListQuery) {
+                                            runCatching {
+                                                val wApi = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(cleanSearchTitle.replace(' ', '_'))}"
+                                                val wc = (java.net.URL(wApi).openConnection() as java.net.HttpURLConnection).apply {
+                                                    setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                    connectTimeout = 2000; readTimeout = 2000
+                                                }
+                                                val wBody = wc.inputStream.bufferedReader().use { it.readText() }
+                                                wc.disconnect()
+                                                val wObj = JSONObject(wBody)
+                                                val wDesc = wObj.optString("description", "").trim()
+                                                val wThumb = wObj.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                                val wPage = wObj.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page", "").orEmpty()
+                                                if (wThumb.startsWith("http")) artUrl = wThumb
+                                                if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
+                                                if (wPage.startsWith("http")) openUrl = wPage
                                             }
-                                            artUrl = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "300x300bb")
-                                            previewUrl = if (isSongListQuery) obj.optString("previewUrl", "").trim() else ""
                                         }
+
+                                        val bmp = if (artUrl.startsWith("http")) {
+                                            runCatching {
+                                                val ic = (java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                                    setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                    connectTimeout = 2200; readTimeout = 2200
+                                                }
+                                                val decoded = android.graphics.BitmapFactory.decodeStream(ic.inputStream)
+                                                ic.disconnect()
+                                                decoded
+                                            }.getOrNull()
+                                        } else null
+
+                                        if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank()) {
+                                            MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl)
+                                        } else null
                                     }
-                                }
-
-                                if (artUrl.isBlank() && !isSongListQuery) {
-                                    runCatching {
-                                        val wApi = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(cleanSearchTitle.replace(' ', '_'))}"
-                                        val wc = (java.net.URL(wApi).openConnection() as java.net.HttpURLConnection).apply {
-                                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                            connectTimeout = 2200; readTimeout = 2200
-                                        }
-                                        val wBody = wc.inputStream.bufferedReader().use { it.readText() }
-                                        wc.disconnect()
-                                        val wObj = JSONObject(wBody)
-                                        val wDesc = wObj.optString("description", "").trim()
-                                        val wThumb = wObj.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                        val wPage = wObj.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page", "").orEmpty()
-                                        if (wThumb.startsWith("http")) artUrl = wThumb
-                                        if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
-                                        if (wPage.startsWith("http")) openUrl = wPage
-                                    }
-                                }
-
-                                val bmp = if (artUrl.startsWith("http")) {
-                                    runCatching {
-                                        val ic = (java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                            connectTimeout = 2500; readTimeout = 2500
-                                        }
-                                        val decoded = android.graphics.BitmapFactory.decodeStream(ic.inputStream)
-                                        ic.disconnect()
-                                        decoded
-                                    }.getOrNull()
-                                } else null
-
-                                if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank()) {
-                                    resolvedRows.add(MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl))
-                                }
+                                }.awaitAll().filterNotNull()
                             }
 
                             if (resolvedRows.size >= 2) {
                                 withContext(Dispatchers.Main) {
                                     if (!sheetDialog.isShowing) return@withContext
                                     imgStripScrollRef?.visibility = View.GONE
+                                    mediaRowsContainer.removeAllViews()
                                     mediaRowsContainer.visibility = View.VISIBLE
                                     val isRankingOrTopQuery = !isComparisonDisplay && !isSongListQuery &&
                                         Regex("""\b(top\s*\d*|best|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
@@ -17063,6 +17117,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                         listCard.addView(listCol)
                                         mediaRowsContainer.addView(listCard)
                                     }
+                                }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    if (sheetDialog.isShowing) mediaRowsContainer.visibility = View.GONE
                                 }
                             }
                         }
