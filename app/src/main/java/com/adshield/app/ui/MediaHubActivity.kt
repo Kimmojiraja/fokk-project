@@ -11783,9 +11783,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 b.btnMeshQuickDualHop.strokeColor = ColorStateList.valueOf(android.graphics.Color.parseColor(if (isLight) "#CBD5E1" else "#1E293B"))
             }
 
-            b.textMeshTierBadge.text = "FREE"
-            b.textMeshTierBadge.setTextColor(Color.parseColor("#34D399"))
+            b.textMeshTierBadge.visibility = View.GONE
             b.cardProPrivacy.visibility = View.GONE
+            b.textLocationTierBadge.visibility = View.GONE
 
             val activeRegionCode = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "SMART_CLOAK"
@@ -11795,12 +11795,10 @@ open class MediaHubActivity : AppCompatActivity() {
             val locationLabel = com.adshield.app.engine.VpnEngine.getRegionDisplayName(activeRegionCode)
             b.textSelectedLocation.text = locationLabel
             b.imgSelectedLocationFlag.setImageDrawable(com.adshield.app.engine.VpnEngine.getCountryFlagDrawable(this, activeRegionCode))
-            b.textLocationTierBadge.text = "FREE"
-            b.textLocationTierBadge.setTextColor(Color.parseColor("#34D399"))
             b.textLocationSub.text = when {
-                !isConnected -> "Choose Smart-Cloak or a free Veil route"
-                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Connection privacy · your public IP stays the same"
-                else -> "Private route active · verify your browser IP"
+                !isConnected -> "Protected connection with encrypted DNS"
+                activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Connection privacy · encrypted DoH + SNI"
+                else -> "Connection privacy active"
             }
 
             b.switchPrivateTabsOnly.setOnCheckedChangeListener(null)
@@ -13750,6 +13748,10 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setContentView(root)
         dialog.setOnShowListener {
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.layoutParams = sheet.layoutParams.apply {
+                    height = (resources.displayMetrics.heightPixels * 0.92).toInt()
+                }
+                sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
@@ -13926,6 +13928,10 @@ open class MediaHubActivity : AppCompatActivity() {
         viewerDialog.setContentView(root)
         viewerDialog.setOnShowListener {
             viewerDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.layoutParams = sheet.layoutParams.apply {
+                    height = (resources.displayMetrics.heightPixels * 0.90).toInt()
+                }
+                sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
@@ -16065,7 +16071,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     "What are viewers and critics saying about this?"
                 )
                 isSocialX -> listOf(
-                    "Is this post real or fake/misleading? Fact-check it",
                     "What is the missing context behind this post?",
                     "Who posted this and what is their track record?",
                     "What are the main reactions and counter-arguments?"
@@ -16816,7 +16821,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 visualMediaSlot.addView(mediaRowsContainer)
 
                 // 2.5 Horizontally Scrollable Relevant Source Image Strip (only for genuinely visual queries or 2+ corroborated photos—never random single-site banners)
-                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|cars?|animals?|nature|art|destinations?|cities|countries|people|who\s+is)\b""").containsMatchIn(qModeLower)
+                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|cars?|animals?|nature|art|destinations?|cities|countries|people|who\s+is|news|died|death|born|biography|history|facts?|curious|incident|investigation|case|mystery|discovery|space|planet|war|election|match|trophy|champion|actor|actress|singer|player|politician|ceo|founder|scientist)\b""").containsMatchIn(qModeLower)
                 val isSongOrTextChartQuery = Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|calculate|solve|code|python|kotlin|java|sql|json|meaning|define|definition)\b""").containsMatchIn(qModeLower)
                 val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
                     .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
@@ -16830,7 +16835,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                     val overlap = topicAnchorTokens.count { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(hay) }
                     val isCited = src in citedSearchSet
-                    isCited || overlap >= 2
+                    isCited || overlap >= 1
                 }
                 val imgCandidates = if (!isSongOrTextChartQuery) {
                     filteredImgSources
@@ -16982,7 +16987,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        if (loadedCards.size >= 2 || (isExplicitVisualStripQuery && loadedCards.isNotEmpty())) {
+                        if (loadedCards.isNotEmpty()) {
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) {
                                     imgStripScroll.visibility = View.GONE
@@ -17433,7 +17438,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             .filter { (t, _) -> t.length in 2..65 && !t.startsWith("Note", ignoreCase = true) && !t.startsWith("Key ", ignoreCase = true) && !t.startsWith("Where ", ignoreCase = true) }
                             .distinctBy { it.first }
-                            .take(if (isSongListQuery) 8 else 6)
+                            .take(15)
                             .toList()
                     }
 
