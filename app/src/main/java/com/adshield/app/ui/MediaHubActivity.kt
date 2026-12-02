@@ -15732,7 +15732,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     .toSet()
 
-                val badgeNoiseWords = setOf("entity", "record", "wikipedia", "wikidata", "sources", "source", "image", "images", "photo", "photos", "mean")
+                val badgeNoiseWords = setOf("entity", "record", "wikipedia", "wikidata", "sources", "source", "image", "images", "photo", "photos", "mean", "fake", "news", "misleading", "misinformation", "disinformation", "hoax", "rumor", "fact", "check", "verify")
                 val verifiedFactSources = searchSources.filter { src ->
                     (src.sourceType == "FACT_DB" || src.sourceType == "ENCYCLOPEDIA") && run {
                         val cleanTitle = src.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
@@ -15740,8 +15740,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             .trim()
                         val entityWords = cleanTitle.lowercase(Locale.ROOT)
                             .split(Regex("""[^a-z0-9]+"""))
-                            .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && !badgeNoiseWords.contains(it) }
-                        entityWords.isNotEmpty() && entityWords.all { ew -> anchorContextTokens.contains(ew) }
+                            .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                        entityWords.isNotEmpty() &&
+                            entityWords.none { badgeNoiseWords.contains(it) } &&
+                            entityWords.all { ew -> anchorContextTokens.contains(ew) }
                     }
                 }.take(3)
                 if (verifiedFactSources.isNotEmpty()) {
@@ -17960,13 +17962,27 @@ open class MediaHubActivity : AppCompatActivity() {
                                 !line.contains("@grok", ignoreCase = true)
                         }
                     val fullLines = candidateLines.filterNot { it.endsWith("...") || it.endsWith("…") }
-                    (if (fullLines.isNotEmpty()) fullLines else candidateLines)
+                    val rawClaimText = (if (fullLines.isNotEmpty()) fullLines else candidateLines)
                         .take(2)
                         .joinToString(" ")
-                        .replace(Regex("""(?i)^(?:breaking|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]\s*"""), "")
+                        .replace(Regex("""(?i)^(?:breaking(?:\s+news)?|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]\s*"""), "")
+                        .replace(Regex("""https?://\S+|\S+\.(?:al|ly|co|gl)/\S+"""), " ")
                         .replace(Regex("""\s+"""), " ")
                         .trim()
-                        .take(120)
+                    // Condense verbose social posts into a crisp 6-8 keyword search query (e.g. "Warren Buffett Berkshire Hathaway died 96")
+                    // so Google News & web search return actual reporting instead of 0 hits on a 25-word sentence.
+                    val claimTokens = rawClaimText.split(Regex("""[\s,.;:!?()"'“”]+""")).filter { it.isNotBlank() }
+                    if (claimTokens.size > 9) {
+                        val propEntities = claimTokens.filter { w -> w.length >= 3 && w.first().isUpperCase() && !FokkSearchAggregator.isFunctionalStopWord(w.lowercase(Locale.ROOT)) }
+                        val keyVerbsNouns = claimTokens.filter { w ->
+                            val wl = w.lowercase(Locale.ROOT)
+                            (w.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(wl) && propEntities.none { it.equals(w, true) }) ||
+                                Regex("""^\d{2,4}$""").matches(w)
+                        }
+                        (propEntities.distinct().take(5) + keyVerbsNouns.distinct().takeLast(3)).distinct().joinToString(" ").take(80)
+                    } else {
+                        rawClaimText.take(80)
+                    }
                 } else ""
                 val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")

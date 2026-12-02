@@ -111,9 +111,9 @@ object FokkSearchAggregator {
         // Gossip & tabloid clickbait
         "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "dailymail.co.uk",
         "mirror.co.uk", "ok.co.uk", "heatworld.com", "tmz.com",
-        // B2B data scraping services  
+        // B2B data scraping & library-guide meta pages
         "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com",
-        "tavily.com", "fixthecourt.com",
+        "tavily.com", "fixthecourt.com", "libguides.com",
         // Fan wikis (too often inaccurate for factual queries)
         "fandom.com", "sportskeeda.com",
         // Paywalled-but-snippeted low-signal sites
@@ -900,7 +900,9 @@ object FokkSearchAggregator {
                 if (haystack.contains("products, competitors, financials") ||
                     haystack.contains("employees, headquarters") ||
                     haystack.contains("it department") ||
-                    haystack.contains("engineering department")
+                    haystack.contains("engineering department") ||
+                    normDomain.contains("libguides") ||
+                    (normDomain.endsWith(".edu") && (haystack.contains("fake news") || haystack.contains("media literacy") || haystack.contains("evaluating sources")))
                 ) return
 
                 val keywordHits = topicKeywords.count { kw ->
