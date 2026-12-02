@@ -907,7 +907,7 @@ object FokkAiEngine {
             }
             append("- NO TRAILING SOURCE FOOTER: NEVER write a `Source:` or `Sources:` summary paragraph at the end of your reply (the app already displays interactive source chips below your answer).\n")
             append("- FORMAT & VISUAL RESTRAINT: Use crisp markdown (`###` section headers, clean `- ` bullet lists, blank line between every quote/section/list — never mix arrows `▸`/`→` with bullets). NEVER bold multi-word phrases inside prose sentences; use `**bold**` ONLY on headings and short `Label:` lead-ins on list items. Strictly ZERO emojis.\n")
-            append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, relevant next questions separated by | (never wrap them in square brackets [])")
+            append("- On the very last line, write: SUGGESTED_FOLLOWUPS: followed by 2 concise, self-contained next questions separated by | (always include the key entity, location, or event name in each question so tapping it works standalone; never wrap in square brackets [])")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)

@@ -44,7 +44,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.PixelCopy
 import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory
@@ -16010,8 +16012,25 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                     ic.disconnect()
-                                    if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
-                                        loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
+                                    if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
+                                        // Reject solid-color or blank transparent placeholder images (e.g. Mofa dark box)
+                                        var hasVariance = false
+                                        val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                        outer@ for (gx in 1..4) {
+                                            for (gy in 1..4) {
+                                                val px = bmp.getPixel((bmp.width * gx) / 5, (bmp.height * gy) / 5)
+                                                if (kotlin.math.abs(Color.red(px) - Color.red(firstPx)) +
+                                                    kotlin.math.abs(Color.green(px) - Color.green(firstPx)) +
+                                                    kotlin.math.abs(Color.blue(px) - Color.blue(firstPx)) > 24
+                                                ) {
+                                                    hasVariance = true
+                                                    break@outer
+                                                }
+                                            }
+                                        }
+                                        if (hasVariance) {
+                                            loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
+                                        }
                                     }
                                 }
                             } catch (_: Exception) {}
@@ -16048,7 +16067,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                         ic.disconnect()
-                                        if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
+                                        if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
                                             loadedCards.add(Triple(bmp, "commons.wikimedia.org", descUrl))
                                         }
                                     }
@@ -16073,21 +16092,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                         addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                     }
                                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = 12 * density
+                                        radius = 14 * density
                                         cardElevation = 0f
                                         setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
-                                        layoutParams = LinearLayout.LayoutParams((144 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                            marginEnd = (8 * density).toInt()
+                                        layoutParams = LinearLayout.LayoutParams((204 * density).toInt(), (140 * density).toInt()).apply {
+                                            marginEnd = (10 * density).toInt()
                                         }
-                                    }
-                                    val col = LinearLayout(this@MediaHubActivity).apply {
-                                        orientation = LinearLayout.VERTICAL
-                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                                     }
                                     val iv = ImageView(this@MediaHubActivity).apply {
                                         setImageBitmap(bmp)
                                         scaleType = ImageView.ScaleType.CENTER_CROP
-                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (112 * density).toInt())
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
@@ -16100,37 +16115,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             )
                                         }
                                     }
-                                    val trustBadge = getSourceTrustBadge(dom)
-                                    val sourceBar = LinearLayout(this@MediaHubActivity).apply {
-                                        orientation = LinearLayout.HORIZONTAL
-                                        gravity = Gravity.CENTER_VERTICAL
-                                        setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0C121E"))
-                                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
-                                        isClickable = true
-                                        isFocusable = true
-                                        setOnClickListener { openSourcePage() }
-                                    }
-                                    val linkTv = TextView(this@MediaHubActivity).apply {
-                                        text = FokkSearchAggregator.cleanPublisherName(dom)
-                                        textSize = 11f
-                                        setTypeface(null, Typeface.BOLD)
-                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                                        maxLines = 1
-                                        ellipsize = TextUtils.TruncateAt.END
-                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                    }
-                                    val arrowTv = TextView(this@MediaHubActivity).apply {
-                                        text = "↗"
-                                        textSize = 10.5f
-                                        setTypeface(null, Typeface.BOLD)
-                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                                        setPadding((4 * density).toInt(), 0, 0, 0)
-                                    }
-                                    sourceBar.addView(linkTv)
-                                    sourceBar.addView(arrowTv)
-                                    col.addView(iv)
-                                    col.addView(sourceBar)
-                                    card.addView(col)
+                                    card.addView(iv)
                                     imgStripRow.addView(card)
                                 }
                             }
@@ -16161,28 +16146,193 @@ open class MediaHubActivity : AppCompatActivity() {
                         .trim()
                 )
 
+                val cleanCopyAndSpeechText = cleanAnswerText.replace(Regex("""\s*\[\d+]"""), "").replace(Regex("""[ \t]{2,}"""), " ").trim()
+
+                fun showCitationPreviewDialog(src: BrowserSearchResult) {
+                    val citeDialog = android.app.Dialog(this@MediaHubActivity)
+                    citeDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                    val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                        radius = 16 * density
+                        cardElevation = 8 * density
+                        setCardBackgroundColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0F172A"))
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    val col = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding((18 * density).toInt(), (16 * density).toInt(), (18 * density).toInt(), (16 * density).toInt())
+                    }
+                    val topRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val pubName = FokkSearchAggregator.cleanPublisherName(src.domain.ifBlank { src.url }.removePrefix("www."))
+                    val pubBadge = TextView(this@MediaHubActivity).apply {
+                        text = pubName
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999 * density
+                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#1E293B"))
+                        }
+                    }
+                    topRow.addView(pubBadge)
+                    if (src.timestamp.isNotBlank()) {
+                        topRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = " · ${src.timestamp}"
+                            textSize = 11f
+                            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                    } else {
+                        topRow.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                        })
+                    }
+                    col.addView(topRow)
+
+                    col.addView(TextView(this@MediaHubActivity).apply {
+                        text = src.title.ifBlank { pubName }
+                        textSize = 15f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                        setPadding(0, (10 * density).toInt(), 0, (6 * density).toInt())
+                    })
+
+                    val excerptText = src.snippet.trim().ifBlank { "Tap Open Full Page below to read this source directly." }
+                    val excerptScroll = android.widget.ScrollView(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        )
+                    }
+                    excerptScroll.addView(TextView(this@MediaHubActivity).apply {
+                        text = excerptText
+                        textSize = 13.5f
+                        setLineSpacing(3 * density, 1f)
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                        maxLines = 10
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    col.addView(excerptScroll)
+
+                    val btnRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.END
+                        setPadding(0, (14 * density).toInt(), 0, 0)
+                    }
+                    btnRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Close"
+                        textSize = 13f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { citeDialog.dismiss() }
+                    })
+                    if (src.url.startsWith("http")) {
+                        btnRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Open Full Page ↗"
+                            textSize = 13f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.WHITE)
+                            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999 * density
+                                setColor(Color.parseColor(if (isLight) "#0284C7" else "#0EA5E9"))
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { marginStart = (8 * density).toInt() }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                citeDialog.dismiss()
+                                pendingAiReturnState = AiSourceReturnState(
+                                    originalTabIndex = activeTabIndex,
+                                    openedNewTab = true,
+                                    summaryJson = persistedSummaryJson,
+                                    activeAiTab = 1,
+                                    sessionKey = sessionKey
+                                )
+                                if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                sheetDialog.dismiss()
+                                addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
+                            }
+                        })
+                    }
+                    col.addView(btnRow)
+                    card.addView(col)
+                    citeDialog.setContentView(card)
+                    citeDialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                    citeDialog.window?.setLayout(
+                        (resources.displayMetrics.widthPixels * 0.90f).toInt(),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    citeDialog.show()
+                }
+
                 fun buildInteractiveSpanned(text: String): CharSequence {
                     val spanned = formatMarkdownToSpanned(text)
                     val ssb = SpannableStringBuilder(spanned)
-                    val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java)
-                    for (urlSpan in citedUrls) {
+                    val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java).toList()
+                    for (urlSpan in citedUrls.reversed()) {
                         val href = urlSpan.url ?: continue
-                        val targetUrl = if (href.startsWith("fokkcite://")) {
-                            val numStr = href.removePrefix("fokkcite://")
-                            val idx = (numStr.toIntOrNull() ?: 1) - 1
-                            searchSources.getOrNull(idx)?.url
-                                ?: allSources.getOrNull(idx)?.url
-                                ?: pageSourceUrl
-                        } else if (href.startsWith("http://") || href.startsWith("https://")) {
-                            href
-                        } else null
-
                         val start = ssb.getSpanStart(urlSpan)
                         val end = ssb.getSpanEnd(urlSpan)
                         val flags = ssb.getSpanFlags(urlSpan)
                         ssb.removeSpan(urlSpan)
 
-                        if (!targetUrl.isNullOrBlank() && targetUrl.startsWith("http")) {
+                        if (href.startsWith("fokkcite://")) {
+                            val numStr = href.removePrefix("fokkcite://")
+                            val idx = (numStr.toIntOrNull() ?: 1) - 1
+                            val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
+                            if (citedSource != null) {
+                                val pubLabel = FokkSearchAggregator.cleanPublisherName(
+                                    citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
+                                ).take(14)
+                                val pillDisplay = " $pubLabel "
+                                ssb.replace(start, end, pillDisplay)
+                                val newEnd = start + pillDisplay.length
+                                val pillBg = Color.parseColor(if (isLight) "#E0F2FE" else "#172554")
+                                val pillFg = Color.parseColor(if (isLight) "#0284C7" else "#60A5FA")
+                                val pillSpan = object : android.text.style.ReplacementSpan() {
+                                    override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
+                                        val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
+                                        return (p.measureText(t, s, e) + 10 * density).toInt()
+                                    }
+                                    override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+                                        val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
+                                        val textW = p.measureText(t, s, e)
+                                        val padX = 4 * density
+                                        val rectTop = y + p.ascent() - 2 * density
+                                        val rectBottom = y + p.descent() + 2 * density
+                                        val rect = RectF(x + 2 * density, rectTop, x + 2 * density + textW + padX * 2, rectBottom)
+                                        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
+                                        canvas.drawRoundRect(rect, 999f, 999f, bgPaint)
+                                        p.color = pillFg
+                                        canvas.drawText(t, s, e, x + 2 * density + padX, y.toFloat(), p)
+                                    }
+                                }
+                                val clickableSpan = object : ClickableSpan() {
+                                    override fun onClick(widget: View) {
+                                        showCitationPreviewDialog(citedSource)
+                                    }
+                                    override fun updateDrawState(ds: TextPaint) {
+                                        ds.isUnderlineText = false
+                                    }
+                                }
+                                ssb.setSpan(pillSpan, start, newEnd, flags)
+                                ssb.setSpan(clickableSpan, start, newEnd, flags)
+                            } else {
+                                ssb.replace(start, end, "")
+                            }
+                        } else if (href.startsWith("http://") || href.startsWith("https://")) {
                             val clickableSpan = object : ClickableSpan() {
                                 override fun onClick(widget: View) {
                                     pendingAiReturnState = AiSourceReturnState(
@@ -16194,7 +16344,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     )
                                     if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
                                     sheetDialog.dismiss()
-                                    addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
+                                    addNewTab(href, isPrivate = activeTab?.isPrivate == true)
                                 }
 
                                 override fun updateDrawState(ds: TextPaint) {
@@ -16245,7 +16395,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Answer", cleanAnswerText))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Answer", cleanCopyAndSpeechText))
                     Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                     iv.setImageResource(R.drawable.ic_check)
                     iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
@@ -16284,7 +16434,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         iv.setImageResource(R.drawable.ic_volume)
                         speedBadge.visibility = View.GONE
                     } else {
-                        startTextToSpeech(cleanAnswerText, turnAudioTag)
+                        startTextToSpeech(cleanCopyAndSpeechText, turnAudioTag)
                         iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
                         iv.setImageResource(R.drawable.ic_pause_fill)
                         speedBadge.visibility = View.VISIBLE
@@ -16295,7 +16445,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 actionRow.addView(speedBadge)
 
                 actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
-                    val shareBody = "Q: $question\n\nA: $cleanAnswerText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
+                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "Fokk AI: $question")
