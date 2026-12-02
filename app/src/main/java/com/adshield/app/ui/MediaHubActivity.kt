@@ -1263,6 +1263,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("The Guardian", "https://www.theguardian.com/uk/rss", "news"),
                             NewsFeedSource("Sky News", "https://feeds.skynews.com/feeds/rss/uk.xml", "news"),
                             NewsFeedSource("The Independent", "https://www.independent.co.uk/news/uk/rss", "news"),
+                            NewsFeedSource("The Telegraph", "https://www.telegraph.co.uk/rss.xml", "news"),
+                            NewsFeedSource("Evening Standard", "https://www.standard.co.uk/news/rss", "news"),
+                            NewsFeedSource("Financial Times", "https://www.ft.com/rss/home/uk", "business"),
+                            NewsFeedSource("BBC Politics", "https://feeds.bbci.co.uk/news/politics/rss.xml", "news"),
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml", "world")
                         )
                     }
@@ -1314,7 +1318,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("NDTV News", "https://feeds.feedburner.com/ndtvnews-top-stories", "news"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/news/national/feeder/default.rss", "news"),
                             NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeedstopstories.cms", "news"),
+                            NewsFeedSource("Indian Express", "https://indianexpress.com/feed/", "news"),
+                            NewsFeedSource("Hindustan Times", "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml", "news"),
                             NewsFeedSource("India Today", "https://www.indiatoday.in/rss/1206584", "news"),
+                            NewsFeedSource("Livemint", "https://www.livemint.com/rss/news", "business"),
+                            NewsFeedSource("Economic Times", "https://economictimes.indiatimes.com/rssfeedstopstories.cms", "business"),
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml", "news")
                         )
                     }
@@ -1355,10 +1363,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         else -> listOf(
                             NewsFeedSource("CBC News", "https://www.cbc.ca/cmlink/rss-topstories", "news"),
-                            NewsFeedSource("CBC News", "https://www.cbc.ca/cmlink/rss-canada", "news"),
+                            NewsFeedSource("CBC Canada", "https://www.cbc.ca/cmlink/rss-canada", "news"),
                             NewsFeedSource("CTV News", "https://www.ctvnews.ca/rss/ctvnews-ca-top-stories-public-rss-1.822009", "news"),
                             NewsFeedSource("Global News", "https://globalnews.ca/feed/", "news"),
-                            NewsFeedSource("CBC News", "https://www.cbc.ca/cmlink/rss-world", "world")
+                            NewsFeedSource("Toronto Star", "https://www.thestar.com/search/?f=rss&t=article&l=25&s=start_time&sd=desc", "news"),
+                            NewsFeedSource("National Post", "https://nationalpost.com/feed/", "news"),
+                            NewsFeedSource("CBC Politics", "https://www.cbc.ca/cmlink/rss-politics", "news"),
+                            NewsFeedSource("CBC World", "https://www.cbc.ca/cmlink/rss-world", "world")
                         )
                     }
                     "de" -> when (normCat) {
@@ -1401,7 +1412,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("Der Spiegel", "https://www.spiegel.de/international/index.rss", "news"),
                             NewsFeedSource("Tagesschau", "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml", "news"),
                             NewsFeedSource("Zeit Online", "https://newsfeed.zeit.de/index", "news"),
-                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/schlagzeilen/tops/index.rss", "news")
+                            NewsFeedSource("FAZ", "https://www.faz.net/rss/aktuell/", "news"),
+                            NewsFeedSource("Süddeutsche Zeitung", "https://rss.sueddeutsche.de/rss/Topthemen", "news"),
+                            NewsFeedSource("Spiegel Schlagzeilen", "https://www.spiegel.de/schlagzeilen/tops/index.rss", "news")
                         )
                     }
                     "au" -> when (normCat) {
@@ -1444,7 +1457,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("Sydney Morning Herald", "https://www.smh.com.au/rss/feed.xml", "news"),
                             NewsFeedSource("The Age", "https://www.theage.com.au/rss/feed.xml", "news"),
                             NewsFeedSource("9News", "https://www.9news.com.au/rss", "news"),
-                            NewsFeedSource("ABC News", "https://www.abc.net.au/news/feed/52278/rss.xml", "world")
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/au/rss", "news"),
+                            NewsFeedSource("SBS News", "https://www.sbs.com.au/news/feed", "news"),
+                            NewsFeedSource("ABC World", "https://www.abc.net.au/news/feed/52278/rss.xml", "world")
                         )
                     }
                     "fr" -> when (normCat) {
@@ -16897,6 +16912,41 @@ open class MediaHubActivity : AppCompatActivity() {
                         bottomMargin = (4 * density).toInt()
                     }
                 }
+                val aTv = TextView(this@MediaHubActivity).apply {
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                    textSize = 14.5f
+                    setLineSpacing(4 * density, 1f)
+                    setTextIsSelectable(true)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    highlightColor = Color.TRANSPARENT
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                }
+                val aTvBottom = TextView(this@MediaHubActivity).apply {
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                    textSize = 14.5f
+                    setLineSpacing(4 * density, 1f)
+                    setTextIsSelectable(true)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    highlightColor = Color.TRANSPARENT
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                }
+                val middleVisualSlot = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (8 * density).toInt()
+                    }
+                }
 
                 val qModeLower = question.lowercase(Locale.ROOT)
                 val ansHeadLower = answer.take(220).lowercase(Locale.ROOT)
@@ -17116,12 +17166,32 @@ open class MediaHubActivity : AppCompatActivity() {
                                     imgStripScroll.visibility = View.GONE
                                     return@withContext
                                 }
-                                // If other visual cards (e.g. YouTube/verified badges) exist above the answer,
-                                // move the image strip below the answer body for a cleaner editorial layout.
-                                val hasTopVisuals = verifiedFactSources.isNotEmpty() || visualMediaSlot.childCount > 1
-                                if (hasTopVisuals && imgStripScroll.parent !== bottomVisualSlot) {
-                                    (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
-                                    bottomVisualSlot.addView(imgStripScroll)
+                                val hasVideoSource = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|watch|clip|clips)\b""").containsMatchIn(qModeLower) ||
+                                    allSources.any { it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true) }
+                                val cleanBodyForSplit = FokkAiEngine.cleanDropCaps(
+                                    stripEmojis(answer)
+                                        .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
+                                        .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
+                                        .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
+                                        .trim()
+                                )
+                                val paras = cleanBodyForSplit.split(Regex("""\n{2,}""")).filter { it.isNotBlank() }
+                                if (hasVideoSource) {
+                                    if (imgStripScroll.parent !== bottomVisualSlot) {
+                                        (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
+                                        bottomVisualSlot.addView(imgStripScroll)
+                                    }
+                                } else if (paras.size >= 3 && cleanBodyForSplit.length >= 360) {
+                                    val midIdx = paras.size / 2
+                                    val topPart = paras.take(midIdx).joinToString("\n\n")
+                                    val botPart = paras.drop(midIdx).joinToString("\n\n")
+                                    aTv.text = formatMarkdownToSpanned(topPart)
+                                    aTvBottom.text = formatMarkdownToSpanned(botPart)
+                                    aTvBottom.visibility = View.VISIBLE
+                                    if (imgStripScroll.parent !== middleVisualSlot) {
+                                        (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
+                                        middleVisualSlot.addView(imgStripScroll)
+                                    }
                                 }
                                 imgStripScroll.visibility = View.VISIBLE
                                 imgStripRow.removeAllViews()
@@ -17175,19 +17245,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // 2.9 Crisp Answer TextView with Clickable Inline Citations & Clean Typographic Rhythm
-                val aTv = TextView(this@MediaHubActivity).apply {
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
-                    textSize = 14.5f
-                    setLineSpacing(4 * density, 1f)
-                    setTextIsSelectable(true)
-                    movementMethod = LinkMovementMethod.getInstance()
-                    highlightColor = Color.TRANSPARENT
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (10 * density).toInt() }
-                }
                 container.addView(aTv)
+                container.addView(middleVisualSlot)
+                container.addView(aTvBottom)
 
                 val cleanAnswerText = FokkAiEngine.cleanDropCaps(
                     stripEmojis(answer)
@@ -25691,6 +25751,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Triple("https://www.skysports.com/rss/12123", "Sky Sports", "skysports.com"),
                                         Triple("https://www.theguardian.com/sport/cricket/rss", "The Guardian", "theguardian.com"),
                                         Triple("https://feeds.feedburner.com/ndtvsports-cricket", "NDTV Sports", "sports.ndtv.com"),
+                                        Triple("https://www.thehindu.com/sport/cricket/feeder/default.rss", "The Hindu", "thehindu.com"),
+                                        Triple("https://indianexpress.com/section/sports/cricket/feed/", "Indian Express", "indianexpress.com"),
                                         Triple("https://news.google.com/rss/search?q=international+cricket+match+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "espncricinfo.com")
                                     )
                                     "ipl" -> listOf(
@@ -25698,15 +25760,26 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Triple("https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "ESPNcricinfo", "espncricinfo.com"),
                                         Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://feeds.feedburner.com/ndtvsports-cricket", "NDTV Sports", "sports.ndtv.com"),
-                                        Triple("https://www.thehindu.com/sport/cricket/feeder/default.rss", "The Hindu", "thehindu.com")
+                                        Triple("https://www.thehindu.com/sport/cricket/feeder/default.rss", "The Hindu", "thehindu.com"),
+                                        Triple("https://indianexpress.com/section/sports/ipl/feed/", "Indian Express", "indianexpress.com")
                                     )
-                                    "epl", "ucl", "laliga", "seriea", "bundesliga", "ligue1" -> {
+                                    "epl" -> listOf(
+                                        Triple("https://www.football.london/all-about/premier-league/?service=rss", "Football.London", "football.london"),
+                                        Triple("https://feeds.bbci.co.uk/sport/football/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.skysports.com/rss/12040", "Sky Sports", "skysports.com"),
+                                        Triple("https://www.theguardian.com/football/premierleague/rss", "The Guardian", "theguardian.com"),
+                                        Triple("https://www.espn.com/espn/rss/soccer/news", "ESPN", "espn.com"),
+                                        Triple("https://news.google.com/rss/search?q=Premier+League+football+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "bbc.co.uk")
+                                    )
+                                    "ucl", "laliga", "seriea", "bundesliga", "ligue1" -> {
                                         val q = Uri.encode("${activeLeagues[idx].second} football news")
                                         listOf(
                                             Triple("https://feeds.bbci.co.uk/sport/football/rss.xml", "BBC Sport", "bbc.co.uk"),
                                             Triple("https://www.skysports.com/rss/12040", "Sky Sports", "skysports.com"),
                                             Triple("https://www.theguardian.com/football/rss", "The Guardian", "theguardian.com"),
                                             Triple("https://www.espn.com/espn/rss/soccer/news", "ESPN", "espn.com"),
+                                            Triple("https://e00-marca.uecdn.es/rss/en/football.xml", "Marca", "marca.com"),
+                                            Triple("https://football-italia.net/feed/", "Football Italia", "football-italia.net"),
                                             Triple("https://news.google.com/rss/search?q=$q&hl=en-GB&gl=GB&ceid=GB:en", "Google", "bbc.co.uk")
                                         )
                                     }
@@ -25714,6 +25787,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Triple("https://feeds.bbci.co.uk/sport/formula1/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.skysports.com/rss/12433", "Sky Sports", "skysports.com"),
                                         Triple("https://www.autosport.com/rss/f1/news/", "Autosport", "autosport.com"),
+                                        Triple("https://www.motorsport.com/rss/f1/news/", "Motorsport", "motorsport.com"),
                                         Triple("https://www.theguardian.com/sport/formulaone/rss", "The Guardian", "theguardian.com"),
                                         Triple("https://news.google.com/rss/search?q=Formula+1+F1+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "formula1.com")
                                     )
@@ -25722,24 +25796,28 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Triple("https://www.skysports.com/rss/12110", "Sky Sports", "skysports.com"),
                                         Triple("https://www.theguardian.com/sport/tennis/rss", "The Guardian", "theguardian.com"),
                                         Triple("https://www.espn.com/espn/rss/tennis/news", "ESPN", "espn.com"),
+                                        Triple("https://www.tennis.com/rss/", "Tennis.com", "tennis.com"),
                                         Triple("https://news.google.com/rss/search?q=ATP+Tennis+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "atptour.com")
                                     )
                                     "nba" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/basketball/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.espn.com/espn/rss/nba/news", "ESPN", "espn.com"),
                                         Triple("https://sports.yahoo.com/nba/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
+                                        Triple("https://www.cbssports.com/rss/headlines/nba/", "CBS Sports", "cbssports.com"),
                                         Triple("https://news.google.com/rss/search?q=NBA+basketball+news&hl=en-US&gl=US&ceid=US:en", "Google", "nba.com")
                                     )
                                     "nfl" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/american-football/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.espn.com/espn/rss/nfl/news", "ESPN", "espn.com"),
                                         Triple("https://sports.yahoo.com/nfl/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
+                                        Triple("https://www.cbssports.com/rss/headlines/nfl/", "CBS Sports", "cbssports.com"),
                                         Triple("https://news.google.com/rss/search?q=NFL+football+news&hl=en-US&gl=US&ceid=US:en", "Google", "nfl.com")
                                     )
                                     else -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/baseball/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.espn.com/espn/rss/mlb/news", "ESPN", "espn.com"),
                                         Triple("https://sports.yahoo.com/mlb/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
+                                        Triple("https://www.cbssports.com/rss/headlines/mlb/", "CBS Sports", "cbssports.com"),
                                         Triple("https://news.google.com/rss/search?q=${Uri.encode(activeLeagues[idx].second + " news")}&hl=en-US&gl=US&ceid=US:en", "Google", "espn.com")
                                     )
                                 }
@@ -26258,48 +26336,84 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         customizeBtn.setOnClickListener {
-            val homeSaved = prefs.getStringSet("fokk_home_sports_leagues", null)
-                ?: prefs.getStringSet(prefKeySports, defaultKeys)
-                ?: defaultKeys
             val names = allLeagues.map { it.second }.toTypedArray()
-            val homeChecked = allLeagues.map { it.first in homeSaved }.toBooleanArray()
+            val modes = arrayOf(
+                "Home Page Sports (Choose each sport)",
+                "Sports Page Leagues",
+                "Combined (Home + Sports Page)"
+            )
             AlertDialog.Builder(this)
-                .setTitle("Home Page Sports (Toggle Each Sport)")
-                .setMultiChoiceItems(names, homeChecked) { _, which, isChecked ->
-                    homeChecked[which] = isChecked
-                }
-                .setNeutralButton("Sports Hub Tabs") { _, _ ->
-                    val hubSaved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
-                    val hubChecked = allLeagues.map { it.first in hubSaved }.toBooleanArray()
-                    AlertDialog.Builder(this)
-                        .setTitle("Sports Hub Leagues")
-                        .setMultiChoiceItems(names, hubChecked) { _, w, c -> hubChecked[w] = c }
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Save") { _, _ ->
-                            val chosen = allLeagues.filterIndexed { idx, _ -> hubChecked[idx] }.map { it.first }.toSet()
-                            if (chosen.isEmpty()) {
-                                Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
-                                return@setPositiveButton
-                            }
-                            prefs.edit().putStringSet(prefKeySports, chosen).apply()
-                            activeLeagues = allLeagues.filter { it.first in chosen }
-                            rebuildTabsAndLoad()
+                .setTitle("Customize Sports Feeds")
+                .setItems(modes) { _, which ->
+                    when (which) {
+                        0 -> {
+                            val homeSaved = prefs.getStringSet("fokk_home_sports_leagues", null)
+                                ?: prefs.getStringSet(prefKeySports, defaultKeys)
+                                ?: defaultKeys
+                            val homeChecked = allLeagues.map { it.first in homeSaved }.toBooleanArray()
+                            AlertDialog.Builder(this)
+                                .setTitle("Home Page Sports")
+                                .setMultiChoiceItems(names, homeChecked) { _, w, c -> homeChecked[w] = c }
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val chosenHome = allLeagues.filterIndexed { i, _ -> homeChecked[i] }.map { it.first }.toSet()
+                                    prefs.edit()
+                                        .putBoolean("fokk_home_live_sports_enabled", chosenHome.isNotEmpty())
+                                        .putStringSet("fokk_home_sports_leagues", chosenHome)
+                                        .apply()
+                                    Toast.makeText(
+                                        this,
+                                        if (chosenHome.isEmpty()) "Home Page Sports hidden" else "Home Page Sports updated (${chosenHome.size})",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    if (isHomePageUrl(activeWebView?.url)) pushHomeLiveSportsToWebView(activeWebView)
+                                }
+                                .show()
                         }
-                        .show()
-                }
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save") { _, _ ->
-                    val chosenHome = allLeagues.filterIndexed { idx, _ -> homeChecked[idx] }.map { it.first }.toSet()
-                    prefs.edit()
-                        .putBoolean("fokk_home_live_sports_enabled", chosenHome.isNotEmpty())
-                        .putStringSet("fokk_home_sports_leagues", chosenHome)
-                        .apply()
-                    Toast.makeText(
-                        this,
-                        if (chosenHome.isEmpty()) "Home Page Sports hidden" else "Home Page Sports updated (${chosenHome.size})",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    if (isHomePageUrl(activeWebView?.url)) pushHomeLiveSportsToWebView(activeWebView)
+                        1 -> {
+                            val hubSaved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+                            val hubChecked = allLeagues.map { it.first in hubSaved }.toBooleanArray()
+                            AlertDialog.Builder(this)
+                                .setTitle("Sports Page Leagues")
+                                .setMultiChoiceItems(names, hubChecked) { _, w, c -> hubChecked[w] = c }
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val chosen = allLeagues.filterIndexed { i, _ -> hubChecked[i] }.map { it.first }.toSet()
+                                    if (chosen.isEmpty()) {
+                                        Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
+                                        return@setPositiveButton
+                                    }
+                                    prefs.edit().putStringSet(prefKeySports, chosen).apply()
+                                    activeLeagues = allLeagues.filter { it.first in chosen }
+                                    rebuildTabsAndLoad()
+                                }
+                                .show()
+                        }
+                        else -> {
+                            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+                            val checked = allLeagues.map { it.first in saved }.toBooleanArray()
+                            AlertDialog.Builder(this)
+                                .setTitle("Home + Sports Page Leagues")
+                                .setMultiChoiceItems(names, checked) { _, w, c -> checked[w] = c }
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val chosen = allLeagues.filterIndexed { i, _ -> checked[i] }.map { it.first }.toSet()
+                                    if (chosen.isEmpty()) {
+                                        Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
+                                        return@setPositiveButton
+                                    }
+                                    prefs.edit()
+                                        .putBoolean("fokk_home_live_sports_enabled", true)
+                                        .putStringSet(prefKeySports, chosen)
+                                        .putStringSet("fokk_home_sports_leagues", chosen)
+                                        .apply()
+                                    activeLeagues = allLeagues.filter { it.first in chosen }
+                                    rebuildTabsAndLoad()
+                                    if (isHomePageUrl(activeWebView?.url)) pushHomeLiveSportsToWebView(activeWebView)
+                                }
+                                .show()
+                        }
+                    }
                 }
                 .show()
         }
