@@ -16013,7 +16013,24 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                     ic.disconnect()
                                     if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
-                                        loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
+                                        // Reject solid-color or blank transparent placeholder images (e.g. Mofa dark box)
+                                        var hasVariance = false
+                                        val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
+                                        outer@ for (gx in 1..4) {
+                                            for (gy in 1..4) {
+                                                val px = bmp.getPixel((bmp.width * gx) / 5, (bmp.height * gy) / 5)
+                                                if (kotlin.math.abs(Color.red(px) - Color.red(firstPx)) +
+                                                    kotlin.math.abs(Color.green(px) - Color.green(firstPx)) +
+                                                    kotlin.math.abs(Color.blue(px) - Color.blue(firstPx)) > 24
+                                                ) {
+                                                    hasVariance = true
+                                                    break@outer
+                                                }
+                                            }
+                                        }
+                                        if (hasVariance) {
+                                            loadedCards.add(Triple(bmp, src.domain.removePrefix("www."), src.url))
+                                        }
                                     }
                                 }
                             } catch (_: Exception) {}
