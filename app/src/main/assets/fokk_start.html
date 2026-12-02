@@ -1315,7 +1315,7 @@
             color: #FFFFFF;
             fill: #FFFFFF;
             position: relative;
-            z-index: 6;
+            z-index: 20;
             touch-action: manipulation;
             -webkit-tap-highlight-color: transparent;
             cursor: pointer;
@@ -5145,7 +5145,7 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                if (now - _lastMenuTriggerAt < 180) return;
+                if (now - _lastMenuTriggerAt < 220) return;
                 _lastMenuTriggerAt = now;
                 _vibe(15);
                 var engPop = document.getElementById('engineDropdownPopover');
@@ -5155,6 +5155,25 @@
                 }
                 _fokkAction('menu');
             };
+
+            // Fast-tap touch handler on 3-dots button so Android WebView micro-drags never swallow onclick
+            document.addEventListener('DOMContentLoaded', function() {
+                var menuBtn = document.getElementById('commandMenuBtn');
+                if (!menuBtn) return;
+                var sx = 0, sy = 0;
+                menuBtn.addEventListener('touchstart', function(e) {
+                    if (e.touches && e.touches[0]) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+                }, { passive: true });
+                menuBtn.addEventListener('touchend', function(e) {
+                    if (e.changedTouches && e.changedTouches[0]) {
+                        var dx = Math.abs(e.changedTouches[0].clientX - sx);
+                        var dy = Math.abs(e.changedTouches[0].clientY - sy);
+                        if (dx < 16 && dy < 16) {
+                            window.toggleCommandMenu(e);
+                        }
+                    }
+                }, { passive: true });
+            });
 
             window.triggerTabsAction = function() {
                 _vibe(15);

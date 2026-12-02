@@ -703,14 +703,16 @@ object VpnEngine {
                     routeDesc = "Connected to Fokk Dedicated Node ($host:$port)."
                 } else {
                     val saved = customProxy ?: getCustomProxy(context)
-                    val region = when (mode) {
+                    var effectiveMode = mode
+                    var region = when (mode) {
                         VpnMode.SMART_CLOAK -> "SMART_CLOAK"
                         VpnMode.CUSTOM -> if (saved in FokkTunnelEngine.REGION_NODES.keys) saved else "AUTO"
                         else -> "AUTO"
                     }
 
                     // Do not leave WebView behind a local proxy unless a
-                    // Sentinel-verified Veil route actually exists.
+                    // Sentinel-verified Veil route actually exists; for Auto mode,
+                    // fall back cleanly to local Smart-Cloak instead of failing OFF.
                     if (region != "SMART_CLOAK" && region != "HOME_BASE") {
                         FokkNodeManifest.init(context)
                         // If no nodes loaded yet, do a longer blocking wait (first launch / cold start)
@@ -721,10 +723,16 @@ object VpnEngine {
                             FokkNodeManifest.ensureLoadedBlocking(5_000)
                         }
                         if (NodeRegistry.getNodesForRegion(region).isEmpty()) {
-                            ProxyController.getInstance().clearProxyOverride(executor) {}
-                            prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()
-                            onComplete?.invoke(false, "No verified Fokk Veil route is available yet. Smart-Cloak is still available.")
-                            return@execute
+                            if (mode == VpnMode.AUTO) {
+                                region = "SMART_CLOAK"
+                                effectiveMode = VpnMode.SMART_CLOAK
+                                prefs.edit().putString(KEY_VPN_MODE, VpnMode.SMART_CLOAK.id).apply()
+                            } else {
+                                ProxyController.getInstance().clearProxyOverride(executor) {}
+                                prefs.edit().putString(KEY_VPN_MODE, VpnMode.OFF.id).apply()
+                                onComplete?.invoke(false, "No verified Fokk Veil route is available yet. Smart-Cloak is still available.")
+                                return@execute
+                            }
                         }
                     }
 
@@ -747,7 +755,7 @@ object VpnEngine {
                     }
                     endpoint = "http://127.0.0.1:$port"
                     val regionLabel = getRegionDisplayName(region)
-                    routeDesc = when (mode) {
+                    routeDesc = when (effectiveMode) {
                         VpnMode.SMART_CLOAK ->
                             "Fokk Smart-Cloak Active · Full Native Speed with Encrypted WebView DoH & TLS SNI Cloaking."
                         VpnMode.CUSTOM -> when (region) {
