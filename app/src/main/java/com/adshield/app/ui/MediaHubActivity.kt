@@ -612,6 +612,38 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    fun captureWebViewSnapshotAsync(onResult: (Bitmap?) -> Unit) {
+        val wv = activeWebView
+        if (wv == null || wv.width <= 0 || wv.height <= 0) {
+            onResult(null)
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val loc = IntArray(2)
+            wv.getLocationInWindow(loc)
+            val rect = android.graphics.Rect(loc[0], loc[1], loc[0] + wv.width, loc[1] + wv.height)
+            if (rect.width() > 0 && rect.height() > 0) {
+                try {
+                    val bmp = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+                    PixelCopy.request(window, rect, bmp, { copyResult ->
+                        runOnUiThread {
+                            if (copyResult == PixelCopy.SUCCESS) {
+                                onResult(bmp)
+                            } else {
+                                bmp.recycle()
+                                onResult(captureWebViewSnapshot())
+                            }
+                        }
+                    }, android.os.Handler(android.os.Looper.getMainLooper()))
+                    return
+                } catch (_: Throwable) {
+                    // Fallback to software draw below
+                }
+            }
+        }
+        onResult(captureWebViewSnapshot())
+    }
+
     private val defaultBrowserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -18974,7 +19006,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(120), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|series|shows?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection)\b""").containsMatchIn(qLower)
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean)\b""").containsMatchIn(qLower)
                 val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
@@ -19240,21 +19272,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 val optBinding = com.adshield.app.databinding.SheetAiInputOptionsBinding.inflate(layoutInflater)
                 optDialog.setContentView(optBinding.root)
 
-                // Option 1: Screen Snapshot
+                // Option 1: Screen Snapshot (uses PixelCopy for GPU-accelerated Instagram/Reels/Video WebViews)
                 optBinding.btnOptScreenSnapshot.setOnClickListener {
                     optDialog.dismiss()
-                    val snapshot = captureWebViewSnapshot()
-                    if (snapshot != null) {
-                        stagedAttachmentBitmap = snapshot
-                        stagedAttachmentType = "Screen Snapshot"
-                        stagedDocumentText = null
-                        sheetBinding.imgAiAttachmentThumb.setImageBitmap(snapshot)
-                        sheetBinding.textAiAttachmentLabel.text = "Screen Snapshot"
-                        sheetBinding.layoutAiAttachmentPreview.visibility = View.VISIBLE
-                        switchAiMode(1)
-                        sheetBinding.editAiUserQuestion.requestFocus()
-                    } else {
-                        Toast.makeText(this@MediaHubActivity, "Snapshot unavailable", Toast.LENGTH_SHORT).show()
+                    captureWebViewSnapshotAsync { snapshot ->
+                        if (snapshot != null) {
+                            stagedAttachmentBitmap = snapshot
+                            stagedAttachmentType = "Screen Snapshot"
+                            stagedDocumentText = null
+                            sheetBinding.imgAiAttachmentThumb.setImageBitmap(snapshot)
+                            sheetBinding.textAiAttachmentLabel.text = "Screen Snapshot"
+                            sheetBinding.layoutAiAttachmentPreview.visibility = View.VISIBLE
+                            switchAiMode(1)
+                            sheetBinding.editAiUserQuestion.requestFocus()
+                        } else {
+                            Toast.makeText(this@MediaHubActivity, "Snapshot unavailable", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
 
