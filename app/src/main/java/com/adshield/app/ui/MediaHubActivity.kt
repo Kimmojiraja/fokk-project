@@ -18009,7 +18009,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     "fact-check", "verify", "true", "false", "legit", "claim", "claims"
                 )
                 val referentialAspectTerms = cleanQuery
-                    .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
+                    .split(Regex("""[\s,?.!:;"'()\[\]/]+"""))
                     .filter { w ->
                         val wl = w.lowercase(Locale.ROOT)
                         wl.length >= 3 && !referentialMetaStopWords.contains(wl) &&
@@ -18046,7 +18046,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val rawClaimText = (if (fullLines.isNotEmpty()) fullLines else candidateLines)
                         .take(2)
                         .joinToString(" ")
-                        .replace(Regex("""(?i)^(?:breaking(?:\s+news)?|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]\s*"""), "")
+                        .replace(Regex("""(?i)^(?:author\s*:\s*[^\n]+\n+|breaking(?:\s+news)?|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]?\s*"""), "")
                         .replace(Regex("""https?://\S+|\S+\.(?:al|ly|co|gl)/\S+"""), " ")
                         .replace(Regex("""\s+"""), " ")
                         .trim()
@@ -18076,7 +18076,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
                                 "${searchTopic.take(70)} $referentialAspectTerms".take(120)
                             searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
-                            else -> resolvedQuery.take(120)
+                            referentialAspectTerms.isNotBlank() -> referentialAspectTerms.take(120)
+                            else -> ""
                         }
                         Triple(combinedTopic, if (isGenericSocialTitle || hasUserSuppliedEntities) "" else searchTopic, if (hasUserSuppliedEntities) "" else sourceHost)
                     }
