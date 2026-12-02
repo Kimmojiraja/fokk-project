@@ -13077,6 +13077,24 @@ open class MediaHubActivity : AppCompatActivity() {
             if (view.url != pageUrl) return@postDelayed
             val title = view.title.orEmpty()
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+            // Refresh any live monitors pinned to this URL using the rendered WebView DOM
+            val matchingMonitors = store.listMonitors().filter { it.url == pageUrl }
+            for (mon in matchingMonitors) {
+                val escapedSel = org.json.JSONObject.quote(mon.selector)
+                view.evaluateJavascript(
+                    "(function(){try{var el=document.querySelector($escapedSel);return el?(el.innerText||el.textContent||'').trim().slice(0,280):'';}catch(e){return '';}})()"
+                ) { rawSel ->
+                    val freshVal = runCatching {
+                        if (rawSel == null || rawSel == "null") "" else org.json.JSONTokener(rawSel).nextValue()?.toString().orEmpty()
+                    }.getOrDefault("")
+                    if (freshVal.isNotBlank()) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            store.updateMonitorValue(mon.id, freshVal)
+                        }
+                    }
+                }
+            }
             view.evaluateJavascript(
                 "(function(){try{var a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,40000):'';}catch(e){return '';}})()"
             ) { raw ->
@@ -13085,8 +13103,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }.getOrDefault("")
                 if (text.length >= 120) {
                     lifecycleScope.launch(Dispatchers.IO) {
-                        com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
-                            .saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
+                        store.saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
                     }
                 }
             }
@@ -13147,6 +13164,24 @@ open class MediaHubActivity : AppCompatActivity() {
             textSize = 12f
         })
         header.addView(titleColBox)
+
+        val btnCheckNow = TextView(this).apply {
+            text = "Check"
+            setTextColor(titleCol)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = if (store.getMonitorCount() > 0) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(8)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 20f * d
+            }
+        }
+        header.addView(btnCheckNow)
 
         val btnWatchCurrent = TextView(this).apply {
             text = "+ Watch"
@@ -13347,6 +13382,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setPadding(dp(8), dp(4), 0, dp(4))
                             setOnClickListener {
                                 store.deleteMonitor(mon.id)
+                                com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
                                 renderList()
                             }
                         })
@@ -13418,6 +13454,22 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
+            }
+        }
+
+        btnCheckNow.setOnClickListener {
+            btnCheckNow.isEnabled = false
+            btnCheckNow.text = "Checking..."
+            lifecycleScope.launch {
+                val changed = com.adshield.app.engine.FokkEpochMonitorWorker.checkAllMonitorsNow(
+                    this@MediaHubActivity,
+                    notifyOnChange = false
+                )
+                btnCheckNow.isEnabled = true
+                btnCheckNow.text = "Check"
+                renderList()
+                val msg = if (changed > 0) "$changed monitor(s) updated" else "No changes detected"
+                Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -13540,6 +13592,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (selector.isNotBlank() && value.isNotBlank()) {
                         com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                             .addMonitor(pageUrl, pageTitle, selector, "Pinned element", value)
+                        com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
                         Toast.makeText(this@MediaHubActivity, "Watching: ${value.take(48)}", Toast.LENGTH_SHORT).show()
                         showFokkEpochDialog()
                     }

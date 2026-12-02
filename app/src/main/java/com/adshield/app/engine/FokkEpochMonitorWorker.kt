@@ -1,0 +1,123 @@
+package com.adshield.app.engine
+
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.adshield.app.AdShieldApp
+import com.adshield.app.R
+import com.adshield.app.ui.MediaHubActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
+import java.util.concurrent.TimeUnit
+
+/**
+ * Periodic on-device background worker for Fokk Epoch live monitors.
+ * Zero server cost: fetches watched pages directly on-device via Jsoup,
+ * evaluates the pinned CSS selector, and posts a local notification on change.
+ */
+class FokkEpochMonitorWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val changedCount = checkAllMonitorsNow(applicationContext, notifyOnChange = true)
+        return if (changedCount >= 0) Result.success() else Result.retry()
+    }
+
+    companion object {
+        private const val UNIQUE_WORK_NAME = "fokk_epoch_monitor_work"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        fun schedule(context: Context) {
+            val store = FokkEpochStore.getInstance(context)
+            if (store.getMonitorCount() == 0) {
+                WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+                return
+            }
+            val isPro = VpnEngine.isProModeEnabled(context)
+            val intervalHours = if (isPro) 1L else 24L
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = PeriodicWorkRequestBuilder<FokkEpochMonitorWorker>(intervalHours, TimeUnit.HOURS)
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                UNIQUE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                req
+            )
+        }
+
+        suspend fun checkAllMonitorsNow(context: Context, notifyOnChange: Boolean): Int = withContext(Dispatchers.IO) {
+            val store = FokkEpochStore.getInstance(context)
+            val monitors = store.listMonitors()
+            if (monitors.isEmpty()) return@withContext 0
+
+            var changedTotal = 0
+            val byUrl = monitors.groupBy { it.url }
+            for ((url, group) in byUrl) {
+                val doc = runCatching {
+                    Jsoup.connect(url)
+                        .userAgent(USER_AGENT)
+                        .timeout(12_000)
+                        .followRedirects(true)
+                        .get()
+                }.getOrNull() ?: continue
+
+                for (mon in group) {
+                    val newText = runCatching {
+                        doc.selectFirst(mon.selector)?.text()?.trim().orEmpty()
+                    }.getOrDefault("")
+                    if (newText.isNotBlank() && store.updateMonitorValue(mon.id, newText)) {
+                        changedTotal++
+                        if (notifyOnChange) {
+                            postChangeNotification(context, mon, newText)
+                        }
+                    }
+                }
+            }
+            changedTotal
+        }
+
+        private fun postChangeNotification(context: Context, mon: EpochMonitor, newValue: String) {
+            runCatching {
+                val intent = Intent(context, MediaHubActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("open_url", mon.url)
+                }
+                val pending = PendingIntent.getActivity(
+                    context,
+                    mon.id.toInt(),
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val notif = NotificationCompat.Builder(context, AdShieldApp.CHANNEL_ID_EPOCH)
+                    .setSmallIcon(R.drawable.ic_notifications)
+                    .setContentTitle("${mon.title} updated")
+                    .setContentText("${mon.currentValue} -> ${newValue.take(120)}")
+                    .setStyle(
+                        NotificationCompat.BigTextStyle()
+                            .bigText("${mon.domain}\n${mon.currentValue} -> ${newValue.take(200)}")
+                    )
+                    .setAutoCancel(true)
+                    .setContentIntent(pending)
+                    .build()
+                nm.notify(42000 + mon.id.toInt(), notif)
+            }
+        }
+    }
+}

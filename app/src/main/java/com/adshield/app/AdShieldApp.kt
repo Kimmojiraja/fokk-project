@@ -111,11 +111,21 @@ class AdShieldApp : Application() {
                 setShowBadge(false)
             }
 
+            val epochChannel = NotificationChannel(
+                CHANNEL_ID_EPOCH,
+                "Fokk Epoch Monitors",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Alerts when a watched price, status, or page element changes"
+                setShowBadge(true)
+            }
+
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager?.createNotificationChannel(channel)
             notificationManager?.createNotificationChannel(ghostChannel)
             notificationManager?.createNotificationChannel(mediaChannel)
             notificationManager?.createNotificationChannel(downloadsChannel)
+            notificationManager?.createNotificationChannel(epochChannel)
         }
     }
 
@@ -158,6 +168,7 @@ class AdShieldApp : Application() {
         const val CHANNEL_ID_GHOST_MODE = "fokk_ghost_mode_channel"
         const val CHANNEL_ID_MEDIA_PLAYBACK = "fokk_media_playback_channel"
         const val CHANNEL_ID_DOWNLOADS = "fokk_downloads_channel"
+        const val CHANNEL_ID_EPOCH = "fokk_epoch_channel"
         const val PREFS_NAME = "adshield_prefs"
         const val KEY_BLOCKED_ADS = "key_blocked_ads_count"
         const val KEY_CROSS_SITE_TRACKERS = "key_cross_site_trackers"
