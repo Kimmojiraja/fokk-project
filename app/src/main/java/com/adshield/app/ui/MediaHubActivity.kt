@@ -16346,9 +16346,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val rawTail = m.groupValues[3]
                                     .replace(Regex("""\[\d+]"""), "")
                                     .replace(Regex("""\([^)]*\)"""), "")
+                                    .replace(Regex("""[*_`"]"""), "")
                                     .replace(Regex("""^by\s+""", RegexOption.IGNORE_CASE), "")
                                     .trim()
-                                val itemArtist = if (rawTail.length in 2..40 && !rawTail.contains('.')) rawTail else ""
+                                val isDescriptiveTail = Regex("""(?i)^(?:title\s+track|from\s+|theme\b|soundtrack\b|song\s+from|featured\s+in)""").containsMatchIn(rawTail)
+                                val itemArtist = if (!isDescriptiveTail && rawTail.length in 2..40 && !rawTail.contains('.')) rawTail else ""
                                 itemTitle to itemArtist
                             }
                             .filter { (t, _) -> t.length in 2..65 && !t.startsWith("Note", ignoreCase = true) && !t.startsWith("Key ", ignoreCase = true) && !t.startsWith("Where ", ignoreCase = true) }

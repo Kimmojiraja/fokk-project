@@ -904,13 +904,19 @@ object FokkSearchAggregator {
                 ) return
 
                 val keywordHits = topicKeywords.count { kw ->
-                    haystack.contains(kw) || (kw.contains("aa") && haystack.contains(kw.replace("aa", "a")))
+                    val kwA = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                    val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
+                    haystack.contains(kw) ||
+                        (kwA.isNotBlank() && haystack.contains(kwA)) ||
+                        (kwW.isNotBlank() && haystack.contains(kwW))
                 }
                 val coreHits = coreKeywords.count { kw ->
                     val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                    val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
                     Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
                         (kw.length >= 5 && haystack.contains(kw)) ||
-                        (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt))))
+                        (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt)))) ||
+                        (kwW.isNotBlank() && (Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack) || (kwW.length >= 4 && haystack.contains(kwW))))
                 }
 
                 if (strictRelevance && topicKeywords.isNotEmpty()) {
@@ -1019,8 +1025,10 @@ object FokkSearchAggregator {
                     val haystack = "${w.title} ${w.snippet}".lowercase(Locale.ROOT)
                     val hits = nonStopEntityTerms.count { kw ->
                         val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                        val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
                         Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
-                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack))
+                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack)) ||
+                            (kwW.isNotBlank() && Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack))
                     }
                     if (hits >= minEntityHits) {
                         evaluateAndAdd(w, baseScore = 40, strictRelevance = false)
@@ -1030,8 +1038,10 @@ object FokkSearchAggregator {
                     val haystack = "${wd.title} ${wd.snippet}".lowercase(Locale.ROOT)
                     val hits = nonStopEntityTerms.count { kw ->
                         val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                        val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
                         Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
-                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack))
+                            (kwAlt.isNotBlank() && Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack)) ||
+                            (kwW.isNotBlank() && Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack))
                     }
                     if (hits >= minEntityHits) {
                         evaluateAndAdd(wd, baseScore = 35, strictRelevance = false)
