@@ -8155,6 +8155,55 @@
                 return `<span class="source-brand-badge"><span class="wired-badge">WIRED</span><span class="brand-name">Wired</span></span>`;
             }
 
+            if (lower.includes('al jazeera')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#D97706;color:#FFFFFF;">AJ</span><span class="brand-name">Al Jazeera</span></span>`;
+            }
+            if (lower.includes('cbs')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1D4ED8;color:#FFFFFF;">CBS</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('france 24')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#00A7E1;color:#FFFFFF;">F24</span><span class="brand-name">France 24</span></span>`;
+            }
+            if (lower.includes('nhk')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1E293B;color:#FFFFFF;">NHK</span><span class="brand-name">NHK World</span></span>`;
+            }
+            if (lower.includes('cna')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#DC2626;color:#FFFFFF;">CNA</span><span class="brand-name">CNA</span></span>`;
+            }
+            if (lower.includes('straits times')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0F4C81;color:#FFFFFF;">ST</span><span class="brand-name">The Straits Times</span></span>`;
+            }
+            if (lower.includes('indian express')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#B91C1C;color:#FFFFFF;">IE</span><span class="brand-name">Indian Express</span></span>`;
+            }
+            if (lower.includes('hindustan times')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0284C7;color:#FFFFFF;">HT</span><span class="brand-name">Hindustan Times</span></span>`;
+            }
+            if (lower.includes('economic times')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#991B1B;color:#FFFFFF;">ET</span><span class="brand-name">Economic Times</span></span>`;
+            }
+            if (lower.includes('telegraph')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0F172A;color:#FFFFFF;">T</span><span class="brand-name">The Telegraph</span></span>`;
+            }
+            if (lower.includes('financial times') || lower === 'ft') {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#FCD0B1;color:#111827;">FT</span><span class="brand-name">Financial Times</span></span>`;
+            }
+            if (lower.includes('sky news')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#DC2626;color:#FFFFFF;">SKY</span><span class="brand-name">Sky News</span></span>`;
+            }
+            if (lower.includes('independent')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#111827;color:#FFFFFF;">IND</span><span class="brand-name">The Independent</span></span>`;
+            }
+            if (lower.includes('tagesschau')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#003366;color:#FFFFFF;">TS</span><span class="brand-name">Tagesschau</span></span>`;
+            }
+            if (lower.includes('faz')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1E293B;color:#FFFFFF;">FAZ</span><span class="brand-name">FAZ</span></span>`;
+            }
+            if (lower.includes('sbs')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#EA580C;color:#FFFFFF;">SBS</span><span class="brand-name">SBS News</span></span>`;
+            }
+
             const shortInit = src.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase();
             return `<span class="source-brand-badge"><span class="generic-brand-badge">${shortInit}</span><span class="brand-name">${src}</span></span>`;
         }
