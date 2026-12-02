@@ -4415,9 +4415,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 if (view != null && pageUrl != null) {
                     pageUrlsByWebView[view] = pageUrl
-                    runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
+                    val parsedHost = runCatching { Uri.parse(pageUrl).host }.getOrNull()
+                    parsedHost?.let { pageHostsByWebView[view] = it }
+                    com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
                     syncDocumentStartScripts(view, pageUrl)
-                    scheduleEpochSnapshotCapture(view, pageUrl)
                 }
                 if (view != null) {
                     // Do not attach delayed callbacks from the previous document to this page.
@@ -4602,6 +4603,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
                     scheduleEpochSnapshotCapture(view, pageUrl)
+                    if (!isHomePageUrl(pageUrl)) {
+                        view.evaluateJavascript(com.adshield.app.engine.FokkEpochPulse.getPulseHookJs(), null)
+                    }
                 }
                 setBridgeEnabled(view, pageUrl)
                 injectWebSpeechPolyfillIfGoogle(view, pageUrl)
@@ -4822,6 +4826,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isGoogleSearchPage && isGoogleAsset && !isGoogleAdEndpoint) {
                     return super.shouldInterceptRequest(view, request)
                 }
+
+                // Epoch Pulse: enforce user-killed domains & optional heavy bloat auto-mute, and log 3rd-party stream
+                if (com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, hostLower)) {
+                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
+                    return createBlockedResourceResponse(reqUrlLower)
+                }
+                if (com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
+                    com.adshield.app.engine.FokkEpochPulse.isBloatMediaUrl(reqUrlLower) &&
+                    pageHostLower != "youtube.com" && pageHostLower?.endsWith(".youtube.com") != true) {
+                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
+                    return createBlockedResourceResponse(reqUrlLower)
+                }
+                com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = false)
 
                 val isCrossSiteRequest = pageHost != null && !isSameSite(pageHost, host)
                 if (isCrossSiteRequest) recordThirdPartyRequest(view, host)
@@ -13135,6 +13152,7 @@ open class MediaHubActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
             setPadding(dp(18), dp(16), dp(18), dp(18))
+            minimumHeight = (resources.displayMetrics.heightPixels * 0.90).toInt()
         }
 
         // Header row: Brand icon + Title + "+ Watch" pill
@@ -13236,8 +13254,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         root.addView(searchBox)
 
-        // Clean 2-tab segmented pill: Monitors | Snapshots
-        var activeSection = 0 // 0 = Monitors, 1 = Snapshots
+        // Clean 3-tab segmented pill: Monitors | Snapshots | Pulse
+        var activeSection = 0 // 0 = Monitors, 1 = Snapshots, 2 = Pulse
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -13252,24 +13270,34 @@ open class MediaHubActivity : AppCompatActivity() {
         val tabMonitors = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             gravity = android.view.Gravity.CENTER
-            textSize = 12.5f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(8), 0, dp(8))
         }
         val tabSnapshots = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             gravity = android.view.Gravity.CENTER
-            textSize = 12.5f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(8), 0, dp(8))
         }
+        val tabPulse = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = android.view.Gravity.CENTER
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(8))
+            text = "Pulse"
+        }
         tabBar.addView(tabMonitors)
         tabBar.addView(tabSnapshots)
+        tabBar.addView(tabPulse)
         root.addView(tabBar)
 
+        val pulsePayloads = mutableListOf<com.adshield.app.engine.EpochPulsePayload>()
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             isFillViewport = true
             addView(listContainer)
         }
@@ -13296,6 +13324,8 @@ open class MediaHubActivity : AppCompatActivity() {
             tabMonitors.setTextColor(if (activeSection == 0) titleCol else subCol)
             tabSnapshots.background = if (activeSection == 1) selectedBg else null
             tabSnapshots.setTextColor(if (activeSection == 1) titleCol else subCol)
+            tabPulse.background = if (activeSection == 2) selectedBg else null
+            tabPulse.setTextColor(if (activeSection == 2) titleCol else subCol)
 
             if (activeSection == 0) {
                 if (monitors.isEmpty()) {
@@ -13397,7 +13427,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
-            } else {
+            } else if (activeSection == 1) {
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
@@ -13458,6 +13488,198 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
+            } else {
+                // Pulse: Live 3rd-party connections, outbound JS payloads, and 1-tap domain kill
+                val summary = com.adshield.app.engine.FokkEpochPulse.getSummary(activeWebView?.url)
+                val statusColor = when (summary.severity) {
+                    "TRACKING" -> Color.parseColor("#EF4444")
+                    "ADS" -> Color.parseColor("#F59E0B")
+                    else -> Color.parseColor("#10B981")
+                }
+                val statusLabel = when (summary.severity) {
+                    "TRACKING" -> "Active tracking"
+                    "ADS" -> "Ad activity"
+                    else -> "Clean"
+                }
+
+                val statusRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(4), dp(4), dp(10))
+                }
+                statusRow.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(statusColor)
+                    }
+                })
+                statusRow.addView(TextView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    text = "${summary.pageHost} · $statusLabel · ${summary.totalThirdPartyDomains} 3rd-party"
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                listContainer.addView(statusRow)
+
+                // Auto-Mute Bloat row
+                val muteRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), dp(8), dp(4), dp(10))
+                }
+                val muteTextCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                }
+                muteTextCol.addView(TextView(this).apply {
+                    text = "Mute heavy video bloat"
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                })
+                muteTextCol.addView(TextView(this).apply {
+                    text = "Block background media streams on non-video sites"
+                    setTextColor(subCol)
+                    textSize = 11.5f
+                })
+                muteRow.addView(muteTextCol)
+                val muteSwitch = androidx.appcompat.widget.SwitchCompat(this).apply {
+                    isChecked = com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (!isPro && checked) {
+                            isChecked = false
+                            dialog.dismiss()
+                            showVpnProDialog()
+                            return@setOnCheckedChangeListener
+                        }
+                        com.adshield.app.engine.FokkEpochPulse.setAutoMuteBloatEnabled(this@MediaHubActivity, checked)
+                    }
+                }
+                muteRow.addView(muteSwitch)
+                listContainer.addView(muteRow)
+                listContainer.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(6) }
+                    setBackgroundColor(strokeCol)
+                })
+
+                val filteredPayloads = if (q.isBlank()) pulsePayloads else pulsePayloads.filter {
+                    it.targetHost.contains(q, true) || it.preview.contains(q, true)
+                }
+                if (filteredPayloads.isNotEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = "OUTBOUND PAYLOADS (${filteredPayloads.size})"
+                        setTextColor(subCol)
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(dp(4), dp(8), dp(4), dp(4))
+                    })
+                    filteredPayloads.take(8).forEach { pl ->
+                        val pRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(4), dp(6), dp(4), dp(6))
+                            setOnClickListener {
+                                MaterialAlertDialogBuilder(this@MediaHubActivity)
+                                    .setTitle("${pl.method} · ${pl.targetHost}")
+                                    .setMessage("${pl.sizeBytes} bytes\n\n${pl.preview}")
+                                    .setPositiveButton("Close", null)
+                                    .show()
+                            }
+                        }
+                        pRow.addView(TextView(this).apply {
+                            text = "${pl.targetHost} · ${pl.method} (${pl.sizeBytes} B)"
+                            setTextColor(titleCol)
+                            textSize = 12.5f
+                            setTypeface(null, Typeface.BOLD)
+                        })
+                        pRow.addView(TextView(this).apply {
+                            text = pl.preview
+                            setTextColor(subCol)
+                            textSize = 11.5f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        listContainer.addView(pRow)
+                    }
+                }
+
+                val filteredConns = if (q.isBlank()) summary.connections else summary.connections.filter {
+                    it.host.contains(q, true) || it.category.contains(q, true)
+                }
+                if (filteredConns.isEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = "No third-party connections recorded for this page yet."
+                        setTextColor(subCol)
+                        textSize = 13f
+                        setPadding(dp(8), dp(24), dp(8), dp(24))
+                        gravity = android.view.Gravity.CENTER
+                    })
+                } else {
+                    listContainer.addView(TextView(this).apply {
+                        text = "THIRD-PARTY CONNECTIONS (${filteredConns.size})"
+                        setTextColor(subCol)
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(dp(4), dp(10), dp(4), dp(4))
+                    })
+                    filteredConns.forEachIndexed { idx, conn ->
+                        val isKilled = com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, conn.host)
+                        val cRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                            setPadding(dp(4), dp(10), dp(4), dp(10))
+                        }
+                        val cText = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                        }
+                        cText.addView(TextView(this).apply {
+                            text = conn.host
+                            setTextColor(if (isKilled) subCol else titleCol)
+                            textSize = 13f
+                            setTypeface(null, Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        cText.addView(TextView(this).apply {
+                            text = "${conn.category} · ${conn.hits} req" + if (isKilled) " · Killed" else ""
+                            setTextColor(subCol)
+                            textSize = 11.5f
+                        })
+                        cRow.addView(cText)
+
+                        cRow.addView(TextView(this).apply {
+                            text = if (isKilled) "Restore" else "Kill"
+                            setTextColor(if (isKilled) accentCol else Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                            textSize = 12f
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(dp(10), dp(6), dp(6), dp(6))
+                            setOnClickListener {
+                                if (!isPro) {
+                                    dialog.dismiss()
+                                    showVpnProDialog()
+                                    return@setOnClickListener
+                                }
+                                if (isKilled) {
+                                    com.adshield.app.engine.FokkEpochPulse.restoreDomain(this@MediaHubActivity, conn.host)
+                                } else {
+                                    com.adshield.app.engine.FokkEpochPulse.killDomain(this@MediaHubActivity, conn.host)
+                                }
+                                renderList()
+                            }
+                        })
+                        listContainer.addView(cRow)
+                        if (idx < filteredConns.lastIndex) {
+                            listContainer.addView(View(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                setBackgroundColor(strokeCol)
+                            })
+                        }
+                    }
+                }
             }
         }
 
@@ -13485,11 +13707,39 @@ open class MediaHubActivity : AppCompatActivity() {
             activeSection = 1
             renderList()
         }
+        tabPulse.setOnClickListener {
+            activeSection = 2
+            val wv = activeWebView
+            if (wv != null && !isHomePageUrl(wv.url)) {
+                wv.evaluateJavascript("JSON.stringify(window.__fokkPulsePayloads || [])") { raw ->
+                    val jsonStr = runCatching { org.json.JSONTokener(raw).nextValue()?.toString() }.getOrNull().orEmpty()
+                    pulsePayloads.clear()
+                    runCatching {
+                        val arr = org.json.JSONArray(jsonStr)
+                        for (i in 0 until arr.length()) {
+                            val o = arr.getJSONObject(i)
+                            pulsePayloads.add(
+                                com.adshield.app.engine.EpochPulsePayload(
+                                    targetHost = o.optString("host"),
+                                    method = o.optString("method"),
+                                    sizeBytes = o.optInt("size"),
+                                    preview = o.optString("preview"),
+                                    timestamp = o.optLong("ts")
+                                )
+                            )
+                        }
+                    }
+                    renderList()
+                }
+            } else {
+                renderList()
+            }
+        }
         searchBox.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: android.text.Editable?) {
-                if (s?.isNotEmpty() == true && store.listMonitors().isEmpty()) {
+                if (s?.isNotEmpty() == true && activeSection == 0 && store.listMonitors().isEmpty()) {
                     activeSection = 1
                 }
                 renderList()
@@ -13498,6 +13748,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
         renderList()
         dialog.setContentView(root)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                }
+            }
+        }
         dialog.show()
     }
 
@@ -13544,6 +13802,7 @@ open class MediaHubActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
             setPadding(dp(18), dp(16), dp(18), dp(18))
+            minimumHeight = (resources.displayMetrics.heightPixels * 0.90).toInt()
         }
 
         val topRow = LinearLayout(this).apply {
@@ -13595,39 +13854,37 @@ open class MediaHubActivity : AppCompatActivity() {
         })
 
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)).apply {
-                bottomMargin = dp(14)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                bottomMargin = dp(12)
             }
             addView(TextView(this@MediaHubActivity).apply {
-                text = snap.cleanText.take(8000)
+                text = snap.cleanText.take(15000)
                 setTextColor(bodyCol)
-                textSize = 13.5f
-                setLineSpacing(4f * d, 1f)
+                textSize = 14f
+                setLineSpacing(5f * d, 1f)
             })
         }
         root.addView(scroll)
 
-        // Side-by-side action buttons: Delete | Ask AI | Open
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                bottomMargin = dp(10)
+            }
+            setBackgroundColor(strokeCol)
+        })
+
+        // Decent bottom bar: Delete & Open side-by-side on left, Fokk AI logo on right
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
         }
 
         val btnDelete = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-            gravity = android.view.Gravity.CENTER
             text = "Delete"
             setTextColor(dangerCol)
-            textSize = 13f
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(11), 0, dp(11))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillCol)
-                setStroke(dp(1), strokeCol)
-                cornerRadius = 12f * d
-            }
+            setPadding(dp(8), dp(10), dp(16), dp(10))
             setOnClickListener {
                 com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity).deleteSnapshot(snap.id)
                 viewerDialog.dismiss()
@@ -13635,51 +13892,46 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        val btnAskAi = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(8)
-            }
-            gravity = android.view.Gravity.CENTER
-            text = "Ask AI"
-            setTextColor(titleCol)
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(11), 0, dp(11))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillCol)
-                setStroke(dp(1), strokeCol)
-                cornerRadius = 12f * d
-            }
-            setOnClickListener {
-                viewerDialog.dismiss()
-                onAskAi()
-            }
-        }
-
         val btnOpen = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f)
-            gravity = android.view.Gravity.CENTER
-            text = "Open Page"
-            setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
-            textSize = 13f
+            text = "Open"
+            setTextColor(accentCol)
+            textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(11), 0, dp(11))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(accentCol)
-                cornerRadius = 12f * d
-            }
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnClickListener {
                 viewerDialog.dismiss()
                 onOpenUrl()
             }
         }
 
+        val btnAskAiIcon = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            setImageResource(R.drawable.ic_fokk_ai_logo)
+            contentDescription = "Ask Fokk AI"
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener {
+                viewerDialog.dismiss()
+                onAskAi()
+            }
+        }
+
         btnRow.addView(btnDelete)
-        btnRow.addView(btnAskAi)
         btnRow.addView(btnOpen)
+        btnRow.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
+        })
+        btnRow.addView(btnAskAiIcon)
         root.addView(btnRow)
 
         viewerDialog.setContentView(root)
+        viewerDialog.setOnShowListener {
+            viewerDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                }
+            }
+        }
         viewerDialog.show()
     }
 
