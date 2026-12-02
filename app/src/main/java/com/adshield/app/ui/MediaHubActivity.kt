@@ -17118,14 +17118,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 // If other visual cards (e.g. YouTube/verified badges) exist above the answer,
                                 // move the image strip below the answer body for a cleaner editorial layout.
-                                val hasTopVisuals = verifiedBadges.isNotEmpty() || visualMediaSlot.childCount > 1
+                                val hasTopVisuals = verifiedFactSources.isNotEmpty() || visualMediaSlot.childCount > 1
                                 if (hasTopVisuals && imgStripScroll.parent !== bottomVisualSlot) {
                                     (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
                                     bottomVisualSlot.addView(imgStripScroll)
                                 }
                                 imgStripScroll.visibility = View.VISIBLE
                                 imgStripRow.removeAllViews()
-                                imgStripScroll.visibility = View.VISIBLE
                                 for ((bmp, dom, targetUrl) in loadedCards) {
                                     val openSourcePage = {
                                         pendingAiReturnState = AiSourceReturnState(
