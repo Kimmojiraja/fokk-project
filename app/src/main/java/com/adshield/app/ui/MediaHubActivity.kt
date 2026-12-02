@@ -1447,6 +1447,69 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("ABC News", "https://www.abc.net.au/news/feed/52278/rss.xml", "world")
                         )
                     }
+                    "fr" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("France 24", "https://www.france24.com/en/sport/rss", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("France 24", "https://www.france24.com/en/tech/rss", "tech"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("France 24", "https://www.france24.com/en/rss", "news"),
+                            NewsFeedSource("RFI", "https://www.rfi.fr/en/rss", "news"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/france/rss", "news"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                        )
+                    }
+                    "jp" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat0.xml", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat0.xml", "news"),
+                            NewsFeedSource("The Japan Times", "https://www.japantimes.co.jp/feed/", "news"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                        )
+                    }
+                    "sg" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml", "news"),
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/singapore/rss.xml", "news"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                        )
+                    }
+                    "ae" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "news"),
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", "world"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/middleeast/rss", "news")
+                        )
+                    }
+                    "br" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "news"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/brazil/rss", "news"),
+                            NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "world")
+                        )
+                    }
                     else -> when (normCat) {
                         "sports" -> listOf(
                             NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
@@ -1505,10 +1568,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         else -> listOf(
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/rss.xml", "news"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/rss", "news"),
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world"),
                             NewsFeedSource("ABC News", "https://abcnews.go.com/abcnews/topstories", "news"),
+                            NewsFeedSource("CBS News", "https://www.cbsnews.com/latest/rss/main", "news"),
                             NewsFeedSource("CNN", "http://rss.cnn.com/rss/cnn_topstories.rss", "news"),
                             NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "news"),
                             NewsFeedSource("NPR", "https://feeds.npr.org/1001/rss.xml", "news"),
+                            NewsFeedSource("Deutsche Welle", "https://rss.dw.com/xml/rss-en-all", "world"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech")
                         )
                     }
@@ -14642,6 +14709,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val topLp = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
             val bottomLp = binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams
+            topLp?.height = 0
+            bottomLp?.height = 0
             topLp?.weight = 1.0f
             bottomLp?.weight = 1.0f
             binding.tabContainer.layoutParams = topLp
@@ -14691,40 +14760,47 @@ open class MediaHubActivity : AppCompatActivity() {
                 Toast.makeText(this, "Decks Swapped", Toast.LENGTH_SHORT).show()
             }
 
+            var pendingSplitWeightTop = 0.5f
             binding.splitDivider.setOnTouchListener { v, event ->
+                val containerH = binding.dualDeckContainer.height.toFloat()
+                val dividerH = binding.splitDivider.height.toFloat()
+                val availH = containerH - dividerH
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
                         binding.swipeRefreshLayout.isEnabled = false
+                        val curTopH = binding.tabContainer.height.toFloat()
+                        pendingSplitWeightTop = if (availH > 0f) (curTopH / availH).coerceIn(0.15f, 0.85f) else 0.5f
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
-                        val containerH = binding.dualDeckContainer.height.toFloat()
-                        val dividerH = binding.splitDivider.height.toFloat()
-                        val availH = containerH - dividerH
                         if (availH > 200f) {
                             val loc = IntArray(2)
                             binding.dualDeckContainer.getLocationOnScreen(loc)
-                            val relativeY = (event.rawY - loc[1] - (dividerH * 0.5f)).coerceIn(availH * 0.15f, availH * 0.85f)
-                            val weightTop = relativeY / availH
-                            val weightBottom = 1.0f - weightTop
-
-                            val pTop = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
-                            val pBottom = binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams
-                            if (pTop != null && pBottom != null) {
-                                pTop.weight = weightTop
-                                pBottom.weight = weightBottom
-                                binding.tabContainer.layoutParams = pTop
-                                binding.tabContainerSecondary.layoutParams = pBottom
-                                binding.dualDeckContainer.requestLayout()
-                            }
+                            val targetTopH = (event.rawY - loc[1] - (dividerH * 0.5f)).coerceIn(availH * 0.15f, availH * 0.85f)
+                            pendingSplitWeightTop = targetTopH / availH
+                            val currentDividerTop = binding.tabContainer.height.toFloat()
+                            binding.splitDivider.translationY = targetTopH - currentDividerTop
                         }
                         true
                     }
-                    else -> {
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         v.parent?.requestDisallowInterceptTouchEvent(false)
+                        binding.splitDivider.translationY = 0f
+                        val pTop = binding.tabContainer.layoutParams as? LinearLayout.LayoutParams
+                        val pBottom = binding.tabContainerSecondary.layoutParams as? LinearLayout.LayoutParams
+                        if (pTop != null && pBottom != null) {
+                            pTop.height = 0
+                            pBottom.height = 0
+                            pTop.weight = pendingSplitWeightTop
+                            pBottom.weight = 1.0f - pendingSplitWeightTop
+                            binding.tabContainer.layoutParams = pTop
+                            binding.tabContainerSecondary.layoutParams = pBottom
+                            binding.dualDeckContainer.requestLayout()
+                        }
                         true
                     }
+                    else -> false
                 }
             }
 
@@ -16811,6 +16887,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 }
                 container.addView(visualMediaSlot)
+                val bottomVisualSlot = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (6 * density).toInt()
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }
 
                 val qModeLower = question.lowercase(Locale.ROOT)
                 val ansHeadLower = answer.take(220).lowercase(Locale.ROOT)
@@ -16891,7 +16977,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 var imgStripScrollRef: HorizontalScrollView? = null
                 if (imgCandidates.isNotEmpty() || isExplicitVisualStripQuery) {
                     val imgStripScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                        visibility = View.VISIBLE
+                        visibility = View.GONE
                         isHorizontalScrollBarEnabled = false
                         overScrollMode = View.OVER_SCROLL_NEVER
                         layoutParams = LinearLayout.LayoutParams(
@@ -16906,18 +16992,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     val imgStripRow = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                    }
-                    repeat(2) {
-                        val skelCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                            radius = 14 * density
-                            cardElevation = 0f
-                            setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                            layoutParams = LinearLayout.LayoutParams((204 * density).toInt(), (140 * density).toInt()).apply {
-                                marginEnd = (10 * density).toInt()
-                            }
-                            alpha = 0.55f
-                        }
-                        imgStripRow.addView(skelCard)
                     }
                     imgStripScroll.addView(imgStripRow)
                     visualMediaSlot.addView(imgStripScroll)
@@ -17044,11 +17118,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 // If other visual cards (e.g. YouTube/verified badges) exist above the answer,
                                 // move the image strip below the answer body for a cleaner editorial layout.
-                                val hasTopVisuals = verifiedBadgeScroll != null || visualMediaSlot.childCount > 2
+                                val hasTopVisuals = verifiedBadges.isNotEmpty() || visualMediaSlot.childCount > 1
                                 if (hasTopVisuals && imgStripScroll.parent !== bottomVisualSlot) {
                                     (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
                                     bottomVisualSlot.addView(imgStripScroll)
                                 }
+                                imgStripScroll.visibility = View.VISIBLE
                                 imgStripRow.removeAllViews()
                                 imgStripScroll.visibility = View.VISIBLE
                                 for ((bmp, dom, targetUrl) in loadedCards) {
@@ -18188,16 +18263,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val bottomVisualSlot = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (6 * density).toInt()
-                        bottomMargin = (4 * density).toInt()
-                    }
-                }
                 container.addView(bottomVisualSlot)
                 container.addView(actionRow)
 
@@ -18617,54 +18682,91 @@ open class MediaHubActivity : AppCompatActivity() {
                     attachmentLabel = attachedLabel ?: "Attached Image"
                 )
 
-                // Clean thinking indicator
+                // Premium animated thinking indicator (breathing emblem + 3-bar phase wave + status sweep)
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, (4 * density).toInt(), 0, (8 * density).toInt())
+                    setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
                 }
 
                 val thinkingLogo = ImageView(this@MediaHubActivity).apply {
                     val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                     setImageResource(currentAiLogo)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
+                        marginEnd = (10 * density).toInt()
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
-                val thinkingTv = TextView(this@MediaHubActivity).apply {
-                    text = "Thinking..."
-                    setTextColor(Color.parseColor("#94A3B8"))
-                    textSize = 13.5f
+                val waveRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (16 * density).toInt()).apply {
+                        marginEnd = (10 * density).toInt()
+                    }
+                }
+                val barColors = listOf("#6366F1", "#818CF8", "#38BDF8")
+                val waveAnims = barColors.mapIndexed { idx, hex ->
+                    val bar = View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), (14 * density).toInt()).apply {
+                            marginEnd = (3 * density).toInt()
+                        }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(Color.parseColor(hex))
+                            cornerRadius = 2f * density
+                        }
+                    }
+                    waveRow.addView(bar)
+                    android.animation.ObjectAnimator.ofFloat(bar, "scaleY", 0.32f, 1.0f).apply {
+                        duration = 520L
+                        startDelay = idx * 140L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                        start()
+                    }
                 }
 
-                val pulseAnim = android.animation.ObjectAnimator.ofFloat(thinkingLogo, "alpha", 1f, 0.35f).apply {
-                    duration = 650L
+                val thinkingTv = TextView(this@MediaHubActivity).apply {
+                    text = "Analyzing..."
+                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
+                    textSize = 13.5f
+                    setTypeface(null, Typeface.BOLD)
+                }
+
+                val pulseAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                    thinkingLogo,
+                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.55f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.88f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.88f)
+                ).apply {
+                    duration = 700L
                     repeatMode = android.animation.ValueAnimator.REVERSE
                     repeatCount = android.animation.ValueAnimator.INFINITE
                     start()
                 }
-                val statusStages = listOf("Thinking...", "Searching live web...", "Verifying sources...", "Writing answer...")
+                val statusStages = listOf("Analyzing...", "Searching live web...", "Verifying sources...", "Synthesizing answer...")
                 var stageIdx = 0
                 val stageHandler = Handler(Looper.getMainLooper())
                 lateinit var stageRunnable: Runnable
                 stageRunnable = Runnable {
                     if (thinkingRow.parent == null || !sheetDialog.isShowing) {
                         pulseAnim.cancel()
+                        waveAnims.forEach { it.cancel() }
                         return@Runnable
                     }
                     stageIdx = (stageIdx + 1) % statusStages.size
-                    thinkingTv.animate().alpha(0.3f).setDuration(120L).withEndAction {
+                    thinkingTv.animate().alpha(0.25f).setDuration(140L).withEndAction {
                         thinkingTv.text = statusStages[stageIdx]
-                        thinkingTv.animate().alpha(1f).setDuration(160L).start()
+                        thinkingTv.animate().alpha(1f).setDuration(180L).start()
                     }.start()
                     stageHandler.postDelayed(stageRunnable, 1300L)
                 }
                 stageHandler.postDelayed(stageRunnable, 1100L)
 
                 thinkingRow.addView(thinkingLogo)
+                thinkingRow.addView(waveRow)
                 thinkingRow.addView(thinkingTv)
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
@@ -22651,10 +22753,19 @@ open class MediaHubActivity : AppCompatActivity() {
             webView.evaluateJavascript("if (typeof window.renderHomeLiveSports === 'function') window.renderHomeLiveSports([]);", null)
             return
         }
+        val hasExplicitHomeSelection = prefs.contains("fokk_home_sports_leagues")
         val selectedKeys = prefs.getStringSet("fokk_home_sports_leagues", null)
             ?: prefs.getStringSet("fokk_custom_sports_leagues", setOf("epl", "ucl", "nba", "f1"))
             ?: setOf("epl", "ucl", "nba", "f1")
-        val targetLeagues = sportsLeaguesCatalog.filter { it.first in selectedKeys }.ifEmpty { sportsLeaguesCatalog.take(4) }
+        val targetLeagues = if (hasExplicitHomeSelection) {
+            sportsLeaguesCatalog.filter { it.first in selectedKeys }
+        } else {
+            sportsLeaguesCatalog.filter { it.first in selectedKeys }.ifEmpty { sportsLeaguesCatalog.take(4) }
+        }
+        if (targetLeagues.isEmpty()) {
+            webView.evaluateJavascript("if (typeof window.renderHomeLiveSports === 'function') window.renderHomeLiveSports([]);", null)
+            return
+        }
 
         val cachedJson = prefs.getString("fokk_cached_home_live_sports", null)
         if (!cachedJson.isNullOrBlank()) {
@@ -25579,41 +25690,57 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Triple("https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "ESPNcricinfo", "espncricinfo.com"),
                                         Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.skysports.com/rss/12123", "Sky Sports", "skysports.com"),
+                                        Triple("https://www.theguardian.com/sport/cricket/rss", "The Guardian", "theguardian.com"),
+                                        Triple("https://feeds.feedburner.com/ndtvsports-cricket", "NDTV Sports", "sports.ndtv.com"),
                                         Triple("https://news.google.com/rss/search?q=international+cricket+match+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "espncricinfo.com")
                                     )
                                     "ipl" -> listOf(
-                                        Triple("https://news.google.com/rss/search?q=IPL+cricket+auction+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "iplt20.com"),
+                                        Triple("https://news.google.com/rss/search?q=IPL+cricket+news&hl=en-IN&gl=IN&ceid=IN:en", "Google", "iplt20.com"),
                                         Triple("https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "ESPNcricinfo", "espncricinfo.com"),
-                                        Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk")
+                                        Triple("https://feeds.bbci.co.uk/sport/cricket/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://feeds.feedburner.com/ndtvsports-cricket", "NDTV Sports", "sports.ndtv.com"),
+                                        Triple("https://www.thehindu.com/sport/cricket/feeder/default.rss", "The Hindu", "thehindu.com")
                                     )
                                     "epl", "ucl", "laliga", "seriea", "bundesliga", "ligue1" -> {
                                         val q = Uri.encode("${activeLeagues[idx].second} football news")
                                         listOf(
                                             Triple("https://feeds.bbci.co.uk/sport/football/rss.xml", "BBC Sport", "bbc.co.uk"),
                                             Triple("https://www.skysports.com/rss/12040", "Sky Sports", "skysports.com"),
+                                            Triple("https://www.theguardian.com/football/rss", "The Guardian", "theguardian.com"),
+                                            Triple("https://www.espn.com/espn/rss/soccer/news", "ESPN", "espn.com"),
                                             Triple("https://news.google.com/rss/search?q=$q&hl=en-GB&gl=GB&ceid=GB:en", "Google", "bbc.co.uk")
                                         )
                                     }
                                     "f1" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/formula1/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.skysports.com/rss/12433", "Sky Sports", "skysports.com"),
+                                        Triple("https://www.autosport.com/rss/f1/news/", "Autosport", "autosport.com"),
+                                        Triple("https://www.theguardian.com/sport/formulaone/rss", "The Guardian", "theguardian.com"),
                                         Triple("https://news.google.com/rss/search?q=Formula+1+F1+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "formula1.com")
                                     )
                                     "atp" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/tennis/rss.xml", "BBC Sport", "bbc.co.uk"),
                                         Triple("https://www.skysports.com/rss/12110", "Sky Sports", "skysports.com"),
+                                        Triple("https://www.theguardian.com/sport/tennis/rss", "The Guardian", "theguardian.com"),
+                                        Triple("https://www.espn.com/espn/rss/tennis/news", "ESPN", "espn.com"),
                                         Triple("https://news.google.com/rss/search?q=ATP+Tennis+news&hl=en-GB&gl=GB&ceid=GB:en", "Google", "atptour.com")
                                     )
                                     "nba" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/basketball/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.espn.com/espn/rss/nba/news", "ESPN", "espn.com"),
+                                        Triple("https://sports.yahoo.com/nba/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
                                         Triple("https://news.google.com/rss/search?q=NBA+basketball+news&hl=en-US&gl=US&ceid=US:en", "Google", "nba.com")
                                     )
                                     "nfl" -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/american-football/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.espn.com/espn/rss/nfl/news", "ESPN", "espn.com"),
+                                        Triple("https://sports.yahoo.com/nfl/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
                                         Triple("https://news.google.com/rss/search?q=NFL+football+news&hl=en-US&gl=US&ceid=US:en", "Google", "nfl.com")
                                     )
                                     else -> listOf(
                                         Triple("https://feeds.bbci.co.uk/sport/baseball/rss.xml", "BBC Sport", "bbc.co.uk"),
+                                        Triple("https://www.espn.com/espn/rss/mlb/news", "ESPN", "espn.com"),
+                                        Triple("https://sports.yahoo.com/mlb/rss.xml", "Yahoo Sports", "sports.yahoo.com"),
                                         Triple("https://news.google.com/rss/search?q=${Uri.encode(activeLeagues[idx].second + " news")}&hl=en-US&gl=US&ceid=US:en", "Google", "espn.com")
                                     )
                                 }
@@ -26132,33 +26259,47 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         customizeBtn.setOnClickListener {
-            val saved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+            val homeSaved = prefs.getStringSet("fokk_home_sports_leagues", null)
+                ?: prefs.getStringSet(prefKeySports, defaultKeys)
+                ?: defaultKeys
             val names = allLeagues.map { it.second }.toTypedArray()
-            val checked = allLeagues.map { it.first in saved }.toBooleanArray()
+            val homeChecked = allLeagues.map { it.first in homeSaved }.toBooleanArray()
             AlertDialog.Builder(this)
-                .setTitle("Scoreboard & Home Live Leagues")
-                .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-                    checked[which] = isChecked
+                .setTitle("Home Page Sports (Toggle Each Sport)")
+                .setMultiChoiceItems(names, homeChecked) { _, which, isChecked ->
+                    homeChecked[which] = isChecked
                 }
-                .setNeutralButton("Home Live: ${if (prefs.getBoolean("fokk_home_live_sports_enabled", true)) "ON" else "OFF"}") { _, _ ->
-                    val next = !prefs.getBoolean("fokk_home_live_sports_enabled", true)
-                    prefs.edit().putBoolean("fokk_home_live_sports_enabled", next).apply()
-                    Toast.makeText(this, if (next) "Home Page Live Sports: ON" else "Home Page Live Sports: OFF", Toast.LENGTH_SHORT).show()
-                    if (isHomePageUrl(activeWebView?.url)) pushHomeLiveSportsToWebView(activeWebView)
+                .setNeutralButton("Sports Hub Tabs") { _, _ ->
+                    val hubSaved = prefs.getStringSet(prefKeySports, defaultKeys).orEmpty()
+                    val hubChecked = allLeagues.map { it.first in hubSaved }.toBooleanArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Sports Hub Leagues")
+                        .setMultiChoiceItems(names, hubChecked) { _, w, c -> hubChecked[w] = c }
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Save") { _, _ ->
+                            val chosen = allLeagues.filterIndexed { idx, _ -> hubChecked[idx] }.map { it.first }.toSet()
+                            if (chosen.isEmpty()) {
+                                Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
+                                return@setPositiveButton
+                            }
+                            prefs.edit().putStringSet(prefKeySports, chosen).apply()
+                            activeLeagues = allLeagues.filter { it.first in chosen }
+                            rebuildTabsAndLoad()
+                        }
+                        .show()
                 }
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Save") { _, _ ->
-                    val chosen = allLeagues.filterIndexed { idx, _ -> checked[idx] }.map { it.first }.toSet()
-                    if (chosen.isEmpty()) {
-                        Toast.makeText(this, "Select at least one sport", Toast.LENGTH_SHORT).show()
-                        return@setPositiveButton
-                    }
+                    val chosenHome = allLeagues.filterIndexed { idx, _ -> homeChecked[idx] }.map { it.first }.toSet()
                     prefs.edit()
-                        .putStringSet(prefKeySports, chosen)
-                        .putStringSet("fokk_home_sports_leagues", chosen)
+                        .putBoolean("fokk_home_live_sports_enabled", chosenHome.isNotEmpty())
+                        .putStringSet("fokk_home_sports_leagues", chosenHome)
                         .apply()
-                    activeLeagues = allLeagues.filter { it.first in chosen }
-                    rebuildTabsAndLoad()
+                    Toast.makeText(
+                        this,
+                        if (chosenHome.isEmpty()) "Home Page Sports hidden" else "Home Page Sports updated (${chosenHome.size})",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     if (isHomePageUrl(activeWebView?.url)) pushHomeLiveSportsToWebView(activeWebView)
                 }
                 .show()
