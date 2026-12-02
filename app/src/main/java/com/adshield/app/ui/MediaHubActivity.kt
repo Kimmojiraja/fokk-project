@@ -16912,6 +16912,41 @@ open class MediaHubActivity : AppCompatActivity() {
                         bottomMargin = (4 * density).toInt()
                     }
                 }
+                val aTv = TextView(this@MediaHubActivity).apply {
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                    textSize = 14.5f
+                    setLineSpacing(4 * density, 1f)
+                    setTextIsSelectable(true)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    highlightColor = Color.TRANSPARENT
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                }
+                val aTvBottom = TextView(this@MediaHubActivity).apply {
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                    textSize = 14.5f
+                    setLineSpacing(4 * density, 1f)
+                    setTextIsSelectable(true)
+                    movementMethod = LinkMovementMethod.getInstance()
+                    highlightColor = Color.TRANSPARENT
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (10 * density).toInt() }
+                }
+                val middleVisualSlot = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (8 * density).toInt()
+                    }
+                }
 
                 val qModeLower = question.lowercase(Locale.ROOT)
                 val ansHeadLower = answer.take(220).lowercase(Locale.ROOT)
@@ -17210,41 +17245,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // 2.9 Crisp Answer TextView with Clickable Inline Citations & Clean Typographic Rhythm
-                val aTv = TextView(this@MediaHubActivity).apply {
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
-                    textSize = 14.5f
-                    setLineSpacing(4 * density, 1f)
-                    setTextIsSelectable(true)
-                    movementMethod = LinkMovementMethod.getInstance()
-                    highlightColor = Color.TRANSPARENT
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (10 * density).toInt() }
-                }
-                val aTvBottom = TextView(this@MediaHubActivity).apply {
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
-                    textSize = 14.5f
-                    setLineSpacing(4 * density, 1f)
-                    setTextIsSelectable(true)
-                    movementMethod = LinkMovementMethod.getInstance()
-                    highlightColor = Color.TRANSPARENT
-                    visibility = View.GONE
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (10 * density).toInt() }
-                }
-                val middleVisualSlot = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (4 * density).toInt()
-                        bottomMargin = (8 * density).toInt()
-                    }
-                }
                 container.addView(aTv)
                 container.addView(middleVisualSlot)
                 container.addView(aTvBottom)
