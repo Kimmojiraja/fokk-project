@@ -363,6 +363,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
     private val aiChatSessions = LinkedHashMap<String, AiChatSession>()
+    private val aiInlineBitmapCache = object : android.util.LruCache<String, Bitmap>(36) {}
+    private val aiResolvedImageUrlCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var aiChatSessionsRestored = false
     private var lastChatSessionLeftForSource: AiChatSession? = null
     private var pendingAiReturnState: AiSourceReturnState? = null
@@ -15989,8 +15991,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             imgCandidates.map { src ->
                                 async {
                                     runCatching {
-                                        var imgUrl = ""
-                                        if (src.domain.contains("wikipedia.org", ignoreCase = true)) {
+                                        val cachedBmp = aiInlineBitmapCache.get(src.url)
+                                        if (cachedBmp != null && !cachedBmp.isRecycled) {
+                                            return@async Triple(cachedBmp, src.domain.removePrefix("www."), src.url)
+                                        }
+                                        var imgUrl = aiResolvedImageUrlCache[src.url].orEmpty()
+                                        if (imgUrl.isBlank() && src.domain.contains("wikipedia.org", ignoreCase = true)) {
                                             val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
                                             val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pithumbsize=420&format=json"
                                             val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
@@ -16002,7 +16008,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val pages = runCatching { JSONObject(body).optJSONObject("query")?.optJSONObject("pages") }.getOrNull()
                                             val fk = pages?.keys()?.asSequence()?.firstOrNull()
                                             if (fk != null) imgUrl = pages.optJSONObject(fk)?.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                        } else if (src.url.startsWith("http")) {
+                                        } else if (imgUrl.isBlank() && src.url.startsWith("http")) {
                                             val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
                                                 setRequestProperty("User-Agent", "Mozilla/5.0")
                                                 connectTimeout = 2000; readTimeout = 2000
@@ -16020,6 +16026,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             imgUrl = m?.groupValues?.getOrNull(1).orEmpty()
                                         }
                                         if (imgUrl.startsWith("http")) {
+                                            aiResolvedImageUrlCache[src.url] = imgUrl
                                             val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
                                                 setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                                 connectTimeout = 2400; readTimeout = 2400
@@ -16041,7 +16048,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         }
                                                     }
                                                 }
-                                                if (hasVariance) Triple(bmp, src.domain.removePrefix("www."), src.url) else null
+                                                if (hasVariance) {
+                                                    aiInlineBitmapCache.put(src.url, bmp)
+                                                    Triple(bmp, src.domain.removePrefix("www."), src.url)
+                                                } else null
                                             } else null
                                         } else null
                                     }.getOrNull()
@@ -16302,6 +16312,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     val spanned = formatMarkdownToSpanned(text)
                     val ssb = SpannableStringBuilder(spanned)
                     val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java).toList()
+                    // Deduplicate inline citations: show each source publisher pill at most ONCE per answer
+                    val seenSourceKeys = mutableSetOf<String>()
+                    val firstCiteSpans = mutableSetOf<URLSpan>()
+                    for (span in citedUrls) {
+                        val h = span.url ?: continue
+                        if (h.startsWith("fokkcite://")) {
+                            val idx = (h.removePrefix("fokkcite://").toIntOrNull() ?: 1) - 1
+                            val src = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
+                            val key = src?.domain?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: "idx_$idx"
+                            if (seenSourceKeys.add(key)) firstCiteSpans.add(span)
+                        }
+                    }
                     for (urlSpan in citedUrls.reversed()) {
                         val href = urlSpan.url ?: continue
                         val start = ssb.getSpanStart(urlSpan)
@@ -16313,15 +16335,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            if (citedSource != null) {
+                            if (citedSource != null && urlSpan in firstCiteSpans) {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
                                 ).take(14)
                                 val pillDisplay = " $pubLabel "
                                 ssb.replace(start, end, pillDisplay)
                                 val newEnd = start + pillDisplay.length
-                                val pillBg = Color.parseColor(if (isLight) "#E0F2FE" else "#172554")
-                                val pillFg = Color.parseColor(if (isLight) "#0284C7" else "#60A5FA")
+                                val pillBg = Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E")
+                                val pillFg = Color.parseColor(if (isLight) "#0284C7" else "#7BA7D7")
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
@@ -16693,13 +16715,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
 
                                         val bmp = if (artUrl.startsWith("http")) {
-                                            runCatching {
+                                            aiInlineBitmapCache.get(artUrl)?.takeIf { !it.isRecycled } ?: runCatching {
                                                 val ic = (java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection).apply {
                                                     setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                                     connectTimeout = 2200; readTimeout = 2200
                                                 }
                                                 val decoded = android.graphics.BitmapFactory.decodeStream(ic.inputStream)
                                                 ic.disconnect()
+                                                if (decoded != null) aiInlineBitmapCache.put(artUrl, decoded)
                                                 decoded
                                             }.getOrNull()
                                         } else null
