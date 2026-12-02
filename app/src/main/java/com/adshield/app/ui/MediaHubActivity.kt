@@ -16237,7 +16237,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     })
 
                     val excerptText = src.snippet.trim().ifBlank { "Tap Open Full Page below to read this source directly." }
-                    val excerptScroll = ScrollView(this@MediaHubActivity).apply {
+                    val excerptScroll = android.widget.ScrollView(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
