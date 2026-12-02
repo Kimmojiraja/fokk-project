@@ -158,7 +158,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="FOKK VEIL PRO"
+            android:text="FOKK VEIL ROUTES"
             android:textColor="#64748B"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -211,7 +211,8 @@
                         android:text="PRO"
                         android:textColor="#38BDF8"
                         android:textSize="9.5sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
@@ -285,7 +286,8 @@
                         android:text="PRO"
                         android:textColor="#38BDF8"
                         android:textSize="9.5sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
@@ -359,7 +361,8 @@
                         android:text="PRO"
                         android:textColor="#38BDF8"
                         android:textSize="9.5sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView
@@ -472,7 +475,8 @@
                         android:text="PRO"
                         android:textColor="#38BDF8"
                         android:textSize="9.5sp"
-                        android:textStyle="bold" />
+                        android:textStyle="bold"
+                        android:visibility="gone" />
                 </LinearLayout>
 
                 <TextView

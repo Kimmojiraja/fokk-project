@@ -263,7 +263,6 @@ object VpnEngine {
     }
 
     fun isStealthModeEnabled(context: Context): Boolean {
-        if (!isProModeEnabled(context)) return false
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_STEALTH_MODE, true)
     }
@@ -271,11 +270,10 @@ object VpnEngine {
     fun setStealthModeEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_STEALTH_MODE, enabled).apply()
-        FokkStealthMode.isEnabled = enabled && isProModeEnabled(context)
+        FokkStealthMode.isEnabled = enabled
     }
 
     fun isGhostDnsEnabled(context: Context): Boolean {
-        if (!isProModeEnabled(context)) return false
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         return prefs.getBoolean(KEY_GHOST_DNS, true)
     }
@@ -283,15 +281,14 @@ object VpnEngine {
     fun setGhostDnsEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_GHOST_DNS, enabled).apply()
-        FokkGhostDns.isEnabled = enabled && isProModeEnabled(context)
+        FokkGhostDns.isEnabled = enabled
     }
 
     fun syncProEngines(context: Context) {
-        val isPro = isProModeEnabled(context)
-        FokkTunnelEngine.isProMode = isPro
-        FokkGhostDns.isEnabled = isPro && isGhostDnsEnabled(context)
-        FokkCanaryShield.isEnabled = isPro
-        FokkStealthMode.isEnabled = isPro && isStealthModeEnabled(context)
+        FokkTunnelEngine.isProMode = true
+        FokkGhostDns.isEnabled = isGhostDnsEnabled(context)
+        FokkCanaryShield.isEnabled = true
+        FokkStealthMode.isEnabled = isStealthModeEnabled(context)
     }
 
     fun getRegionDisplayName(code: String): String = when (code) {
@@ -432,10 +429,10 @@ object VpnEngine {
     enum class VpnMode(val id: String, val title: String, val defaultProxy: String) {
         OFF("off", "Direct Connection", ""),
         SMART_CLOAK("smart_cloak", "Fokk Smart-Cloak (Free · DoH + SNI Shield)", ""),
-        FAST("fast", "Fokk Veil Pro (Veil Auto)", ""),
-        TOR("tor", "Fokk Veil Pro (Veil Auto)", ""),
-        RELAY("relay", "Fokk Veil Pro (Veil Auto)", ""),
-        CUSTOM("custom", "Fokk Veil Pro Trusted Route", "")
+        FAST("fast", "Fokk Veil (Auto)", ""),
+        TOR("tor", "Fokk Veil (Auto)", ""),
+        RELAY("relay", "Fokk Veil (Auto)", ""),
+        CUSTOM("custom", "Fokk Veil Trusted Route", "")
     }
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -741,7 +738,7 @@ object VpnEngine {
                         FokkTunnelEngine.configureHomeBase(hbHost, hbPort, hbToken)
                     }
 
-                    FokkTunnelEngine.isProMode = isProModeEnabled(context)
+                    FokkTunnelEngine.isProMode = true
                     FokkTunnelEngine.start(context, region)
                     // Wait up to 2 s for the tunnel to bind a port
                     val deadline = System.currentTimeMillis() + 2_000
@@ -761,10 +758,10 @@ object VpnEngine {
                         VpnMode.CUSTOM -> when (region) {
                             "HOME_BASE" -> "Fokk Home-Base Active · Relaying through paired Desktop PC."
                             "EDGE" -> "Fokk Oblivious Edge Active · 300+ Global Cities (RFC 9458)."
-                            else -> "Fokk Mesh Pro Active ($regionLabel) · Live Verified Relay Routing."
+                            else -> "Fokk Veil Active ($regionLabel) · Live Verified Relay Routing."
                         }
                         else ->
-                            "Fokk Mesh Pro Active ($regionLabel) · Dual-Hop Oblivious Relay Routing."
+                            "Fokk Veil Active ($regionLabel) · Dual-Hop Oblivious Relay Routing."
                     }
                 }
 

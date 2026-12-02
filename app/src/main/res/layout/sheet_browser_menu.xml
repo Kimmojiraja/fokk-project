@@ -217,6 +217,67 @@
             </LinearLayout>
         </FrameLayout>
 
+        <!-- FOKK EPOCH HERO CARD (slightly narrower & sleeker, distinct emerald-obsidian tone) -->
+        <FrameLayout
+            android:id="@+id/btnMenuFokkEpoch"
+            android:layout_width="match_parent"
+            android:layout_height="76dp"
+            android:layout_marginHorizontal="6dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/bg_menu_epoch_hero"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground">
+
+            <ImageView
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="10dp"
+                android:src="@drawable/ic_fokk_epoch_watermark"
+                android:alpha="0.22"
+                android:scaleType="fitCenter"
+                android:contentDescription="" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:orientation="vertical"
+                android:paddingHorizontal="18dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FOKK EPOCH"
+                    android:textColor="#99F6E4"
+                    android:textSize="9.5sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.1" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Fokk Epoch"
+                    android:textColor="#FFFFFF"
+                    android:textSize="16.5sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="-0.01"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/textMenuEpochSub"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:text="Snapshots &amp; live monitors"
+                    android:textColor="#CCFBF1"
+                    android:textSize="11.5sp"
+                    android:maxLines="1" />
+            </LinearLayout>
+        </FrameLayout>
+
         <!-- FOKK MESH + SHIELD 2-COLUMN CARDS -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -369,97 +430,7 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- READER + NIGHT PILL ROW -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="10dp"
-            android:orientation="horizontal">
-
-            <!-- Reader Mode -->
-            <LinearLayout
-                android:id="@+id/btnMenuQuickReader"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="4dp"
-                android:background="@drawable/bg_menu_grid_item"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_reader"
-                    app:tint="#8B95A5" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="Reader"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickReaderStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Off"
-                    android:textColor="#9CA3AF"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <!-- Night Mode / Theme -->
-            <LinearLayout
-                android:id="@+id/btnMenuQuickNight"
-                android:layout_width="0dp"
-                android:layout_height="44dp"
-                android:layout_weight="1"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_menu_grid_item"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="12dp">
-
-                <ImageView
-                    android:id="@+id/imgMenuNightIcon"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_menu_crescent_moon"
-                    app:tint="#8B95A5" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickNightTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="Night"
-                    android:textColor="@color/text_primary"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold"
-                    android:maxLines="1" />
-
-                <TextView
-                    android:id="@+id/textMenuQuickNightStatus"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Off"
-                    android:textColor="#7D8594"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- MENU SEARCH BAR (placed after Reader + Night buttons) -->
+        <!-- MENU SEARCH BAR -->
         <LinearLayout
             android:id="@+id/layoutMenuSearchBar"
             android:layout_width="match_parent"
@@ -905,6 +876,96 @@
                         android:maxLines="2" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Essentials Row 4: Reader + Night Mode -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:orientation="horizontal">
+
+                <!-- Reader Mode -->
+                <LinearLayout
+                    android:id="@+id/btnMenuQuickReader"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="4dp"
+                    android:background="@drawable/bg_menu_grid_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
+
+                    <ImageView
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:src="@drawable/ic_reader"
+                        app:tint="#8B95A5" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="Reader"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickReaderStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Off"
+                        android:textColor="#9CA3AF"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <!-- Night Mode / Theme -->
+                <LinearLayout
+                    android:id="@+id/btnMenuQuickNight"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/bg_menu_grid_item"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="12dp">
+
+                    <ImageView
+                        android:id="@+id/imgMenuNightIcon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:src="@drawable/ic_menu_crescent_moon"
+                        app:tint="#8B95A5" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickNightTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="Night"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12.5sp"
+                        android:textStyle="bold"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/textMenuQuickNightStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Off"
+                        android:textColor="#7D8594"
+                        android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
 
         <!-- SMALL "MORE" BUTTON WITH ARROW — opens Pro Suite when clicked -->
@@ -1052,14 +1113,14 @@
 
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#1E2430" />
 
-                <!-- Row 2: Fokk Summary | AI Defuser -->
+                <!-- Row 2: Listen Queue | AI Defuser -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
                     android:orientation="horizontal">
 
                     <LinearLayout
-                        android:id="@+id/btnToolAiSummary"
+                        android:id="@+id/btnToolListenLater"
                         android:layout_width="0dp"
                         android:layout_height="match_parent"
                         android:layout_weight="1"
@@ -1073,14 +1134,14 @@
                         <ImageView
                             android:layout_width="18dp"
                             android:layout_height="18dp"
-                            android:src="@drawable/ic_sparkles"
+                            android:src="@drawable/ic_audio_wave"
                             app:tint="#818CF8" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
-                            android:text="Fokk Summary"
+                            android:text="Listen Queue"
                             android:textColor="@color/text_primary"
                             android:textSize="12.5sp"
                             android:maxLines="1"
@@ -1344,75 +1405,6 @@
                             android:scaleY="0.65"
                             app:thumbTint="#FFFFFF"
                             app:trackTint="#3F3F46" />
-                    </LinearLayout>
-                </LinearLayout>
-
-                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#1E2430" />
-
-                <!-- Row 6: Watch Page | Listen Queue -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:id="@+id/btnToolWatchPage"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="14dp">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:src="@drawable/ic_notifications"
-                            app:tint="#818CF8" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:text="Watch Page"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-                    </LinearLayout>
-
-                    <View android:layout_width="1dp" android:layout_height="match_parent" android:background="#1E2430" />
-
-                    <LinearLayout
-                        android:id="@+id/btnToolListenLater"
-                        android:layout_width="0dp"
-                        android:layout_height="match_parent"
-                        android:layout_weight="1"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="14dp">
-
-                        <ImageView
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
-                            android:src="@drawable/ic_audio_wave"
-                            app:tint="#818CF8" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginStart="10dp"
-                            android:text="Listen Queue"
-                            android:textColor="@color/text_primary"
-                            android:textSize="12.5sp"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

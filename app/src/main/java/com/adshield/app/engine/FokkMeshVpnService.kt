@@ -89,8 +89,7 @@ class FokkMeshVpnService : VpnService() {
         if (!isStarting.compareAndSet(false, true)) return
 
         try {
-            val isPro = VpnEngine.isProModeEnabled(this)
-            FokkTunnelEngine.isProMode = isPro
+            FokkTunnelEngine.isProMode = true
             FokkTunnelEngine.start(this, region)
             val deadline = System.currentTimeMillis() + 2_000
             while (FokkTunnelEngine.localPort <= 0 && System.currentTimeMillis() < deadline) {
@@ -386,7 +385,7 @@ class FokkMeshVpnService : VpnService() {
 
         return NotificationCompat.Builder(this, AdShieldApp.CHANNEL_ID_VPN)
             .setSmallIcon(R.drawable.ic_shield_check)
-            .setContentTitle("Fokk Mesh Pro · $regionLabel · Multi-hop Oblivious")
+            .setContentTitle("Fokk Veil · $regionLabel · Multi-hop Oblivious")
             .setContentText("Oblivious mesh routing active · DNS shielded · trackers blocked")
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
