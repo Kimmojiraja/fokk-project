@@ -317,8 +317,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val now = android.os.SystemClock.uptimeMillis()
         val current = activeBottomSheetDialog
         val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
-        // Only block rapid duplicate taps while the same sheet is actively showing (never block menu re-open)
-        if (tag != "menu" && isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
+        // Only block rapid duplicate taps while the same sheet is actively showing
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 400L) return false
         lastBottomSheetOpenTimestamp = now
         if (current != null && current.isShowing) {
             try { current.dismiss() } catch (_: Exception) {}
