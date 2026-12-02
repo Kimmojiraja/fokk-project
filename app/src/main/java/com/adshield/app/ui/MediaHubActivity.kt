@@ -13084,8 +13084,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
                 }.getOrDefault("")
                 if (text.length >= 120) {
-                    backgroundExecutor.execute {
-                        com.adshield.app.engine.FokkEpochStore.getInstance(this)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                             .saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
                     }
                 }
@@ -13154,7 +13154,7 @@ open class MediaHubActivity : AppCompatActivity() {
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(accentCol)
                 cornerRadius = 20f * d
             }
@@ -13189,7 +13189,7 @@ open class MediaHubActivity : AppCompatActivity() {
             textSize = 13.5f
             isSingleLine = true
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            background = GradientDrawable().apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
                 setStroke(dp(1), strokeCol)
                 cornerRadius = 12f * d
@@ -13205,7 +13205,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
                 cornerRadius = 12f * d
             }
@@ -13252,7 +13252,7 @@ open class MediaHubActivity : AppCompatActivity() {
             tabMonitors.text = "Monitors (${monitors.size})"
             tabSnapshots.text = "Snapshots (${snapshots.size})"
 
-            val selectedBg = GradientDrawable().apply {
+            val selectedBg = android.graphics.drawable.GradientDrawable().apply {
                 setColor(cardCol)
                 cornerRadius = 9f * d
             }
@@ -13282,7 +13282,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setOnClickListener {
                                 store.markMonitorRead(mon.id)
                                 dialog.dismiss()
-                                loadUrl(mon.url)
+                                loadUrlInActiveWebView(mon.url)
                             }
                         }
                         val topRow = LinearLayout(this).apply {
@@ -13305,7 +13305,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 textSize = 10.5f
                                 setTypeface(null, Typeface.BOLD)
                                 setPadding(dp(8), dp(2), dp(8), dp(2))
-                                background = GradientDrawable().apply {
+                                background = android.graphics.drawable.GradientDrawable().apply {
                                     setColor(accentSoftCol)
                                     cornerRadius = 8f * d
                                 }
@@ -13381,7 +13381,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setOnClickListener {
                                 showEpochSnapshotViewer(snap, onDeleted = { renderList() }, onOpenUrl = {
                                     dialog.dismiss()
-                                    loadUrl(snap.url)
+                                    loadUrlInActiveWebView(snap.url)
                                 })
                             }
                         }
