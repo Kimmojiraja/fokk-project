@@ -153,9 +153,9 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Fokk Pro — \$4.99 / month")
             .setMessage(
                 "Fokk Pro includes:\n\n" +
-                "• Browser privacy proxy routing\n" +
-                "• Advanced shield rules (blocklist+)\n" +
-                "• Priority updates & early access\n" +
+                "• Unlimited Fokk AI & real-time truth audits\n" +
+                "• Fokk Epoch: unlimited page monitors & snapshots\n" +
+                "• Epoch Pulse: live 3rd-party killer & bloat mute\n" +
                 "• Supports independent development\n\n" +
                 "Activate with your FOKK-PRO license key in Settings, or subscribe via GitHub Sponsors."
             )
