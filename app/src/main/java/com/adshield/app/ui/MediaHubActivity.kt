@@ -208,7 +208,8 @@ data class AiChatSession(
     val title: String,
     var summaryJson: String,
     var pageContext: String,
-    val turns: MutableList<AiChatTurn> = mutableListOf()
+    val turns: MutableList<AiChatTurn> = mutableListOf(),
+    val shownImageUrls: MutableSet<String> = mutableSetOf()
 )
 
 data class AiSourceReturnState(
@@ -13779,12 +13780,16 @@ open class MediaHubActivity : AppCompatActivity() {
         renderList()
         dialog.setContentView(root)
         dialog.setOnShowListener {
+            root.layoutParams = root.layoutParams?.apply {
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply {
-                    height = (resources.displayMetrics.heightPixels * 0.92).toInt()
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
                 }
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    maxHeight = resources.displayMetrics.heightPixels
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
@@ -13939,10 +13944,15 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val btnAskAiIcon = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setImageResource(R.drawable.ic_fokk_ai_logo)
             contentDescription = "Ask Fokk AI"
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isLight) "#4F46E5" else "#1E293B"))
+                if (!isLight) setStroke(dp(1), Color.parseColor("#334155"))
+            }
             setOnClickListener {
                 viewerDialog.dismiss()
                 onAskAi()
@@ -13959,12 +13969,16 @@ open class MediaHubActivity : AppCompatActivity() {
 
         viewerDialog.setContentView(root)
         viewerDialog.setOnShowListener {
+            root.layoutParams = root.layoutParams?.apply {
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             viewerDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply {
-                    height = (resources.displayMetrics.heightPixels * 0.90).toInt()
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
                 }
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    maxHeight = resources.displayMetrics.heightPixels
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
@@ -16913,11 +16927,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             imgCandidates.map { src ->
                                 async {
                                     runCatching {
+                                        if (!chatSession.shownImageUrls.add(src.url)) return@async null
                                         val cachedBmp = aiInlineBitmapCache.get(src.url)
                                         if (cachedBmp != null && !cachedBmp.isRecycled) {
                                             return@async Triple(cachedBmp, src.domain.removePrefix("www."), src.url)
                                         }
                                         var imgUrl = aiResolvedImageUrlCache[src.url].orEmpty()
+                                        if (imgUrl.isNotBlank() && !chatSession.shownImageUrls.add(imgUrl)) return@async null
                                         if (imgUrl.isBlank() && src.domain.contains("wikipedia.org", ignoreCase = true)) {
                                             val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
                                             val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pithumbsize=420&format=json"
@@ -17005,7 +17021,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (!mime.startsWith("image/jpeg") && !mime.startsWith("image/png") && !mime.startsWith("image/webp")) continue
                                     val thumbUrl = info.optString("thumburl", info.optString("url", ""))
                                     val descUrl = info.optString("descriptionurl", thumbUrl)
-                                    if (thumbUrl.startsWith("http")) {
+                                    if (thumbUrl.startsWith("http") && !chatSession.shownImageUrls.contains(thumbUrl)) {
                                         val ic = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                             connectTimeout = 2800; readTimeout = 2800
@@ -17013,6 +17029,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                         ic.disconnect()
                                         if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
+                                            chatSession.shownImageUrls.add(thumbUrl)
                                             loadedCards.add(Triple(bmp, "commons.wikimedia.org", descUrl))
                                         }
                                     }
@@ -17024,6 +17041,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) {
                                     imgStripScroll.visibility = View.GONE
                                     return@withContext
+                                }
+                                // If other visual cards (e.g. YouTube/verified badges) exist above the answer,
+                                // move the image strip below the answer body for a cleaner editorial layout.
+                                val hasTopVisuals = verifiedBadgeScroll != null || visualMediaSlot.childCount > 2
+                                if (hasTopVisuals && imgStripScroll.parent !== bottomVisualSlot) {
+                                    (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
+                                    bottomVisualSlot.addView(imgStripScroll)
                                 }
                                 imgStripRow.removeAllViews()
                                 imgStripScroll.visibility = View.VISIBLE
@@ -18164,6 +18188,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
+                val bottomVisualSlot = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (6 * density).toInt()
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }
+                container.addView(bottomVisualSlot)
                 container.addView(actionRow)
 
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
