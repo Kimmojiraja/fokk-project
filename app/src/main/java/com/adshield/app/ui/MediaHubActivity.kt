@@ -4417,6 +4417,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     pageUrlsByWebView[view] = pageUrl
                     runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
+                    scheduleEpochSnapshotCapture(view, pageUrl)
                 }
                 if (view != null) {
                     // Do not attach delayed callbacks from the previous document to this page.
@@ -4600,6 +4601,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     pageUrlsByWebView[view] = pageUrl
                     runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
+                    scheduleEpochSnapshotCapture(view, pageUrl)
                 }
                 setBridgeEnabled(view, pageUrl)
                 injectWebSpeechPolyfillIfGoogle(view, pageUrl)
@@ -9872,9 +9874,9 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.rowCopyLink to "copy link url",
             sheetBinding.btnToolSavedSummaries to "saved summaries bookmark",
             sheetBinding.rowBurnSession to "burn session clear",
+            sheetBinding.btnMenuFokkEpoch to "fokk epoch watch snapshots memory diff",
             sheetBinding.btnToolDualScreen to "dual screen split",
             sheetBinding.btnToolThemes to "wallpapers themes",
-            sheetBinding.btnToolAiSummary to "fokk summary ai",
             sheetBinding.btnToolAiBlocker to "ai defuser blocker",
             sheetBinding.btnToolDiagnostics to "inspector diagnostics source",
             sheetBinding.btnToolDnsShield to "doh privacy dns",
@@ -9882,7 +9884,6 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnToolReadAloud to "read aloud tts",
             sheetBinding.btnToolQrScanner to "scan qr code",
             sheetBinding.rowDesktopSite to "desktop site",
-            sheetBinding.btnToolWatchPage to "watch page alerts",
             sheetBinding.btnToolListenLater to "listen queue later",
             sheetBinding.rowNavFundraising to "fokk pro",
             sheetBinding.rowNavGeneral to "general search engines",
@@ -9913,6 +9914,22 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         })
 
+        run {
+            val epochStore = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+            val mCount = epochStore.getMonitorCount()
+            val sCount = epochStore.getSnapshotCount()
+            sheetBinding.textMenuEpochSub.text = if (mCount > 0 || sCount > 0) {
+                "$mCount watching · $sCount snapshots"
+            } else {
+                "Snapshots & live monitors"
+            }
+        }
+
+        sheetBinding.btnMenuFokkEpoch.setOnClickListener {
+            dialog.dismiss()
+            showFokkEpochDialog()
+        }
+
         sheetBinding.btnToolDualScreen.setOnClickListener {
             dialog.dismiss()
             toggleDualDeckMode()
@@ -9921,11 +9938,6 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnToolThemes.setOnClickListener {
             dialog.dismiss()
             openWallpapersCustomizer()
-        }
-
-        sheetBinding.btnToolAiSummary.setOnClickListener {
-            dialog.dismiss()
-            showSmartPageSummaryDialog()
         }
 
         sheetBinding.btnToolSavedSummaries.setOnClickListener {
@@ -10072,11 +10084,6 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnToolLiveSports.setOnClickListener {
             dialog.dismiss()
             showLiveSportsSheet()
-        }
-
-        sheetBinding.btnToolWatchPage.setOnClickListener {
-            dialog.dismiss()
-            showPageWatcherDialog()
         }
 
         sheetBinding.btnToolListenLater.setOnClickListener {
@@ -11819,11 +11826,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 ).show()
             }
 
-            b.textCanaryStatus.text = if (isPro) {
-                com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
-            } else {
-                "Checks Wi-Fi for DNS hijacking"
-            }
+            b.textCanaryStatus.text = com.adshield.app.engine.FokkCanaryShield.getStatusSummary()
 
             b.switchBypassSearch.setOnCheckedChangeListener(null)
             b.switchBypassSearch.isChecked = com.adshield.app.engine.VpnEngine.isBypassSearchEnabled(this)
@@ -13063,6 +13066,487 @@ open class MediaHubActivity : AppCompatActivity() {
             .setNeutralButton("Manage All") { _, _ -> showExtensionsManagerDialog() }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun scheduleEpochSnapshotCapture(view: WebView, pageUrl: String) {
+        if (isHomePageUrl(pageUrl)) return
+        val isPrivate = tabs.firstOrNull { it.webView == view }?.isPrivate == true
+        if (isPrivate) return
+        view.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
+            if (view.url != pageUrl) return@postDelayed
+            val title = view.title.orEmpty()
+            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            view.evaluateJavascript(
+                "(function(){try{var a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,40000):'';}catch(e){return '';}})()"
+            ) { raw ->
+                val text = runCatching {
+                    if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
+                }.getOrDefault("")
+                if (text.length >= 120) {
+                    backgroundExecutor.execute {
+                        com.adshield.app.engine.FokkEpochStore.getInstance(this)
+                            .saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
+                    }
+                }
+            }
+        }, 9_000)
+    }
+
+    private fun showFokkEpochDialog() {
+        if (!shouldOpenBottomSheet("fokk_epoch")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("fokk_epoch", dialog)
+
+        val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+        val isLight = isAppInLightMode()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#131720")
+        val pillBgCol = Color.parseColor(if (isLight) "#F1F5F9" else "#181D27")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#222938")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val accentSoftCol = Color.parseColor(if (isLight) "#CCFBF1" else "#133330")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+
+        // Header row: Brand icon + Title + "+ Watch" pill
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(14))
+        }
+        val logo = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(12) }
+            setImageResource(if (isLight) R.drawable.ic_fokk_epoch_light else R.drawable.ic_fokk_epoch_dark)
+        }
+        header.addView(logo)
+
+        val titleColBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleColBox.addView(TextView(this).apply {
+            text = "Fokk Epoch"
+            setTextColor(titleCol)
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+        })
+        titleColBox.addView(TextView(this).apply {
+            text = "Offline snapshots & live monitors"
+            setTextColor(subCol)
+            textSize = 12f
+        })
+        header.addView(titleColBox)
+
+        val btnWatchCurrent = TextView(this).apply {
+            text = "+ Watch"
+            setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                setColor(accentCol)
+                cornerRadius = 20f * d
+            }
+            setOnClickListener {
+                if (!store.canAddMonitor(isPro)) {
+                    dialog.dismiss()
+                    showVpnProDialog()
+                    Toast.makeText(
+                        this@MediaHubActivity,
+                        "Free includes up to 3 live monitors. Upgrade to Fokk Pro for unlimited.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setOnClickListener
+                }
+                val urlNow = activeWebView?.url.orEmpty()
+                if (urlNow.isBlank() || isHomePageUrl(urlNow)) {
+                    Toast.makeText(this@MediaHubActivity, "Open a webpage first to watch an element", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                startEpochElementPicker()
+            }
+        }
+        header.addView(btnWatchCurrent)
+        root.addView(header)
+
+        // Minimal Search Input
+        val searchBox = EditText(this).apply {
+            hint = "Search snapshots or watched pages..."
+            setHintTextColor(subCol)
+            setTextColor(titleCol)
+            textSize = 13.5f
+            isSingleLine = true
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 12f * d
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        root.addView(searchBox)
+
+        // Clean 2-tab segmented pill: Monitors | Snapshots
+        var activeSection = 0 // 0 = Monitors, 1 = Snapshots
+        val tabBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                setColor(pillBgCol)
+                cornerRadius = 12f * d
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        val tabMonitors = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = android.view.Gravity.CENTER
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val tabSnapshots = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            gravity = android.view.Gravity.CENTER
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        tabBar.addView(tabMonitors)
+        tabBar.addView(tabSnapshots)
+        root.addView(tabBar)
+
+        val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+            isFillViewport = true
+            addView(listContainer)
+        }
+        root.addView(scroll)
+
+        fun renderList() {
+            listContainer.removeAllViews()
+            val q = searchBox.text?.toString()?.trim().orEmpty()
+            val monitors = store.listMonitors().let { all ->
+                if (q.isBlank()) all else all.filter {
+                    it.title.contains(q, true) || it.domain.contains(q, true) || it.currentValue.contains(q, true)
+                }
+            }
+            val snapshots = store.searchSnapshots(q, limit = 80)
+
+            tabMonitors.text = "Monitors (${monitors.size})"
+            tabSnapshots.text = "Snapshots (${snapshots.size})"
+
+            val selectedBg = GradientDrawable().apply {
+                setColor(cardCol)
+                cornerRadius = 9f * d
+            }
+            tabMonitors.background = if (activeSection == 0) selectedBg else null
+            tabMonitors.setTextColor(if (activeSection == 0) titleCol else subCol)
+            tabSnapshots.background = if (activeSection == 1) selectedBg else null
+            tabSnapshots.setTextColor(if (activeSection == 1) titleCol else subCol)
+
+            if (activeSection == 0) {
+                if (monitors.isEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = if (q.isBlank()) {
+                            "No active monitors yet. Open any webpage and tap + Watch to track a price, status, or paragraph."
+                        } else {
+                            "No monitors match \"$q\"."
+                        }
+                        setTextColor(subCol)
+                        textSize = 13f
+                        setPadding(dp(8), dp(28), dp(8), dp(28))
+                        gravity = android.view.Gravity.CENTER
+                    })
+                } else {
+                    monitors.forEachIndexed { idx, mon ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(12), dp(12), dp(12), dp(12))
+                            setOnClickListener {
+                                store.markMonitorRead(mon.id)
+                                dialog.dismiss()
+                                loadUrl(mon.url)
+                            }
+                        }
+                        val topRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                        }
+                        topRow.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            text = mon.title
+                            setTextColor(titleCol)
+                            textSize = 14f
+                            setTypeface(null, Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        if (mon.hasUnreadChange) {
+                            topRow.addView(TextView(this).apply {
+                                text = "Changed"
+                                setTextColor(accentCol)
+                                textSize = 10.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setPadding(dp(8), dp(2), dp(8), dp(2))
+                                background = GradientDrawable().apply {
+                                    setColor(accentSoftCol)
+                                    cornerRadius = 8f * d
+                                }
+                            })
+                        }
+                        row.addView(topRow)
+
+                        val valText = if (mon.previousValue.isNotBlank() && mon.previousValue != mon.currentValue) {
+                            "${mon.previousValue}  ->  ${mon.currentValue}"
+                        } else {
+                            mon.currentValue
+                        }
+                        row.addView(TextView(this).apply {
+                            text = valText
+                            setTextColor(if (mon.hasUnreadChange) accentCol else titleCol)
+                            textSize = 13f
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, dp(4))
+                        })
+
+                        val metaRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                        }
+                        val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(
+                            mon.lastCheckedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
+                        )
+                        metaRow.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            text = "${mon.domain} · Checked $timeStr"
+                            setTextColor(subCol)
+                            textSize = 11.5f
+                        })
+                        metaRow.addView(TextView(this).apply {
+                            text = "Remove"
+                            setTextColor(subCol)
+                            textSize = 11.5f
+                            setPadding(dp(8), dp(4), 0, dp(4))
+                            setOnClickListener {
+                                store.deleteMonitor(mon.id)
+                                renderList()
+                            }
+                        })
+                        row.addView(metaRow)
+                        listContainer.addView(row)
+                        if (idx < monitors.lastIndex) {
+                            listContainer.addView(View(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                setBackgroundColor(strokeCol)
+                            })
+                        }
+                    }
+                }
+            } else {
+                if (snapshots.isEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = if (q.isBlank()) {
+                            "No offline snapshots yet. Pages you spend time reading are archived locally here."
+                        } else {
+                            "No snapshots match \"$q\"."
+                        }
+                        setTextColor(subCol)
+                        textSize = 13f
+                        setPadding(dp(8), dp(28), dp(8), dp(28))
+                        gravity = android.view.Gravity.CENTER
+                    })
+                } else {
+                    snapshots.forEachIndexed { idx, snap ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(12), dp(12), dp(12), dp(12))
+                            setOnClickListener {
+                                showEpochSnapshotViewer(snap, onDeleted = { renderList() }, onOpenUrl = {
+                                    dialog.dismiss()
+                                    loadUrl(snap.url)
+                                })
+                            }
+                        }
+                        row.addView(TextView(this).apply {
+                            text = snap.title
+                            setTextColor(titleCol)
+                            textSize = 14f
+                            setTypeface(null, Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        })
+                        row.addView(TextView(this).apply {
+                            text = snap.cleanText.take(140)
+                            setTextColor(subCol)
+                            textSize = 12f
+                            maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding(0, dp(3), 0, dp(4))
+                        })
+                        val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(
+                            snap.updatedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
+                        )
+                        row.addView(TextView(this).apply {
+                            text = "${snap.domain} · ${snap.wordCount} words · $timeStr"
+                            setTextColor(subCol)
+                            textSize = 11f
+                        })
+                        listContainer.addView(row)
+                        if (idx < snapshots.lastIndex) {
+                            listContainer.addView(View(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                setBackgroundColor(strokeCol)
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        tabMonitors.setOnClickListener {
+            activeSection = 0
+            renderList()
+        }
+        tabSnapshots.setOnClickListener {
+            activeSection = 1
+            renderList()
+        }
+        searchBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                if (s?.isNotEmpty() == true && store.listMonitors().isEmpty()) {
+                    activeSection = 1
+                }
+                renderList()
+            }
+        })
+
+        renderList()
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
+    private fun showEpochSnapshotViewer(
+        snap: com.adshield.app.engine.EpochSnapshot,
+        onDeleted: () -> Unit,
+        onOpenUrl: () -> Unit
+    ) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(snap.title)
+            .setMessage("${snap.domain} · ${snap.wordCount} words\n\n${snap.cleanText.take(4000)}")
+            .setPositiveButton("Open Original") { _, _ -> onOpenUrl() }
+            .setNeutralButton("Delete") { _, _ ->
+                com.adshield.app.engine.FokkEpochStore.getInstance(this).deleteSnapshot(snap.id)
+                onDeleted()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun startEpochElementPicker() {
+        val webView = activeWebView ?: return
+        val pageUrl = webView.url.orEmpty()
+        val pageTitle = webView.title.orEmpty()
+        val pickerJs = """
+            (function(){
+                if (window.__fokkEpochPickerActive) return;
+                window.__fokkEpochPickerActive = true;
+                window.__fokkEpochResult = null;
+                var bar = document.createElement('div');
+                bar.id = '__fokk_epoch_bar';
+                bar.style.cssText = 'position:fixed;top:14px;left:14px;right:14px;z-index:2147483647;background:#0F172A;color:#F8FAFC;padding:12px 14px;border-radius:14px;font-family:system-ui,sans-serif;font-size:13px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,0.35);border:1px solid #2DD4BF;';
+                bar.innerHTML = '<span>Tap any price, status, or text to watch</span><button id="__fokk_epoch_cancel" style="background:#1E293B;color:#94A3B8;border:none;border-radius:8px;padding:6px 10px;font-weight:600;">Cancel</button>';
+                document.body.appendChild(bar);
+                function cssPath(el){
+                    if (el.id) return '#' + CSS.escape(el.id);
+                    var parts = [];
+                    while (el && el.nodeType === 1 && parts.length < 5) {
+                        var sel = el.tagName.toLowerCase();
+                        var p = el.parentElement;
+                        if (p) {
+                            var sibs = Array.from(p.children).filter(function(c){return c.tagName===el.tagName;});
+                            if (sibs.length > 1) sel += ':nth-of-type(' + (sibs.indexOf(el) + 1) + ')';
+                        }
+                        parts.unshift(sel);
+                        el = p;
+                    }
+                    return parts.join(' > ');
+                }
+                function cleanup(){
+                    window.__fokkEpochPickerActive = false;
+                    document.removeEventListener('click', onTap, true);
+                    var b = document.getElementById('__fokk_epoch_bar');
+                    if (b) b.remove();
+                }
+                function onTap(e){
+                    if (e.target && e.target.id === '__fokk_epoch_cancel') {
+                        e.preventDefault(); e.stopPropagation();
+                        window.__fokkEpochResult = JSON.stringify({cancelled:true});
+                        cleanup();
+                        return;
+                    }
+                    if (bar.contains(e.target)) return;
+                    e.preventDefault(); e.stopPropagation();
+                    var el = e.target;
+                    var txt = (el.innerText || el.textContent || '').trim();
+                    if (!txt) return;
+                    el.style.outline = '2px solid #2DD4BF';
+                    window.__fokkEpochResult = JSON.stringify({
+                        selector: cssPath(el),
+                        value: txt.slice(0, 280)
+                    });
+                    cleanup();
+                }
+                document.addEventListener('click', onTap, true);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(pickerJs, null)
+
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val poll = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed || activeWebView !== webView) return
+                webView.evaluateJavascript("window.__fokkEpochResult") { raw ->
+                    if (raw == null || raw == "null") {
+                        handler.postDelayed(this, 250)
+                        return@evaluateJavascript
+                    }
+                    val jsonStr = runCatching { org.json.JSONTokener(raw).nextValue()?.toString() }.getOrNull().orEmpty()
+                    webView.evaluateJavascript("window.__fokkEpochResult = null;", null)
+                    if (jsonStr.isBlank()) return@evaluateJavascript
+                    val obj = runCatching { org.json.JSONObject(jsonStr) }.getOrNull() ?: return@evaluateJavascript
+                    if (obj.optBoolean("cancelled", false)) return@evaluateJavascript
+                    val selector = obj.optString("selector")
+                    val value = obj.optString("value")
+                    if (selector.isNotBlank() && value.isNotBlank()) {
+                        com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                            .addMonitor(pageUrl, pageTitle, selector, "Pinned element", value)
+                        Toast.makeText(this@MediaHubActivity, "Watching: ${value.take(48)}", Toast.LENGTH_SHORT).show()
+                        showFokkEpochDialog()
+                    }
+                }
+            }
+        }
+        handler.postDelayed(poll, 300)
     }
 
     private fun showPageWatcherDialog() {
