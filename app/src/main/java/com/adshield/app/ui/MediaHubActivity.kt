@@ -9602,6 +9602,7 @@ open class MediaHubActivity : AppCompatActivity() {
         root.setBackgroundColor(colorBg)
 
         fun walk(v: android.view.View) {
+            if (v.id == R.id.btnMenuFokkEpoch) return
             when (v) {
                 is android.widget.EditText -> {
                     v.setTextColor(colorText)
@@ -13077,6 +13078,24 @@ open class MediaHubActivity : AppCompatActivity() {
             if (view.url != pageUrl) return@postDelayed
             val title = view.title.orEmpty()
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+            // Refresh any live monitors pinned to this URL using the rendered WebView DOM
+            val matchingMonitors = store.listMonitors().filter { it.url == pageUrl }
+            for (mon in matchingMonitors) {
+                val escapedSel = org.json.JSONObject.quote(mon.selector)
+                view.evaluateJavascript(
+                    "(function(){try{var el=document.querySelector($escapedSel);return el?(el.innerText||el.textContent||'').trim().slice(0,280):'';}catch(e){return '';}})()"
+                ) { rawSel ->
+                    val freshVal = runCatching {
+                        if (rawSel == null || rawSel == "null") "" else org.json.JSONTokener(rawSel).nextValue()?.toString().orEmpty()
+                    }.getOrDefault("")
+                    if (freshVal.isNotBlank()) {
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            store.updateMonitorValue(mon.id, freshVal)
+                        }
+                    }
+                }
+            }
             view.evaluateJavascript(
                 "(function(){try{var a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,40000):'';}catch(e){return '';}})()"
             ) { raw ->
@@ -13085,8 +13104,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }.getOrDefault("")
                 if (text.length >= 120) {
                     lifecycleScope.launch(Dispatchers.IO) {
-                        com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
-                            .saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
+                        store.saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
                     }
                 }
             }
@@ -13142,11 +13160,29 @@ open class MediaHubActivity : AppCompatActivity() {
             setTypeface(null, Typeface.BOLD)
         })
         titleColBox.addView(TextView(this).apply {
-            text = "Offline snapshots & live monitors"
+            text = "Page snapshots & live monitors"
             setTextColor(subCol)
             textSize = 12f
         })
         header.addView(titleColBox)
+
+        val btnCheckNow = TextView(this).apply {
+            text = "Check"
+            setTextColor(titleCol)
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            visibility = if (store.getMonitorCount() > 0) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(8)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 20f * d
+            }
+        }
+        header.addView(btnCheckNow)
 
         val btnWatchCurrent = TextView(this).apply {
             text = "+ Watch"
@@ -13347,6 +13383,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setPadding(dp(8), dp(4), 0, dp(4))
                             setOnClickListener {
                                 store.deleteMonitor(mon.id)
+                                com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
                                 renderList()
                             }
                         })
@@ -13364,7 +13401,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
-                            "No offline snapshots yet. Pages you spend time reading are archived locally here."
+                            "No saved snapshots yet. Pages you spend time reading are captured here."
                         } else {
                             "No snapshots match \"$q\"."
                         }
@@ -13382,6 +13419,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 showEpochSnapshotViewer(snap, onDeleted = { renderList() }, onOpenUrl = {
                                     dialog.dismiss()
                                     loadUrlInActiveWebView(snap.url)
+                                }, onAskAi = {
+                                    dialog.dismiss()
+                                    launchFokkAiWithEpochSnapshot(snap)
                                 })
                             }
                         }
@@ -13421,6 +13461,22 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
+        btnCheckNow.setOnClickListener {
+            btnCheckNow.isEnabled = false
+            btnCheckNow.text = "Checking..."
+            lifecycleScope.launch {
+                val changed = com.adshield.app.engine.FokkEpochMonitorWorker.checkAllMonitorsNow(
+                    this@MediaHubActivity,
+                    notifyOnChange = false
+                )
+                btnCheckNow.isEnabled = true
+                btnCheckNow.text = "Check"
+                renderList()
+                val msg = if (changed > 0) "$changed monitor(s) updated" else "No changes detected"
+                Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+
         tabMonitors.setOnClickListener {
             activeSection = 0
             renderList()
@@ -13445,21 +13501,186 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun launchFokkAiWithEpochSnapshot(snap: com.adshield.app.engine.EpochSnapshot) {
+        lastAiPageContext = "Saved Page: ${snap.title} (${snap.url})\n\n${snap.cleanText.take(12_000)}"
+        val introJson = org.json.JSONObject().apply {
+            put("title", snap.title)
+            put("source", snap.domain)
+            put("sourceHost", snap.domain)
+            put("readingTime", "${kotlin.math.max(1, snap.wordCount / 200)} min read")
+            put("wordCount", snap.wordCount)
+            put("executiveSummary", snap.cleanText.take(450))
+            put("bullets", org.json.JSONArray())
+            put("metrics", org.json.JSONArray())
+            put("followUpQuestions", org.json.JSONArray().apply {
+                put("Summarize the key points from this page")
+                put("Fact-check the main claims here")
+            })
+        }
+        showAiSummarySheet(introJson.toString(), initialTab = 1)
+    }
+
     private fun showEpochSnapshotViewer(
         snap: com.adshield.app.engine.EpochSnapshot,
         onDeleted: () -> Unit,
-        onOpenUrl: () -> Unit
+        onOpenUrl: () -> Unit,
+        onAskAi: () -> Unit
     ) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(snap.title)
-            .setMessage("${snap.domain} · ${snap.wordCount} words\n\n${snap.cleanText.take(4000)}")
-            .setPositiveButton("Open Original") { _, _ -> onOpenUrl() }
-            .setNeutralButton("Delete") { _, _ ->
-                com.adshield.app.engine.FokkEpochStore.getInstance(this).deleteSnapshot(snap.id)
+        val viewerDialog = BottomSheetDialog(this)
+        val isLight = isAppInLightMode()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val pillCol = Color.parseColor(if (isLight) "#F1F5F9" else "#181D27")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#222938")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val bodyCol = Color.parseColor(if (isLight) "#1E293B" else "#CBD5E1")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val dangerCol = Color.parseColor(if (isLight) "#DC2626" else "#F87171")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+        }
+
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.TOP
+            setPadding(0, 0, 0, dp(10))
+        }
+        val titleBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(10)
+            }
+        }
+        titleBox.addView(TextView(this).apply {
+            text = snap.title
+            setTextColor(titleCol)
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        titleBox.addView(TextView(this).apply {
+            text = "${snap.domain} · ${snap.wordCount} words"
+            setTextColor(subCol)
+            textSize = 12f
+            setPadding(0, dp(3), 0, 0)
+        })
+        topRow.addView(titleBox)
+
+        topRow.addView(TextView(this).apply {
+            text = "Close"
+            setTextColor(subCol)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillCol)
+                cornerRadius = 16f * d
+            }
+            setOnClickListener { viewerDialog.dismiss() }
+        })
+        root.addView(topRow)
+
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                bottomMargin = dp(12)
+            }
+            setBackgroundColor(strokeCol)
+        })
+
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(320)).apply {
+                bottomMargin = dp(14)
+            }
+            addView(TextView(this@MediaHubActivity).apply {
+                text = snap.cleanText.take(8000)
+                setTextColor(bodyCol)
+                textSize = 13.5f
+                setLineSpacing(4f * d, 1f)
+            })
+        }
+        root.addView(scroll)
+
+        // Side-by-side action buttons: Delete | Ask AI | Open
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+
+        val btnDelete = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            gravity = android.view.Gravity.CENTER
+            text = "Delete"
+            setTextColor(dangerCol)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(11), 0, dp(11))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 12f * d
+            }
+            setOnClickListener {
+                com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity).deleteSnapshot(snap.id)
+                viewerDialog.dismiss()
                 onDeleted()
             }
-            .setNegativeButton("Close", null)
-            .show()
+        }
+
+        val btnAskAi = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+            gravity = android.view.Gravity.CENTER
+            text = "Ask AI"
+            setTextColor(titleCol)
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(11), 0, dp(11))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 12f * d
+            }
+            setOnClickListener {
+                viewerDialog.dismiss()
+                onAskAi()
+            }
+        }
+
+        val btnOpen = TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f)
+            gravity = android.view.Gravity.CENTER
+            text = "Open Page"
+            setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+            textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(11), 0, dp(11))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accentCol)
+                cornerRadius = 12f * d
+            }
+            setOnClickListener {
+                viewerDialog.dismiss()
+                onOpenUrl()
+            }
+        }
+
+        btnRow.addView(btnDelete)
+        btnRow.addView(btnAskAi)
+        btnRow.addView(btnOpen)
+        root.addView(btnRow)
+
+        viewerDialog.setContentView(root)
+        viewerDialog.show()
     }
 
     private fun startEpochElementPicker() {
@@ -13540,6 +13761,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (selector.isNotBlank() && value.isNotBlank()) {
                         com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                             .addMonitor(pageUrl, pageTitle, selector, "Pinned element", value)
+                        com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
                         Toast.makeText(this@MediaHubActivity, "Watching: ${value.take(48)}", Toast.LENGTH_SHORT).show()
                         showFokkEpochDialog()
                     }
