@@ -16012,7 +16012,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                     ic.disconnect()
-                                    if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
+                                    if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
                                         // Reject solid-color or blank transparent placeholder images (e.g. Mofa dark box)
                                         var hasVariance = false
                                         val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
@@ -16067,7 +16067,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                         ic.disconnect()
-                                        if (bmp != null && bmp.width >= 100 && bmp.height >= 80) {
+                                        if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
                                             loadedCards.add(Triple(bmp, "commons.wikimedia.org", descUrl))
                                         }
                                     }
@@ -16092,21 +16092,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                         addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
                                     }
                                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = 12 * density
+                                        radius = 14 * density
                                         cardElevation = 0f
                                         setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
-                                        layoutParams = LinearLayout.LayoutParams((144 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                            marginEnd = (8 * density).toInt()
+                                        layoutParams = LinearLayout.LayoutParams((204 * density).toInt(), (140 * density).toInt()).apply {
+                                            marginEnd = (10 * density).toInt()
                                         }
-                                    }
-                                    val col = LinearLayout(this@MediaHubActivity).apply {
-                                        orientation = LinearLayout.VERTICAL
-                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                                     }
                                     val iv = ImageView(this@MediaHubActivity).apply {
                                         setImageBitmap(bmp)
                                         scaleType = ImageView.ScaleType.CENTER_CROP
-                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (112 * density).toInt())
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
@@ -16119,37 +16115,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             )
                                         }
                                     }
-                                    val trustBadge = getSourceTrustBadge(dom)
-                                    val sourceBar = LinearLayout(this@MediaHubActivity).apply {
-                                        orientation = LinearLayout.HORIZONTAL
-                                        gravity = Gravity.CENTER_VERTICAL
-                                        setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0C121E"))
-                                        setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (5 * density).toInt())
-                                        isClickable = true
-                                        isFocusable = true
-                                        setOnClickListener { openSourcePage() }
-                                    }
-                                    val linkTv = TextView(this@MediaHubActivity).apply {
-                                        text = FokkSearchAggregator.cleanPublisherName(dom)
-                                        textSize = 11f
-                                        setTypeface(null, Typeface.BOLD)
-                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                                        maxLines = 1
-                                        ellipsize = TextUtils.TruncateAt.END
-                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                    }
-                                    val arrowTv = TextView(this@MediaHubActivity).apply {
-                                        text = "↗"
-                                        textSize = 10.5f
-                                        setTypeface(null, Typeface.BOLD)
-                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                                        setPadding((4 * density).toInt(), 0, 0, 0)
-                                    }
-                                    sourceBar.addView(linkTv)
-                                    sourceBar.addView(arrowTv)
-                                    col.addView(iv)
-                                    col.addView(sourceBar)
-                                    card.addView(col)
+                                    card.addView(iv)
                                     imgStripRow.addView(card)
                                 }
                             }
