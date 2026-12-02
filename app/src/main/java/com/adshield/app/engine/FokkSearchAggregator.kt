@@ -2051,7 +2051,7 @@ object FokkSearchAggregator {
         preferListHeadings: Boolean = false,
         focusKeywords: List<String> = emptyList()
     ): String {
-        if (!url.startsWith("http")) return ""
+        if (!url.startsWith("http") || url.contains("news.google.com/rss/", ignoreCase = true)) return ""
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -2070,7 +2070,7 @@ object FokkSearchAggregator {
                 val sb = StringBuilder()
                 val buf = CharArray(8192)
                 var total = 0
-                while (total < 140_000) {
+                while (total < 380_000) {
                     val n = reader.read(buf)
                     if (n <= 0) break
                     sb.append(buf, 0, n)
@@ -2081,28 +2081,33 @@ object FokkSearchAggregator {
             if (rawHtml.length < 400) return ""
 
             // On-device Readability4J DOM extraction first (strips sidebars, nav, related-post boxes)
-            if (!preferListHeadings) {
-                val readabilityText = runCatching {
-                    net.dankito.readability4j.Readability4J(url, rawHtml).parse().textContent.orEmpty()
-                }.getOrDefault("")
-                if (readabilityText.length >= 160) {
-                    val blocks = readabilityText.split(Regex("""\n+"""))
-                        .map { cleanHtmlText(it) }
-                        .filter { it.length >= 45 && !it.contains("cookie", ignoreCase = true) && !it.contains("all rights reserved", ignoreCase = true) }
-                    if (blocks.isNotEmpty()) {
-                        val excerpt = if (blocks.size <= 6 || focusKeywords.isEmpty()) {
-                            blocks.take(6).joinToString(" | ").take(1500)
-                        } else {
-                            val bestIdx = blocks.indices.maxByOrNull { idx ->
-                                val bLower = blocks[idx].lowercase(Locale.ROOT)
-                                focusKeywords.count { kw -> bLower.contains(kw) }
-                            } ?: 0
-                            val startIdx = (bestIdx - 1).coerceAtLeast(0)
-                            val endIdx = (startIdx + 5).coerceAtMost(blocks.lastIndex)
-                            blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(1500)
-                        }
-                        if (excerpt.length >= 80) return excerpt
+            // Keep short list/table lines (>= 12 chars) so titles, songs, and season-champion rows are preserved.
+            val readabilityText = runCatching {
+                net.dankito.readability4j.Readability4J(url, rawHtml).parse().textContent.orEmpty()
+            }.getOrDefault("")
+            if (!preferListHeadings && readabilityText.length >= 120) {
+                val blocks = readabilityText.split(Regex("""\n+"""))
+                    .map { cleanHtmlText(it) }
+                    .filter {
+                        it.length >= 12 &&
+                            !it.contains("cookie", ignoreCase = true) &&
+                            !it.contains("all rights reserved", ignoreCase = true) &&
+                            !it.contains("sign up for", ignoreCase = true) &&
+                            !it.contains("privacy policy", ignoreCase = true)
                     }
+                if (blocks.isNotEmpty()) {
+                    val excerpt = if (blocks.size <= 12 || focusKeywords.isEmpty()) {
+                        blocks.take(12).joinToString(" | ").take(2200)
+                    } else {
+                        val bestIdx = blocks.indices.maxByOrNull { idx ->
+                            val bLower = blocks[idx].lowercase(Locale.ROOT)
+                            focusKeywords.count { kw -> bLower.contains(kw) }
+                        } ?: 0
+                        val startIdx = (bestIdx - 2).coerceAtLeast(0)
+                        val endIdx = (startIdx + 11).coerceAtMost(blocks.lastIndex)
+                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(2200)
+                    }
+                    if (excerpt.length >= 80) return excerpt
                 }
             }
 
