@@ -47,11 +47,18 @@ jobs:
         env:
           FOKK_AI_KEY: ${{ secrets.FOKK_AI_KEY }}
           FOKK_AI_BUNDLE: ${{ secrets.FOKK_AI_BUNDLE }}
-          FOKK_AI_GROQ_KEYS: ${{ secrets.FOKK_AI_GROQ_KEYS }}
-          FOKK_AI_GITHUB_KEY: ${{ secrets.FOKK_AI_GITHUB_KEY }}
-          FOKK_AI_MISTRAL_KEYS: ${{ secrets.FOKK_AI_MISTRAL_KEYS }}
-          FOKK_AI_ZHIPU_KEY: ${{ secrets.FOKK_AI_ZHIPU_KEY }}
-          FOKK_AI_OPENROUTER_KEY: ${{ secrets.FOKK_AI_OPENROUTER_KEY }}
+          FOKK_AI_GROQ_KEYS: ${{ secrets.FOKK_AI_GROQ_KEYS || secrets.GROQ_API_KEYS || secrets.GROQ_API_KEY }}
+          FOKK_AI_GEMINI_KEYS: ${{ secrets.FOKK_AI_GEMINI_KEYS || secrets.GEMINI_API_KEYS || secrets.GEMINI_API_KEY }}
+          FOKK_AI_CEREBRAS_KEYS: ${{ secrets.FOKK_AI_CEREBRAS_KEYS || secrets.CEREBRAS_API_KEYS || secrets.CEREBRAS_API_KEY }}
+          FOKK_AI_NVIDIA_KEYS: ${{ secrets.FOKK_AI_NVIDIA_KEYS || secrets.NVIDIA_API_KEYS || secrets.NVIDIA_API_KEY }}
+          FOKK_AI_CLOUDFLARE_KEYS: ${{ secrets.FOKK_AI_CLOUDFLARE_KEYS || secrets.CLOUDFLARE_AI_KEYS || secrets.CLOUDFLARE_API_TOKEN }}
+          FOKK_AI_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.FOKK_AI_CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          FOKK_AI_GITHUB_KEY: ${{ secrets.FOKK_AI_GITHUB_KEY || secrets.GITHUB_MODELS_API_KEY }}
+          FOKK_AI_MISTRAL_KEYS: ${{ secrets.FOKK_AI_MISTRAL_KEYS || secrets.MISTRAL_API_KEYS || secrets.MISTRAL_API_KEY }}
+          FOKK_AI_ZHIPU_KEY: ${{ secrets.FOKK_AI_ZHIPU_KEY || secrets.ZHIPU_API_KEYS || secrets.ZHIPU_API_KEY }}
+          FOKK_AI_OPENROUTER_KEY: ${{ secrets.FOKK_AI_OPENROUTER_KEY || secrets.OPENROUTER_API_KEYS || secrets.OPENROUTER_API_KEY }}
+          FOKK_AI_RELAY_URL: ${{ secrets.FOKK_AI_RELAY_URL || vars.FOKK_AI_RELAY_URL }}
+          FOKK_AI_RELAY_TOKEN: ${{ secrets.FOKK_AI_RELAY_TOKEN }}
           FOKK_AI_TAVILY_KEY: ${{ secrets.FOKK_AI_TAVILY_KEY }}
           FOKK_AI_TINYFISH_KEY: ${{ secrets.FOKK_AI_TINYFISH_KEY || vars.FOKK_AI_TINYFISH_KEY }}
           FOKK_AI_GNEWS_KEYS: ${{ secrets.FOKK_AI_GNEWS_KEYS }}
