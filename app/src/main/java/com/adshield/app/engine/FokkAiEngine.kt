@@ -158,15 +158,48 @@ object FokkAiEngine {
      * provider message history prevents one unsupported answer from becoming the premise of the
      * next answer, while retaining the user's earlier questions for ordinary follow-ups.
      */
+    private fun extractCompactTurnEntities(assistantAnswer: String): List<String> {
+        if (assistantAnswer.isBlank()) return emptyList()
+        val entities = mutableListOf<String>()
+        val itemRegex = Regex("""(?m)^\s*(?:\d+\.|[-*])\s*\*\*([^*\n:]{2,55})(?::|\*\*)""")
+        itemRegex.findAll(assistantAnswer).forEach { m ->
+            val name = m.groupValues[1].trim().trimEnd(':', '-', ' ')
+            if (name.length in 2..55 && !entities.any { it.equals(name, ignoreCase = true) }) {
+                entities.add(name)
+            }
+        }
+        return entities.take(10)
+    }
+
     private fun buildEvidenceSafeUserPrompt(
         userQuery: String,
         conversationHistory: List<Pair<String, String>>
     ): String {
-        val earlierQuestions = conversationHistory.takeLast(6).map { it.first.trim() }.filter { it.isNotBlank() }
-        if (earlierQuestions.isEmpty()) return userQuery
+        val recentTurns = conversationHistory.takeLast(5)
+            .filter { it.first.isNotBlank() || it.second.isNotBlank() }
+        if (recentTurns.isEmpty()) return userQuery
         return buildString {
-            append("Earlier user questions for conversational context only (they are not evidence):\n")
-            earlierQuestions.forEach { append("- ").append(it.take(300)).append('\n') }
+            append("CONVERSATION MEMORY (Use to resolve follow-ups, pronouns, ordinals like 'the second one', and prior recommendations; still verify any new factual/live claims against LIVE WEB SOURCES or verified knowledge):\n")
+            recentTurns.forEachIndexed { idx, (q, a) ->
+                val cleanQ = q.trim().replace(Regex("""\s+"""), " ").take(260)
+                if (cleanQ.isNotBlank()) {
+                    append("Turn ${idx + 1} User: ").append(cleanQ).append('\n')
+                }
+                val cleanA = a.trim()
+                    .replace(Regex("""\[\d+\]"""), "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                if (cleanA.isNotBlank()) {
+                    val items = extractCompactTurnEntities(a)
+                    val isLastTurn = idx == recentTurns.lastIndex
+                    val limit = if (isLastTurn) 650 else 280
+                    append("Turn ${idx + 1} Assistant: ").append(cleanA.take(limit))
+                    if (cleanA.length > limit && items.isNotEmpty()) {
+                        append(" [Key items mentioned: ").append(items.joinToString(", ")).append("]")
+                    }
+                    append('\n')
+                }
+            }
             append("\nCurrent question:\n").append(userQuery)
         }
     }
@@ -893,7 +926,8 @@ object FokkAiEngine {
             append("  * Format each pick as: `- **Title:** 1-2 crisp sentences covering the premise, genre, tone, and why it is worth watching.`\n")
             append("  * STRICT ACCURACY LOCK: NEVER guess actor names, directors, release years, or streaming platforms if you are not 100% certain. Only cite cast or platform details confirmed in LIVE WEB SOURCES or completely certain from verified facts; if uncertain of an actor, describe the premise without inventing cast.\n")
             append("  * Include critic/audience consensus, awards, or platform availability where relevant.\n")
-            append("- DIRECTNESS: See RESPONSE STYLE above — always answer from the first word without robotic preambles or retrieval-mechanic phrases (never write 'in the retrieved results', 'the retrieved sources', or 'in the current live-web evidence'). Never abbreviate proper names (e.g. write 'Bukayo Saka', never 'Buk Saka').\n")
+            append("- DIRECTNESS & CONVERSATIONAL CONTINUITY: Answer from the first word without robotic preambles or retrieval-mechanic phrases (never write 'in the retrieved results', 'the retrieved sources', or 'in the current live-web evidence'). Never abbreviate proper names (e.g. write 'Bukayo Saka', never 'Buk Saka'). When the user refers to 'these', 'those', 'the second one', or follows up on prior recommendations, resolve the referent directly from CONVERSATION MEMORY.\n")
+            append("- CLAIM CROSS-CHECKING & UNCERTAINTY DISCIPLINE: Cross-check key dates, scores, fixtures, and claims across ALL LIVE WEB SOURCES. If two sources conflict or evidence is incomplete, state the conflict or uncertainty plainly instead of guessing. NEVER treat a 'today-only' live scoreboard as proof that no future/upcoming fixture exists on later dates.\n")
             append("- PRO-LEVEL PRESENTATION & FACT-CHECK STRUCTURE: Lead immediately with a 1–2 sentence direct answer or verdict. For fact-checks or verification questions, state a crisp status (**Confirmed**, **Partially Confirmed**, **Unverified**, or **Refuted**) upfront, followed by concise bullet points of **What Sources Report** (with inline `[n]` citations) and **Key Context**—zero filler, zero repeated conclusions.\n")
             append("- MULTI-SOURCE SYNTHESIS & CONSENSUS (CRITICAL): Synthesize across ALL relevant LIVE WEB SOURCES (and verified consensus knowledge for timeless/historical/general-knowledge questions)—never let a single passing mention or recent interview in source `[1]` hijack a broad or timeless question (e.g., 'Who is the legend/greatest of X?' or 'What is X famous for?'). Compare and combine multiple sources rather than anchoring on just one.\n")
             append("- COMPARISON & STATISTICAL QUERIES (TABLE-FIRST, ZERO REPETITION): Whenever comparing 2+ people, players, products, or options (`compare`, `vs`, `statistically`, `difference`), ALWAYS lead with a 1–2 sentence **Verdict** (clarifying any premise nuance, such as if a player plays in a different league), followed immediately by a crisp **Markdown Comparison Table** (`| Metric | Option A | Option B |`) using `—` for any unavailable cell, and **2–3 sharp Key Takeaways**. NEVER repeat the same stats across multiple sections (no duplicate Interpretation + Summary + second Bottom-line).\n")

@@ -19079,6 +19079,47 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     // When user explicitly corrects ("I mean aarya 2 of allu arjun movie"), keep only the intent noun
                     // (e.g. "songs", "news") from prior turn instead of noisy verbs ("Can give").
+                    // Extract structured item titles from the most recent assistant reply so ordinal/list follow-ups
+                    // ("which of these are thrillers?", "tell me more about the second one") resolve cleanly.
+                    val lastAssistantReply = history.lastOrNull()?.second.orEmpty()
+                    val lastReplyItems = if (lastAssistantReply.isNotBlank()) {
+                        Regex("""(?m)^\s*(?:\d+\.|[-*])\s*\*\*([^*\n:]{2,55})(?::|\*\*)""")
+                            .findAll(lastAssistantReply)
+                            .map { it.groupValues[1].trim().trimEnd(':', '-', ' ') }
+                            .filter { it.length in 2..55 }
+                            .distinctBy { it.lowercase(Locale.ROOT) }
+                            .take(8)
+                            .toList()
+                    } else emptyList()
+
+                    val ordinalIndex = when {
+                        Regex("""\b(first|1st|#1)\b""").containsMatchIn(qLower) -> 0
+                        Regex("""\b(second|2nd|#2)\b""").containsMatchIn(qLower) -> 1
+                        Regex("""\b(third|3rd|#3)\b""").containsMatchIn(qLower) -> 2
+                        Regex("""\b(fourth|4th|#4)\b""").containsMatchIn(qLower) -> 3
+                        Regex("""\b(fifth|5th|#5)\b""").containsMatchIn(qLower) -> 4
+                        Regex("""\blast one\b""").containsMatchIn(qLower) && lastReplyItems.isNotEmpty() -> lastReplyItems.lastIndex
+                        else -> -1
+                    }
+                    if (!isExplicitCorrection && ordinalIndex in lastReplyItems.indices) {
+                        val pickedEntity = lastReplyItems[ordinalIndex]
+                        val cleanSuffix = strippedQuery
+                            .replace(Regex("""(?i)\b(?:the\s+)?(?:first|1st|#1|second|2nd|#2|third|3rd|#3|fourth|4th|#4|fifth|5th|#5|last)\s*(?:one|item|movie|song|show|option)?\b"""), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        return if (cleanSuffix.isNotBlank()) "$pickedEntity $cleanSuffix".take(120) else pickedEntity.take(120)
+                    }
+                    val isListFilterFollowUp = !isExplicitCorrection && lastReplyItems.isNotEmpty() &&
+                        Regex("""\b(which of these|which of those|which ones|any of these|any of those|out of these|from these|from that list)\b""").containsMatchIn(qLower)
+                    if (isListFilterFollowUp) {
+                        val aspectOnly = strippedQuery
+                            .replace(Regex("""(?i)\b(?:which|of|these|those|ones|any|are|is|were|from|that|list|out|the)\b"""), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        val itemAnchor = lastReplyItems.take(3).joinToString(" ")
+                        return if (aspectOnly.isNotBlank()) "$itemAnchor $aspectOnly".take(120) else itemAnchor.take(120)
+                    }
+
                     val effectiveAnchor = if (isExplicitCorrection) {
                         val intentNouns = entityCandidates.filter {
                             it.lowercase(Locale.ROOT) in setOf("songs", "song", "tracks", "tracklist", "album", "soundtrack", "news", "price", "score", "cast", "release", "lyrics")
