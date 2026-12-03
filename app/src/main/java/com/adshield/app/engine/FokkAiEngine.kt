@@ -158,6 +158,71 @@ object FokkAiEngine {
      * provider message history prevents one unsupported answer from becoming the premise of the
      * next answer, while retaining the user's earlier questions for ordinary follow-ups.
      */
+    /**
+     * Pre-Generation Verification Layer: runs between search retrieval and LLM synthesis to classify
+     * source credibility, detect rumours/speculation, check temporal currency, and flag timeline/numeric conflicts.
+     */
+    private fun buildPreGenerationVerificationBrief(
+        userQuery: String,
+        externalSources: List<CorroboratedSource>
+    ): String {
+        if (externalSources.isEmpty()) return ""
+        val qLower = userQuery.lowercase(Locale.ROOT)
+        val isRelationshipQuery = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|affair|romance)\b""").containsMatchIn(qLower)
+        val isCurrentStatusQuery = isRelationshipQuery || Regex("""\b(current|currently|now|today|latest|recent|status|alive|age|net worth|team|club|ceo)\b""").containsMatchIn(qLower)
+
+        val primaryWireDomains = setOf(
+            "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "nytimes.com", "theguardian.com",
+            "washingtonpost.com", "espn.com", "espncricinfo.com", "uefa.com", "premierleague.com",
+            "nature.com", "who.int", "nasa.gov", "people.com", "variety.com", "hollywoodreporter.com", "billboard.com"
+        )
+        val crowdRefDomains = setOf("en.wikipedia.org", "wikipedia.org", "imdb.com", "wikidata.org")
+        val speculationDomains = setOf("tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk", "fandom.com", "reddit.com", "quora.com", "x.com", "twitter.com", "instagram.com", "tiktok.com")
+        val rumourRegex = Regex("""\b(rumou?r(?:ed|s)?|speculat(?:ion|ed|ing)|allegedly|sparked dating|spotted together|fans think|gossip|unconfirmed|linked to|blind item)\b""", RegexOption.IGNORE_CASE)
+
+        val tierTags = mutableListOf<String>()
+        val rumourIndices = mutableListOf<Int>()
+        val yearsSeen = mutableSetOf<String>()
+        var hasRecentDatedReporting = false
+
+        externalSources.forEachIndexed { idx, s ->
+            val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+            val text = "${s.title} ${s.snippet}"
+            val hasRumourSignal = rumourRegex.containsMatchIn(text) || d in speculationDomains || s.sourceType == "SOCIAL"
+            if (hasRumourSignal) rumourIndices.add(idx + 1)
+
+            val tier = when {
+                d.endsWith(".gov") || d.endsWith(".edu") || d in primaryWireDomains || s.sourceType == "FACT_DB" -> "Tier-1 Primary/Journalism"
+                d in crowdRefDomains || s.sourceType == "ENCYCLOPEDIA" -> "Tier-3 Reference/Crowd (check dates)"
+                hasRumourSignal -> "Tier-4 Speculation/Tabloid/Social (unconfirmed unless corroborated)"
+                else -> "Tier-2 Reported Media"
+            }
+            tierTags.add("[${idx + 1}: $tier]")
+            Regex("""\b(19\d{2}|20[0-2]\d)\b""").findAll(text).forEach { yearsSeen.add(it.value) }
+            if (Regex("""\b(2026|just now|today|yesterday|\d+[hd]\s*ago)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s.timestamp)) {
+                hasRecentDatedReporting = true
+            }
+        }
+
+        return buildString {
+            append("\nPRE-GENERATION VERIFICATION BRIEF (Enforce strictly):\n")
+            append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
+            append("- EPISTEMIC BOUNDARY (CRITICAL): Always distinguish clearly between: (1) Confirmed Fact (direct statement or multi-source Tier-1 corroboration), (2) Reported Claim (attribute outlet + publication date), and (3) Speculation / Rumour (explicitly label unconfirmed — NEVER convert a rumour into a confirmed fact).\n")
+            if (rumourIndices.isNotEmpty()) {
+                append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by Tier-1 journalism.\n")
+            }
+            if (isRelationshipQuery) {
+                append("- RELATIONSHIP & TIMELINE LOCK: Explicitly separate **Confirmed Partners**, **Former Partners** (with verified start/end years), and **Rumoured / Unconfirmed** links. Cross-check relationship dates before stating a timeline.\n")
+            }
+            if (isCurrentStatusQuery && !hasRecentDatedReporting) {
+                append("- TEMPORAL CONSISTENCY ALERT: No 2026/today-dated Tier-1 reporting was found for current status. NEVER state 'currently single', 'currently dating', or 'currently active' as an absolute present-day fact—state what was reported as of the latest dated source and note that current status is unconfirmed.\n")
+            }
+            if (yearsSeen.size >= 3) {
+                append("- TIMELINE CROSS-CHECK: Multiple years appear across sources (${yearsSeen.sorted().takeLast(6).joinToString(", ")}); verify each date belongs to the exact right event/relationship before writing.\n")
+            }
+        }
+    }
+
     private fun extractCompactTurnEntities(assistantAnswer: String): List<String> {
         if (assistantAnswer.isBlank()) return emptyList()
         val entities = mutableListOf<String>()
@@ -454,6 +519,8 @@ object FokkAiEngine {
         s = s.replace("&nbsp;", " ")
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
+        // Replace single-asterisk italic markers (*Dark Knight*) with crisp double quotes ("Dark Knight") without touching **bold** or bullet points
+        s = s.replace(Regex("""(?<!\*)\*(\S(?:[^*\n]{0,98}\S)?)\*(?!\*)"""), "\"$1\"")
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
         // Strip trailing horizontal rules
         cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
@@ -906,6 +973,7 @@ object FokkAiEngine {
                     if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
                     append("\n")
                 }
+                append(buildPreGenerationVerificationBrief(userQuery, externalSources))
             }
             append("\nSYNTHESIS & QUALITY STANDARDS (MUST DELIVER TOP-TIER ANSWER QUALITY):\n")
             append("- ADVANCED QUERY DECOMPOSITION & SELF-AUDIT (CRITICAL): Before writing your first word, silently decompose the user's intent and EVERY constraint (region/country/industry, language, era/year, specific entity/sequel, requested scope/count, and conversational follow-up context from earlier user questions). Audit every item you plan to include against those constraints—if an item violates even one constraint, exclude it.\n")
@@ -1018,6 +1086,7 @@ object FokkAiEngine {
                         .replace("**", "")
                         .replace("__", "")
                         .replace("`", "")
+                        .replace(Regex("""(?<!\*)\*(\S(?:[^*\n]{0,98}\S)?)\*(?!\*)"""), "\"$1\"")
                         .trim('*', ' ', '"', '[', ']')
                 }
                 .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
@@ -1838,6 +1907,7 @@ object FokkAiEngine {
                         .replace("**", "")
                         .replace("__", "")
                         .replace("`", "")
+                        .replace(Regex("""(?<!\*)\*(\S(?:[^*\n]{0,98}\S)?)\*(?!\*)"""), "\"$1\"")
                         .trim('*', ' ', '"', '[', ']')
                 }
                 .filter { it.isNotBlank() && it.length > 8 && !it.startsWith("SUGGESTED", ignoreCase = true) }
