@@ -333,12 +333,6 @@ open class MediaHubActivity : AppCompatActivity() {
     fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
-        dialog.setOnDismissListener {
-            if (activeBottomSheetDialog === dialog) {
-                activeBottomSheetDialog = null
-                activeBottomSheetTag = null
-            }
-        }
         val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
         if (tag !in compactTags) {
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -17831,10 +17825,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val isRankingOrTopQuery = !isComparisonDisplay && !isSongListQuery &&
                                         Regex("""\b(top\s*\d*|best|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
                                     val useHorizontalCarousel = isMovieListQuery || isVisualPlaceOrProductList || (isRankingOrTopQuery && resolvedRows.count { it.bmp != null } >= 2)
-                                    val displayRows = if (useHorizontalCarousel) resolvedRows.filter { it.bmp != null } else resolvedRows
+                                    val displayRows = if (useHorizontalCarousel) {
+                                        resolvedRows.filter { it.bmp != null }
+                                    } else {
+                                        resolvedRows.distinctBy {
+                                            it.title.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                                        }
+                                    }
                                     if (displayRows.isEmpty() || (useHorizontalCarousel && displayRows.size < 2)) {
                                         mediaRowsContainer.visibility = View.GONE
                                         return@withContext
+                                    }
+                                    if (isSongListQuery && mediaRowsContainer.parent !== bottomVisualSlot) {
+                                        (mediaRowsContainer.parent as? ViewGroup)?.removeView(mediaRowsContainer)
+                                        bottomVisualSlot.addView(mediaRowsContainer)
                                     }
 
                                     fun openMediaLink(url: String) {
@@ -18094,7 +18098,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                                             })
                                         }
-                                        resolvedRows.forEachIndexed { idx, item ->
+                                        displayRows.forEachIndexed { idx, item ->
                                         if (idx > 0) {
                                             val divider = View(this@MediaHubActivity).apply {
                                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -18243,16 +18247,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // 2.85 Sleek 16:9 Video Card for video, trailer, tutorial, or highlight queries
-                val isVideoRequest = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|watch|clip|clips)\b""").containsMatchIn(qMetaLower)
+                // 2.85 Sleek 16:9 Video Card for video, trailer, tutorial, or highlight queries (only when a real YouTube video ID exists)
+                val isVideoRequest = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|clip|clips)\b""").containsMatchIn(qMetaLower)
                 val ytSource = allSources.firstOrNull { it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true) }
                 if (isVideoRequest || ytSource != null) {
-                    val videoUrl = ytSource?.url ?: "https://m.youtube.com/results?search_query=${Uri.encode(question.take(90))}"
+                    val videoUrl = ytSource?.url ?: ""
                     val videoTitle = ytSource?.title?.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
                         .ifBlank { question.take(70) }
                     val ytId = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(videoUrl)?.groupValues?.getOrNull(1)
                     val videoDedupKey = ytId ?: videoUrl
-                    if ((ytId != null || isVideoRequest) && chatSession.shownVideoKeys.add(videoDedupKey)) {
+                    if (ytId != null && chatSession.shownVideoKeys.add(videoDedupKey)) {
                         val videoCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                             radius = 12 * density
                             cardElevation = 0f
