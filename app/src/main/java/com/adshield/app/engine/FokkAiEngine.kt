@@ -128,6 +128,13 @@ object FokkAiEngine {
 
     private val slotCooldownUntil = ConcurrentHashMap<String, Long>()
     private val tier1Cursor = AtomicInteger(0)
+    private val tier2Cursor = AtomicInteger(0)
+
+    private fun splitPoolKeys(raw: String): List<String> =
+        raw.split(',', ';', '\n', '\r', ' ')
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
 
     private val qaResponseCache: MutableMap<String, CachedQaResponse> = Collections.synchronizedMap(
         object : LinkedHashMap<String, CachedQaResponse>(64, 0.75f, true) {
@@ -347,6 +354,11 @@ object FokkAiEngine {
         return customKey.isNotBlank() ||
             BuildConfig.FOKK_AI_KEY.isNotBlank() ||
             BuildConfig.FOKK_AI_GROQ_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_GEMINI_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_CEREBRAS_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_NVIDIA_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_CLOUDFLARE_KEYS.isNotBlank() ||
+            BuildConfig.FOKK_AI_GITHUB_KEY.isNotBlank() ||
             BuildConfig.FOKK_AI_MISTRAL_KEYS.isNotBlank() ||
             BuildConfig.FOKK_AI_ZHIPU_KEY.isNotBlank() ||
             BuildConfig.FOKK_AI_OPENROUTER_KEY.isNotBlank() ||
@@ -369,37 +381,71 @@ object FokkAiEngine {
     private fun buildMultiOrgPool(needVision: Boolean): List<AiEndpointSlot> {
         val slots = mutableListOf<AiEndpointSlot>()
 
-        val groqKeys = BuildConfig.FOKK_AI_GROQ_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val mistralKeys = BuildConfig.FOKK_AI_MISTRAL_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
-        val zhipuKey = BuildConfig.FOKK_AI_ZHIPU_KEY.trim()
-        val orKey = BuildConfig.FOKK_AI_OPENROUTER_KEY.trim()
+        val groqKeys = splitPoolKeys(BuildConfig.FOKK_AI_GROQ_KEYS)
+        val cerebrasKeys = splitPoolKeys(BuildConfig.FOKK_AI_CEREBRAS_KEYS)
+        val geminiKeys = splitPoolKeys(BuildConfig.FOKK_AI_GEMINI_KEYS)
+        val nvidiaKeys = splitPoolKeys(BuildConfig.FOKK_AI_NVIDIA_KEYS)
+        val mistralKeys = splitPoolKeys(BuildConfig.FOKK_AI_MISTRAL_KEYS)
+        val cfKeys = splitPoolKeys(BuildConfig.FOKK_AI_CLOUDFLARE_KEYS)
+        val cfAccountId = BuildConfig.FOKK_AI_CLOUDFLARE_ACCOUNT_ID.trim()
+        val githubKeys = splitPoolKeys(BuildConfig.FOKK_AI_GITHUB_KEY)
+        val zhipuKeys = splitPoolKeys(BuildConfig.FOKK_AI_ZHIPU_KEY)
+        val orKeys = splitPoolKeys(BuildConfig.FOKK_AI_OPENROUTER_KEY)
 
-        // Tier 1: Interleaved across active high-accuracy providers (retired GitHub Models removed to avoid wasted failover latency)
-        groqKeys.forEachIndexed { idx, key ->
-            slots.add(AiEndpointSlot("groq_${idx}_120b", "Groq · GPT-OSS-120B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-120b", tier = 1))
-        }
-        groqKeys.forEachIndexed { idx, key ->
-            slots.add(AiEndpointSlot("groq_${idx}_qwen", "Groq · Qwen-3.8-27B", "https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", tier = 1))
-        }
-        mistralKeys.forEachIndexed { idx, key ->
-            slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 1))
+        // Tier 1: Auto-rotating across all active primary high-accuracy providers (Groq, Cerebras, Gemini, NVIDIA NIM, Mistral)
+        val maxTier1Keys = maxOf(groqKeys.size, cerebrasKeys.size, geminiKeys.size, nvidiaKeys.size, mistralKeys.size)
+        for (idx in 0 until maxTier1Keys) {
+            groqKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("groq_${idx}_120b", "Groq · GPT-OSS-120B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-120b", tier = 1))
+            }
+            cerebrasKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("cerebras_${idx}_70b", "Cerebras · Llama-3.3-70B", "https://api.cerebras.ai/v1/chat/completions", key, "llama-3.3-70b", tier = 1))
+            }
+            geminiKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("gemini_${idx}_25f", "Google Gemini · 2.5-Flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, "gemini-2.5-flash", supportsVision = true, tier = 1))
+            }
+            nvidiaKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("nvidia_${idx}_70b", "NVIDIA NIM · Llama-3.3-70B", "https://integrate.api.nvidia.com/v1/chat/completions", key, "meta/llama-3.3-70b-instruct", tier = 1))
+            }
+            groqKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("groq_${idx}_qwen", "Groq · Qwen-3.8-27B", "https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", tier = 1))
+            }
+            mistralKeys.getOrNull(idx)?.let { key ->
+                slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 1))
+            }
         }
 
-        // Tier 2: High-throughput fast & backup orgs
+        // Tier 2: High-throughput fast & backup orgs/keys (rotates automatically whenever any Tier 1 key hits quota)
+        geminiKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("gemini_${idx}_20f", "Google Gemini · 2.0-Flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, "gemini-2.0-flash", supportsVision = true, tier = 2))
+        }
         groqKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("groq_${idx}_20b", "Groq · GPT-OSS-20B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-20b", tier = 2))
+        }
+        nvidiaKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("nvidia_${idx}_8b", "NVIDIA NIM · Llama-3.1-8B", "https://integrate.api.nvidia.com/v1/chat/completions", key, "meta/llama-3.1-8b-instruct", tier = 2))
         }
         mistralKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("mistral_${idx}_8b", "Mistral · Ministral-8B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-8b-latest", tier = 2))
         }
-        if (zhipuKey.isNotBlank()) {
-            slots.add(AiEndpointSlot("zhipu_glm45", "Zhipu · GLM-4.5-Flash", "https://open.bigmodel.cn/api/paas/v4/chat/completions", zhipuKey, "glm-4.5-flash", tier = 2))
+        if (cfAccountId.isNotBlank()) {
+            val cfEndpoint = "https://api.cloudflare.com/client/v4/accounts/$cfAccountId/ai/v1/chat/completions"
+            cfKeys.forEachIndexed { idx, key ->
+                slots.add(AiEndpointSlot("cf_${idx}_70b", "Cloudflare AI · Llama-3.3-70B", cfEndpoint, key, "@cf/meta/llama-3.3-70b-instruct-fp8-fast", tier = 2))
+            }
         }
-        if (orKey.isNotBlank()) {
+        githubKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("gh_${idx}_gpt41", "GitHub · GPT-4.1", "https://models.github.ai/inference/chat/completions", key, "openai/gpt-4.1", supportsVision = true, tier = 2))
+            slots.add(AiEndpointSlot("gh_${idx}_llama70b", "GitHub · Llama-3.3-70B", "https://models.github.ai/inference/chat/completions", key, "meta/llama-3.3-70b-instruct", tier = 2))
+        }
+        zhipuKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("zhipu_${idx}_glm45", "Zhipu · GLM-4.5-Flash", "https://open.bigmodel.cn/api/paas/v4/chat/completions", key, "glm-4.5-flash", tier = 2))
+        }
+        orKeys.forEachIndexed { keyIdx, orKey ->
             val orModels = if (needVision) VISION_MODELS else FAILOVER_MODELS
             orModels.forEach { m ->
                 val disableReas = m != "openrouter/free" && !m.startsWith("google/gemma")
-                slots.add(AiEndpointSlot("or_$m", "OpenRouter · $m", "https://openrouter.ai/api/v1/chat/completions", orKey, m, isOpenRouter = true, disableReasoning = disableReas, supportsVision = needVision, tier = 2))
+                slots.add(AiEndpointSlot("or_${keyIdx}_$m", "OpenRouter · $m", "https://openrouter.ai/api/v1/chat/completions", orKey, m, isOpenRouter = true, disableReasoning = disableReas, supportsVision = needVision, tier = 2))
             }
         }
 
@@ -1067,7 +1113,7 @@ object FokkAiEngine {
 
     private fun markSlotCooldown(slotId: String, httpCode: Int, errBody: String) {
         val cooldownMs = when {
-            httpCode == 401 || httpCode == 402 || httpCode == 403 -> 60 * 60 * 1000L
+            httpCode == 401 || httpCode == 402 || httpCode == 403 || httpCode == 404 || httpCode == 410 -> 60 * 60 * 1000L
             httpCode == 429 && (errBody.contains("free-models-per-day", true) || errBody.contains("daily", true)) -> 15 * 60 * 1000L
             httpCode == 429 -> 90 * 1000L
             else -> 45 * 1000L
@@ -1091,11 +1137,13 @@ object FokkAiEngine {
     ): String {
         lastInferenceFailureReason = InferenceFailureReason.NONE
 
-        // 1. User-entered custom key (or explicit single BuildConfig.FOKK_AI_KEY)
-        val dedicatedKey = explicitCustomKey.trim().ifBlank { BuildConfig.FOKK_AI_KEY.trim() }
-        if (dedicatedKey.isNotBlank()) {
+        // 1. User-entered custom key(s) (or explicit BuildConfig.FOKK_AI_KEY — supports comma-separated multi-key rotation)
+        val dedicatedKeys = splitPoolKeys(explicitCustomKey.trim().ifBlank { BuildConfig.FOKK_AI_KEY.trim() })
+        for ((kIdx, singleKey) in dedicatedKeys.withIndex()) {
+            val keySlotId = "dedicated_$kIdx"
+            if (!isSlotReady(keySlotId)) continue
             val singleResp = querySingleProviderKey(
-                key = dedicatedKey,
+                key = singleKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
                 conversationHistory = conversationHistory,
@@ -1104,6 +1152,15 @@ object FokkAiEngine {
                 onPartialText = onPartialText
             )
             if (singleResp.isNotBlank()) return singleResp
+            if (lastInferenceFailureReason == InferenceFailureReason.RATE_LIMITED ||
+                lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR
+            ) {
+                markSlotCooldown(
+                    keySlotId,
+                    if (lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR) 401 else 429,
+                    ""
+                )
+            }
         }
 
         // 1.5 Optional Production Edge Relay (Cloudflare Worker / serverless load-balancer with edge cache)
@@ -1136,7 +1193,7 @@ object FokkAiEngine {
         // 2. Multi-Org Load-Balanced Pool (Groq + GitHub Models + Mistral + Zhipu + OpenRouter)
         val needVision = !attachedImageBase64.isNullOrBlank()
         val allSlots = buildMultiOrgPool(needVision)
-        if (allSlots.isEmpty() && dedicatedKey.isBlank() && apiKey.isBlank()) {
+        if (allSlots.isEmpty() && dedicatedKeys.isEmpty() && apiKey.isBlank()) {
             lastInferenceFailureReason = InferenceFailureReason.NO_KEY
             return ""
         }
@@ -1144,15 +1201,20 @@ object FokkAiEngine {
         val tier1 = allSlots.filter { it.tier == 1 }
         val tier2 = allSlots.filter { it.tier != 1 }
 
-        // Rotate Tier 1 starting slot round-robin so browser queries spread load across orgs
+        // Rotate both Tier 1 and Tier 2 starting slots round-robin so traffic spreads across all keys and providers
         val orderedSlots = buildList {
             if (tier1.isNotEmpty()) {
-                val start = Math.floorMod(tier1Cursor.getAndIncrement(), tier1.size)
+                val start1 = Math.floorMod(tier1Cursor.getAndIncrement(), tier1.size)
                 for (i in tier1.indices) {
-                    add(tier1[(start + i) % tier1.size])
+                    add(tier1[(start1 + i) % tier1.size])
                 }
             }
-            addAll(tier2)
+            if (tier2.isNotEmpty()) {
+                val start2 = Math.floorMod(tier2Cursor.getAndIncrement(), tier2.size)
+                for (i in tier2.indices) {
+                    add(tier2[(start2 + i) % tier2.size])
+                }
+            }
         }
 
         for (slot in orderedSlots) {
@@ -1176,12 +1238,16 @@ object FokkAiEngine {
             }
             if (code != HttpURLConnection.HTTP_OK) {
                 markSlotCooldown(slot.id, code, errText)
-                // If an entire OpenRouter key hit daily cap, put all OpenRouter slots on cooldown immediately
+                // If one specific OpenRouter key hit daily cap, cool down ONLY that key's slots so the next OpenRouter key rotates in
                 if (slot.isOpenRouter && code == 429 &&
                     (errText.contains("free-models-per-day", true) || errText.contains("openrouter_free_tier_daily", true))
                 ) {
-                    orderedSlots.filter { it.isOpenRouter }.forEach { markSlotCooldown(it.id, 429, errText) }
+                    orderedSlots.filter { it.isOpenRouter && it.apiKey == slot.apiKey }
+                        .forEach { markSlotCooldown(it.id, 429, errText) }
                 }
+            } else {
+                // Transient empty response / network blip: short cooldown so next key/provider handles the retry
+                markSlotCooldown(slot.id, 503, "")
             }
         }
 

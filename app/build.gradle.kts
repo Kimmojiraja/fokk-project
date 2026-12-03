@@ -62,6 +62,32 @@ fun resolveKey(vararg names: String): String {
     return ""
 }
 
+// Collect comma-separated or numbered key entries (e.g. GROQ_API_KEY, GROQ_API_KEY_1, FOKK_AI_GROQ_KEYS)
+// from CI env vars and FOKK_AI_BUNDLE for automatic client-side multi-key rotation.
+fun resolveMultiKeys(exactNames: List<String>, prefixes: List<String>): String {
+    val found = LinkedHashSet<String>()
+    fun addTokens(raw: String?) {
+        if (raw.isNullOrBlank()) return
+        raw.split(',', ';', '\n', '\r')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { found.add(it) }
+    }
+    for (name in exactNames) {
+        addTokens(System.getenv(name))
+        addTokens(mergedKeyProps[name])
+    }
+    val allSourceMaps = System.getenv().entries + mergedKeyProps.entries
+    for ((k, v) in allSourceMaps) {
+        val uk = k.uppercase()
+        if (uk.endsWith("_ID") || uk.endsWith("_URL") || uk.endsWith("_MODEL")) continue
+        if (prefixes.any { p -> uk == p || uk.startsWith("${p}_") }) {
+            addTokens(v)
+        }
+    }
+    return found.joinToString(",").replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
 android {
     namespace = "com.adshield.app"
     compileSdk = 34
@@ -75,11 +101,16 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FOKK_AI_KEY", "\"${resolveKey("FOKK_AI_KEY")}\"")
-        buildConfigField("String", "FOKK_AI_GROQ_KEYS", "\"${resolveKey("FOKK_AI_GROQ_KEYS", "GROQ_API_KEYS")}\"")
-        buildConfigField("String", "FOKK_AI_GITHUB_KEY", "\"${resolveKey("FOKK_AI_GITHUB_KEY", "GITHUB_MODELS_API_KEY")}\"")
-        buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"${resolveKey("FOKK_AI_MISTRAL_KEYS", "MISTRAL_API_KEYS")}\"")
-        buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveKey("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEY")}\"")
-        buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveKey("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_GROQ_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_GROQ_KEYS", "GROQ_API_KEYS", "GROQ_API_KEY"), listOf("FOKK_AI_GROQ", "GROQ_API_KEY", "GROQ_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_GEMINI_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_GEMINI_KEYS", "GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_AI_KEY"), listOf("FOKK_AI_GEMINI", "GEMINI_API_KEY", "GEMINI_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_CEREBRAS_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_CEREBRAS_KEYS", "CEREBRAS_API_KEYS", "CEREBRAS_API_KEY"), listOf("FOKK_AI_CEREBRAS", "CEREBRAS_API_KEY", "CEREBRAS_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_NVIDIA_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_NVIDIA_KEYS", "NVIDIA_API_KEYS", "NVIDIA_API_KEY", "NVIDIA_NIM_KEY"), listOf("FOKK_AI_NVIDIA", "NVIDIA_API_KEY", "NVIDIA_NIM_KEY", "NVIDIA_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_CLOUDFLARE_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_CLOUDFLARE_KEYS", "CLOUDFLARE_AI_KEYS", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_TOKEN"), listOf("FOKK_AI_CLOUDFLARE_KEY", "CLOUDFLARE_AI_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_TOKEN"))}\"")
+        buildConfigField("String", "FOKK_AI_CLOUDFLARE_ACCOUNT_ID", "\"${resolveKey("FOKK_AI_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID")}\"")
+        buildConfigField("String", "FOKK_AI_GITHUB_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_GITHUB_KEY", "GITHUB_MODELS_API_KEY", "GITHUB_MODELS_KEY"), listOf("FOKK_AI_GITHUB", "GITHUB_MODELS"))}\"")
+        buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_MISTRAL_KEYS", "MISTRAL_API_KEYS", "MISTRAL_API_KEY"), listOf("FOKK_AI_MISTRAL", "MISTRAL_API_KEY", "MISTRAL_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEYS", "ZHIPU_API_KEY", "GLM_API_KEY"), listOf("FOKK_AI_ZHIPU", "ZHIPU_API_KEY", "ZHIPU_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"), listOf("FOKK_AI_OPENROUTER", "OPENROUTER_API_KEY", "OPENROUTER_KEY"))}\"")
         buildConfigField("String", "FOKK_AI_TAVILY_KEY", "\"${resolveKey("FOKK_AI_TAVILY_KEY", "TAVILY_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_TINYFISH_KEY", "\"${resolveKey("FOKK_AI_TINYFISH_KEY", "TINYFISH_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_GNEWS_KEYS", "\"${resolveKey("FOKK_AI_GNEWS_KEYS", "GNEWS_API_KEY")}\"")

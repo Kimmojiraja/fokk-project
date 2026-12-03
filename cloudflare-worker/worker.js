@@ -7,6 +7,8 @@
  */
 
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+const CEREBRAS_URL = "https://api.cerebras.ai/v1/chat/completions";
+const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const GEMINI_OPENAI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions";
 const ZHIPU_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
@@ -37,19 +39,21 @@ function splitKeys(raw) {
 function buildUpstreamCandidates(env, needVision) {
   const candidates = [];
   const groqKeys = splitKeys(env.GROQ_API_KEYS);
+  const cerebrasKeys = splitKeys(env.CEREBRAS_API_KEYS);
+  const nvidiaKeys = splitKeys(env.NVIDIA_API_KEYS);
   const geminiKeys = splitKeys(env.GEMINI_API_KEYS);
   const mistralKeys = splitKeys(env.MISTRAL_API_KEYS);
-  const zhipuKey = (env.ZHIPU_API_KEY || "").trim();
-  const orKey = (env.OPENROUTER_API_KEY || "").trim();
+  const zhipuKeys = splitKeys(env.ZHIPU_API_KEY);
+  const orKeys = splitKeys(env.OPENROUTER_API_KEY);
 
   if (needVision) {
     for (const k of geminiKeys) {
       candidates.push({ url: GEMINI_OPENAI_URL, key: k, model: "gemini-2.5-flash", headers: {} });
     }
-    if (orKey) {
+    for (const k of orKeys) {
       candidates.push({
         url: OPENROUTER_URL,
-        key: orKey,
+        key: k,
         model: "nvidia/nemotron-3.5-super-vl:free",
         headers: { "HTTP-Referer": "https://fokk.app", "X-Title": "Fokk Browser AI" },
       });
@@ -60,8 +64,14 @@ function buildUpstreamCandidates(env, needVision) {
   for (const k of groqKeys) {
     candidates.push({ url: GROQ_URL, key: k, model: "openai/gpt-oss-120b", headers: {} });
   }
+  for (const k of cerebrasKeys) {
+    candidates.push({ url: CEREBRAS_URL, key: k, model: "llama-3.3-70b", headers: {} });
+  }
   for (const k of geminiKeys) {
     candidates.push({ url: GEMINI_OPENAI_URL, key: k, model: "gemini-2.5-flash", headers: {} });
+  }
+  for (const k of nvidiaKeys) {
+    candidates.push({ url: NVIDIA_URL, key: k, model: "meta/llama-3.3-70b-instruct", headers: {} });
   }
   for (const k of groqKeys) {
     candidates.push({ url: GROQ_URL, key: k, model: "qwen/qwen3.8-27b", headers: {} });
@@ -72,13 +82,13 @@ function buildUpstreamCandidates(env, needVision) {
   for (const k of groqKeys) {
     candidates.push({ url: GROQ_URL, key: k, model: "openai/gpt-oss-20b", headers: {} });
   }
-  if (zhipuKey) {
-    candidates.push({ url: ZHIPU_URL, key: zhipuKey, model: "glm-4.5-flash", headers: {} });
+  for (const k of zhipuKeys) {
+    candidates.push({ url: ZHIPU_URL, key: k, model: "glm-4.5-flash", headers: {} });
   }
-  if (orKey) {
+  for (const k of orKeys) {
     candidates.push({
       url: OPENROUTER_URL,
-      key: orKey,
+      key: k,
       model: "google/gemma-4-31b-it:free",
       headers: { "HTTP-Referer": "https://fokk.app", "X-Title": "Fokk Browser AI" },
     });
