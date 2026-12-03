@@ -171,10 +171,20 @@ object FokkAiEngine {
      */
     private fun buildPreGenerationVerificationBrief(
         userQuery: String,
-        externalSources: List<CorroboratedSource>
+        externalSources: List<CorroboratedSource>,
+        pageContext: String = ""
     ): String {
-        if (externalSources.isEmpty()) return ""
         val qLower = userQuery.lowercase(Locale.ROOT)
+        val isLyricsOrMeaningQuery = Regex("""\b(lyrics?|lyric|lines?|verses?|chorus|hook|bridge|meaning\s+of\s+this\s+(?:song|track)|explain\s+the\s+lyrics)\b""").containsMatchIn(qLower)
+        val hasVerbatimLyricsInEvidence = (externalSources.any {
+            Regex("""(?i)\b(lyrics|verse\s*1|chorus)\b""").containsMatchIn("${it.title} ${it.snippet}") && it.snippet.length >= 220
+        }) || Regex("""(?i)\b(verse\s*1|pre-chorus)\b""").containsMatchIn(pageContext)
+
+        if (externalSources.isEmpty()) {
+            return if (isLyricsOrMeaningQuery && !hasVerbatimLyricsInEvidence) {
+                "\nPRE-GENERATION VERIFICATION BRIEF:\n- VERBATIM LYRICS LOCK (CRITICAL): Exact song lyrics were NOT retrieved. NEVER quote or invent lyric lines inside quotation marks (\"\"), NEVER invent fake title acronyms, and NEVER guess unconfirmed producers or release years. Discuss ONLY the verified theme, mood, artist roles, and musical style.\n"
+            } else ""
+        }
         val isRelationshipQuery = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|affair|romance)\b""").containsMatchIn(qLower)
         val isCurrentStatusQuery = isRelationshipQuery || Regex("""\b(current|currently|now|today|latest|recent|status|alive|age|net worth|team|club|ceo)\b""").containsMatchIn(qLower)
 
@@ -226,6 +236,9 @@ object FokkAiEngine {
             }
             if (yearsSeen.size >= 3) {
                 append("- TIMELINE CROSS-CHECK: Multiple years appear across sources (${yearsSeen.sorted().takeLast(6).joinToString(", ")}); verify each date belongs to the exact right event/relationship before writing.\n")
+            }
+            if (isLyricsOrMeaningQuery && !hasVerbatimLyricsInEvidence) {
+                append("- VERBATIM LYRICS LOCK (CRITICAL): Exact song lyrics were NOT retrieved verbatim above. NEVER quote, reconstruct, or invent ANY lyric lines in quotation marks (\"\")! NEVER invent fake title acronyms or unverified producers/years. Summarize only verified themes, artistic message, and sonic style.\n")
             }
         }
     }
@@ -561,9 +574,11 @@ object FokkAiEngine {
         s = s.replace("&quot;", "\"")
         // Replace single-asterisk italic markers (*Dark Knight*) with crisp double quotes ("Dark Knight") without touching **bold** or bullet points
         s = s.replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
-        // Strip stray triple-quote fence artifacts if any model emits them outside code blocks
+        // Collapse double-double quotes (""text"") -> ("text") and strip stray unmatched bold markers / trailing source labels
+        s = s.replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
         s = s.replace(Regex("""(?m)^\s*"{2,3}\s*$"""), "")
         s = s.replace("\"\"\"", "\"")
+        s = s.replace(Regex("""(?i)([.!?])\s+(?:YouTube video description|Official YouTube description|Retrieved sources?)\s*$"""), "$1")
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
         // Strip trailing horizontal rules
         cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
@@ -946,10 +961,10 @@ object FokkAiEngine {
             append("   - Never fabricate dates, prices, statistics, scores, quotes, awards, filmographies, or URLs. Missing table cells use `—`.\n")
             append("   - Breaking news/rumors/accidents/deaths: NEVER assume an unconfirmed event happened unless LIVE WEB SOURCES confirm it; otherwise state upfront \"There are no verified news reports or official sources confirming this claim.\" Distinguish Confirmed Fact vs Reported Claim (with outlet + date) vs Rumour/Speculation (never convert rumours into confirmed facts). Never apply that breaking-news refusal to classic/established films, books, science, or history named in the query, page context, or memory.\n")
             append("   - Sports & Live Data: Only cite numeric match scores literally present in `[FactDB]` or `[News]`. Compare every `[Published: ...]` date against `$fullDateTimeStr`; lead with the newest reporting and never treat a today-only scoreboard as proof no future fixture exists. Social posts alleging VAR/referee complaints do not establish unstated fouls/players/scores.\n")
-            append("   - Lyrics & Verbatim Quotes: Never reconstruct song lyrics or quotes from memory; summarize themes if verbatim lyrics aren't in context.\n")
+            append("   - Lyrics, Quotes & Discographies (STRICT): NEVER invent, reconstruct, or fabricate song lyrics inside quotes (`\"...\"`), fake song acronyms, fake track titles, wrong featured artists, or wrong release years from memory—summarize song themes if verbatim lyrics aren't in context, and list ONLY verified real tracks by that exact artist.\n")
             append("   - Location Privacy: If asked 'my city/near me/here' with no named place, state you don't track location and ask which city to check.\n")
             append("3. ENTITY & CONTEXT DISAMBIGUATION:\n")
-            append("   - Resolve names/titles using ACTIVE WEBPAGE CONTEXT and CONVERSATION MEMORY (e.g. stay in music domain on a song page; never mix two people or unrelated sequels/remakes, and never fuse entities across sources). If an entity remains genuinely ambiguous (single first name with no context) or a social clip is untitled and unidentified, ask one crisp clarification.\n")
+            append("   - Resolve artist vs song title and names accurately from ACTIVE WEBPAGE CONTEXT and CONVERSATION MEMORY (stay in music domain on a song page; never mix two people or unrelated sequels/remakes). When asked for 'other hits', 'other songs', or 'more films' on a video/page, use the page ONLY to identify who the artist/actor is—answer directly using LIVE WEB SOURCES and verified catalogue knowledge, NEVER refuse just because the YouTube description doesn't list their other hits. If genuinely ambiguous (single first name with no context) or an untitled clip, ask one crisp clarification.\n")
             append("   - Respect every constraint in the query (region/country, language, era, genre, sequel). Never invent `(Remix)`/`(Live)` variants or list bare publisher titles instead of real recommendations.\n\n")
             if (!isInternalPage) {
                 append("ACTIVE WEBPAGE CONTEXT:\n")
@@ -981,7 +996,10 @@ object FokkAiEngine {
                     if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
                     append("\n")
                 }
-                append(buildPreGenerationVerificationBrief(userQuery, externalSources))
+                append(buildPreGenerationVerificationBrief(userQuery, externalSources, cleanContext))
+            } else {
+                val emptyBrief = buildPreGenerationVerificationBrief(userQuery, emptyList(), cleanContext)
+                if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nOUTPUT STRUCTURE & CITATION RULES:\n")
             append("- Direct Lead: Open with a 1–2 sentence direct answer. Fact-checks: upfront status (**Confirmed**, **Partially Confirmed**, **Unverified**, or **Refuted**) + **What Sources Report** + **Key Context**. Comparisons: 1–2 sentence **Verdict** + concise Markdown Table (`| Metric | A | B |`) + 2–3 **Key Takeaways**.\n")
