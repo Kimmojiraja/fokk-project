@@ -405,8 +405,8 @@ object FokkAiEngine {
         val zhipuKeys = splitPoolKeys(BuildConfig.FOKK_AI_ZHIPU_KEY)
         val orKeys = splitPoolKeys(BuildConfig.FOKK_AI_OPENROUTER_KEY)
 
-        // Tier 1: Auto-rotating across all active primary high-accuracy providers (Groq, Cerebras, Gemini, NVIDIA NIM, Mistral)
-        val maxTier1Keys = maxOf(groqKeys.size, cerebrasKeys.size, geminiKeys.size, nvidiaKeys.size, mistralKeys.size)
+        // Tier 1: Auto-rotating strictly across high-capability frontier models (70B–120B / Gemini 2.5 Flash / Qwen-27B)
+        val maxTier1Keys = maxOf(groqKeys.size, cerebrasKeys.size, geminiKeys.size, nvidiaKeys.size)
         for (idx in 0 until maxTier1Keys) {
             groqKeys.getOrNull(idx)?.let { key ->
                 slots.add(AiEndpointSlot("groq_${idx}_120b", "Groq · GPT-OSS-120B", "https://api.groq.com/openai/v1/chat/completions", key, "openai/gpt-oss-120b", tier = 1))
@@ -423,12 +423,12 @@ object FokkAiEngine {
             groqKeys.getOrNull(idx)?.let { key ->
                 slots.add(AiEndpointSlot("groq_${idx}_qwen", "Groq · Qwen-3.8-27B", "https://api.groq.com/openai/v1/chat/completions", key, "qwen/qwen3.8-27b", tier = 1))
             }
-            mistralKeys.getOrNull(idx)?.let { key ->
-                slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 1))
-            }
         }
 
         // Tier 2: High-throughput fast & backup orgs/keys (rotates automatically whenever any Tier 1 key hits quota)
+        mistralKeys.forEachIndexed { idx, key ->
+            slots.add(AiEndpointSlot("mistral_${idx}_14b", "Mistral · Ministral-14B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-14b-latest", tier = 2))
+        }
         geminiKeys.forEachIndexed { idx, key ->
             slots.add(AiEndpointSlot("gemini_${idx}_20f", "Google Gemini · 2.0-Flash", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", key, "gemini-2.0-flash", supportsVision = true, tier = 2))
         }
@@ -572,12 +572,15 @@ object FokkAiEngine {
         s = s.replace("&nbsp;", " ")
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
-        // Replace single-asterisk italic markers (*Dark Knight*) with crisp double quotes ("Dark Knight") without touching **bold** or bullet points
-        s = s.replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
-        // Collapse double-double quotes (""text"") -> ("text") and strip stray unmatched bold markers / trailing source labels
-        s = s.replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
+        // Strip single-asterisk italic markers (*Dark Knight*) with crisp double quotes ("Dark Knight") without touching **bold** or bullet points
+        s = s.replace(Regex("""(?<!\*)\*"([^"\n]{1,420}?)"\*(?!\*)"""), "\"$1\"")
+        s = s.replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,400}[^\s*])?)\*(?!\*)"""), "\"$1\"")
+        // Collapse double-double quotes (""text"") -> ("text") and strip stray prompt labels / robotic opener prefixes / unmatched markers
+        s = s.replace(Regex("""(?<!")""([^"\n]{1,420}?)""(?!")"""), "\"$1\"")
         s = s.replace(Regex("""(?m)^\s*"{2,3}\s*$"""), "")
         s = s.replace("\"\"\"", "\"")
+        s = s.replace(Regex("""\bPage\s+Content\b\.?"""), "")
+        s = s.replace(Regex("""(?im)^\s*(?:\*{0,2}|#{1,4}\s*)(?:Confirmed|Partially Confirmed|Unverified|Refuted|Verdict|Status)\s*:\s*(?:\*{0,2}|Reported Claim\s*/\s*Speculation\s*\n+)?"""), "")
         s = s.replace(Regex("""(?i)([.!?])\s+(?:YouTube video description|Official YouTube description|Retrieved sources?)\s*$"""), "$1")
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
         // Strip trailing horizontal rules
@@ -653,6 +656,10 @@ object FokkAiEngine {
         val quotePattern = Regex("""["“]([^"”\n]{12,140})["”]""")
         val filteredLines = answer.lines().filter { line ->
             val trimmed = line.trim()
+            val slashCount = Regex("""\s/\s""").findAll(trimmed).count()
+            if (slashCount >= 2 && trimmed.length >= 45 && !evidenceBlob.contains(trimmed.take(24).lowercase(Locale.ROOT))) {
+                return@filter false
+            }
             val matches = quotePattern.findAll(trimmed).toList()
             if (matches.isEmpty()) return@filter true
             val hasUnverifiedLongQuote = matches.any { m ->
@@ -662,10 +669,10 @@ object FokkAiEngine {
                 wordCount >= 4 && !evidenceBlob.contains(innerNorm)
             }
             // Drop bullet/lyric-quote lines carrying unverified multi-word lyric quotes
-            !(hasUnverifiedLongQuote && (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.contains("Lines like", ignoreCase = true) || Regex("""\([A-Z][a-z]+\)""").containsMatchIn(trimmed)))
+            !(hasUnverifiedLongQuote && (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*") || trimmed.startsWith("\"") || trimmed.contains("Lines like", ignoreCase = true) || Regex("""\([A-Z][a-z]+\)""").containsMatchIn(trimmed)))
         }
         val cleaned = filteredLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
-        return if (cleaned.length >= 60) cleaned else answer
+        return if (cleaned.length >= 60) cleaned else "Exact lyrics are unavailable in the attached sources; this track centers on ${query.replace(Regex("""(?i)\b(what are the lyrics to|lyrics|meaning|explain)\b"""), "").trim()}—ask if you want a breakdown of the song's themes, production, or chart impact instead."
     }
 
     /**
@@ -1003,7 +1010,8 @@ object FokkAiEngine {
             append("   - Location Privacy: If asked 'my city/near me/here' with no named place, state you don't track location and ask which city to check.\n")
             append("3. ENTITY & CONTEXT DISAMBIGUATION:\n")
             append("   - Resolve artist vs song title and names accurately from ACTIVE WEBPAGE CONTEXT and CONVERSATION MEMORY (stay in music domain on a song page; never mix two people or unrelated sequels/remakes). When asked for 'other hits', 'other songs', or 'more films' on a video/page, use the page ONLY to identify who the artist/actor is—answer directly using LIVE WEB SOURCES and verified catalogue knowledge, NEVER refuse just because the YouTube description doesn't list their other hits. If genuinely ambiguous (single first name with no context) or an untitled clip, ask one crisp clarification.\n")
-            append("   - Respect every constraint in the query (region/country, language, era, genre, sequel). Never invent `(Remix)`/`(Live)` variants or list bare publisher titles instead of real recommendations.\n\n")
+            append("   - Film/Language/Cast Integrity (STRICT): Honor EVERY language/industry constraint (e.g. 'Tollywood' = ONLY Telugu-language films—never Kannada, Malayalam, Hindi, or Tamil films unless requested). NEVER guess actors, directors, release years, or OTT platforms—only state cast/platform details you are 100% certain of or confirmed in LIVE WEB SOURCES (if unsure of an actor, omit the actor name rather than assigning the wrong star).\n")
+            append("   - Respect every constraint in the query (region/country, era, genre, sequel). Never invent `(Remix)`/`(Live)` variants or bare publisher headlines. If asked for movie recommendations 'with banners/posters', give direct movie picks normally (the UI adds posters automatically)—never send users to Pixabay/Pngtree.\n\n")
             if (!isInternalPage) {
                 append("ACTIVE WEBPAGE CONTEXT:\n")
                 if (pageTitle.isNotBlank()) append("Title: $pageTitle\n")
@@ -1040,9 +1048,9 @@ object FokkAiEngine {
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nOUTPUT STRUCTURE & CITATION RULES:\n")
-            append("- Direct Lead: Open with a 1–2 sentence direct answer. Fact-checks: upfront status (**Confirmed**, **Partially Confirmed**, **Unverified**, or **Refuted**) + **What Sources Report** + **Key Context**. Comparisons: 1–2 sentence **Verdict** + concise Markdown Table (`| Metric | A | B |`) + 2–3 **Key Takeaways**.\n")
-            append("- Lists & Recommendations: Pick 5–8 specific real items directly (never bare publisher headlines) organized by subheading as `- **Title:** 1-2 crisp sentences` with year/merit; full soundtracks list all official tracks when asked.\n")
-            append("- Broad News & Multi-Source Synthesis: Synthesize across multiple dated `[News]`/`[Web]` sources rather than anchoring on one outlier; state conflicts or uncertainty explicitly.\n")
+            append("- Direct Natural Lead: Start immediately from the first word in clean, natural prose—NEVER start with robotic labels like 'Confirmed:', 'Verdict:', 'Status:', or 'Answer:'. For comparisons, give a concise natural takeaway + clean Markdown Table (`| Metric | A | B |`) + brief key differences.\n")
+            append("- Lists & Recommendations: Pick 5–8 specific real items directly (never bare publisher headlines) organized by subheading as `- **Title (Year):** 1-2 crisp sentences` with verified cast/platform; full soundtracks list all official tracks when asked.\n")
+            append("- Multi-Source Cross-Check: Carefully read and compare ALL LIVE WEB SOURCES and Page Content; resolve relative months accurately against `$fullDateTimeStr` (e.g. 'January' from Dec 2026 means upcoming Jan 2027); never echo internal headers like `Page Content`.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources attached—never invent `[1]` brackets.\n")
             } else {
@@ -1137,6 +1145,7 @@ object FokkAiEngine {
                 }
                 .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
+                .ifEmpty { buildContextualFollowUps(pageTitle, userQuery) }
         } else {
             buildContextualFollowUps(pageTitle, userQuery)
         }

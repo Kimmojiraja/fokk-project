@@ -16718,7 +16718,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val allSources = mutableListOf<BrowserSearchResult>()
                 val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
                 val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
-                if (pageSourceHost.isNotBlank() && pageSourceUrl.isNotBlank() && !isInternalUrl && !isInternalTitle) {
+                val qRendLower = question.lowercase(Locale.ROOT)
+                val pageHasDeixisInQ = Regex("""\b(this|that|it|above|page|article|post|video|clip|song|track|guy|him|her|these|those|summarize|summary|takeaways?|lyrics?|who\s+is|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qRendLower)
+                val titleOverlapWords = title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
+                val qWordsRend = qRendLower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
+                val sharesPageTopic = qWordsRend.any { it in titleOverlapWords }
+                val shouldAttachActivePageSource = pageSourceHost.isNotBlank() && pageSourceUrl.isNotBlank() && !isInternalUrl && !isInternalTitle &&
+                    (searchSources.isEmpty() || pageHasDeixisInQ || sharesPageTopic)
+                if (shouldAttachActivePageSource) {
                     allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
                 }
                 allSources.addAll(searchSources.filter { it.url != pageSourceUrl && it.url.isNotBlank() })
@@ -17189,12 +17196,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         if (loadedCards.isNotEmpty()) {
                             withContext(Dispatchers.Main) {
-                                if (!sheetDialog.isShowing || mediaRowsContainer.visibility == View.VISIBLE) {
+                                if (!sheetDialog.isShowing) {
                                     imgStripScroll.visibility = View.GONE
                                     return@withContext
                                 }
-                                val hasVideoSource = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|watch|clip|clips)\b""").containsMatchIn(qModeLower) ||
-                                    allSources.any { it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true) }
+                                // Keep image strip visible unless a real poster/product carousel with visuals is already shown
+                                if (mediaRowsContainer.visibility == View.VISIBLE && mediaRowsContainer.childCount > 0 && isVisualPlaceOrProductList) {
+                                    imgStripScroll.visibility = View.GONE
+                                    return@withContext
+                                }
+                                val hasRelevantVideoSource = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|watch|clip|clips)\b""").containsMatchIn(qModeLower) ||
+                                    allSources.any { (it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true)) && (pageHasDeixisInQ || sharesPageTopic || it != allSources.firstOrNull { a -> a.url == pageSourceUrl }) }
                                 val cleanBodyForSplit = FokkAiEngine.cleanDropCaps(
                                     stripEmojis(answer)
                                         .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
@@ -17202,22 +17214,30 @@ open class MediaHubActivity : AppCompatActivity() {
                                         .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
                                         .trim()
                                 )
-                                val paras = cleanBodyForSplit.split(Regex("""\n{2,}""")).filter { it.isNotBlank() }
-                                if (hasVideoSource) {
+                                val parasDouble = cleanBodyForSplit.split(Regex("""\n{2,}""")).filter { it.isNotBlank() }
+                                val parasSingle = if (parasDouble.size < 3) cleanBodyForSplit.split("\n").filter { it.isNotBlank() } else parasDouble
+                                if (hasRelevantVideoSource) {
                                     if (imgStripScroll.parent !== bottomVisualSlot) {
                                         (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
                                         bottomVisualSlot.addView(imgStripScroll)
                                     }
-                                } else if (paras.size >= 3 && cleanBodyForSplit.length >= 360) {
-                                    val midIdx = paras.size / 2
-                                    val topPart = paras.take(midIdx).joinToString("\n\n")
-                                    val botPart = paras.drop(midIdx).joinToString("\n\n")
+                                } else if ((parasDouble.size >= 3 || parasSingle.size >= 4) && cleanBodyForSplit.length >= 280) {
+                                    val blocks = if (parasDouble.size >= 3) parasDouble else parasSingle
+                                    val joiner = if (parasDouble.size >= 3) "\n\n" else "\n"
+                                    val midIdx = blocks.size / 2
+                                    val topPart = blocks.take(midIdx).joinToString(joiner)
+                                    val botPart = blocks.drop(midIdx).joinToString(joiner)
                                     aTv.text = formatMarkdownToSpanned(topPart)
                                     aTvBottom.text = formatMarkdownToSpanned(botPart)
                                     aTvBottom.visibility = View.VISIBLE
                                     if (imgStripScroll.parent !== middleVisualSlot) {
                                         (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
                                         middleVisualSlot.addView(imgStripScroll)
+                                    }
+                                } else {
+                                    if (imgStripScroll.parent !== visualMediaSlot) {
+                                        (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
+                                        visualMediaSlot.addView(imgStripScroll)
                                     }
                                 }
                                 imgStripScroll.visibility = View.VISIBLE
@@ -17629,15 +17649,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
                 val isAnalyticalSingleWorkQuery = Regex("""\b(worth\s+(?:of\s+)?watch(?:ing)?|should\s+i\s+watch|is\s+(?:this|it)\s+good|understand\s+the\s+character|summarize|takeaways?|why\s+watch|explain\s+the)\b""").containsMatchIn(qMetaLower)
                 val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && !isAnalyticalSingleWorkQuery &&
-                    Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?)\b""").containsMatchIn(qMetaLower) &&
-                    Regex("""\b(best|top|recommend(?:ed|ations)?|list|upcoming|new|like|similar|which\s+of)\b""").containsMatchIn(qMetaLower)
+                    Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|banners?|posters?)\b""").containsMatchIn(qMetaLower) &&
+                    (Regex("""\b(b\s?e?\s?st|top|good|great|recommend(?:ed|ations?)?|recommendation|list|upcoming|new|like|similar|which\s+of|to\s+watch|from|in|banners?|posters?|givee?)\b""").containsMatchIn(qMetaLower))
                 val isBookListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && Regex("""\b(books?|novels?|reading\s+list)\b""").containsMatchIn(qMetaLower)
                 val isPodcastListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
                 val isAppListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && Regex("""\b(apps?|games?|software)\b""").containsMatchIn(qMetaLower)
                 val isVisualPlaceOrProductList = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery &&
                     Regex("""\b(places?|cities|countries|landmarks?|phones?|laptops?|cars?|watches?|cameras?|destinations?)\b""").containsMatchIn(qMetaLower)
                 val isGeneralListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery && !isVisualPlaceOrProductList && !isAnalyticalSingleWorkQuery &&
-                    Regex("""\b(best|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations)?)\b""").containsMatchIn(qMetaLower)
+                    Regex("""\b(b\s?e?\s?st|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations?)?|recommendation)\b""").containsMatchIn(qMetaLower)
                 if (isComparisonDisplay || isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isVisualPlaceOrProductList || isGeneralListQuery) {
                     val extractedPairs: List<Pair<String, String>> = if (isComparisonDisplay) {
                         FokkSearchAggregator.extractComparisonEntities(question).take(3).map { it to "" }
@@ -17813,23 +17833,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
                                         if (artUrl.isBlank() && !isSongListQuery) {
                                             runCatching {
-                                                val wApi = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(cleanSearchTitle.replace(' ', '_'))}"
-                                                val wc = (java.net.URL(wApi).openConnection() as java.net.HttpURLConnection).apply {
-                                                    setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                                                    connectTimeout = 2000; readTimeout = 2000
+                                                val wikiCandidates = if (isMovieListQuery) listOf("$cleanSearchTitle (film)", "$cleanSearchTitle film", cleanSearchTitle) else listOf(cleanSearchTitle)
+                                                for (wcTitle in wikiCandidates) {
+                                                    val wApi = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(wcTitle.replace(' ', '_'))}"
+                                                    val wc = (java.net.URL(wApi).openConnection() as java.net.HttpURLConnection).apply {
+                                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                        connectTimeout = 2000; readTimeout = 2000
+                                                    }
+                                                    val wCode = wc.responseCode
+                                                    val wBody = if (wCode == 200) wc.inputStream.bufferedReader().use { it.readText() } else ""
+                                                    wc.disconnect()
+                                                    if (wBody.isBlank()) continue
+                                                    val wObj = JSONObject(wBody)
+                                                    val wDesc = wObj.optString("description", "").trim()
+                                                    val wThumb = wObj.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                                    val wPage = wObj.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page", "").orEmpty()
+                                                    val wLower = wThumb.lowercase(Locale.ROOT)
+                                                    val wDescLower = wDesc.lowercase(Locale.ROOT)
+                                                    val badWikiVisual = wLower.endsWith(".svg") || wLower.contains("ambox") || wLower.contains("magnifying") || wLower.contains("question_book") || wLower.contains("disambig") || wDescLower.contains("disambiguation") || wDescLower.contains("wikimedia list") || wDescLower.endsWith(" genre")
+                                                    if (isMovieListQuery && wcTitle == cleanSearchTitle && !wDescLower.contains("film") && !wDescLower.contains("movie") && !wDescLower.contains("series")) {
+                                                        continue
+                                                    }
+                                                    if (wThumb.startsWith("http") && !badWikiVisual) artUrl = wThumb
+                                                    if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
+                                                    if (wPage.startsWith("http")) openUrl = wPage
+                                                    if (artUrl.isNotBlank()) break
                                                 }
-                                                val wBody = wc.inputStream.bufferedReader().use { it.readText() }
-                                                wc.disconnect()
-                                                val wObj = JSONObject(wBody)
-                                                val wDesc = wObj.optString("description", "").trim()
-                                                val wThumb = wObj.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                                val wPage = wObj.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page", "").orEmpty()
-                                                val wLower = wThumb.lowercase(Locale.ROOT)
-                                                val wDescLower = wDesc.lowercase(Locale.ROOT)
-                                                val badWikiVisual = wLower.endsWith(".svg") || wLower.contains("ambox") || wLower.contains("magnifying") || wLower.contains("question_book") || wLower.contains("disambig") || wDescLower.contains("disambiguation") || wDescLower.contains("wikimedia list") || wDescLower.endsWith(" genre")
-                                                if (wThumb.startsWith("http") && !badWikiVisual) artUrl = wThumb
-                                                if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
-                                                if (wPage.startsWith("http")) openUrl = wPage
                                             }
                                         }
 
@@ -17856,13 +17885,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (resolvedRows.size >= 2) {
                                 withContext(Dispatchers.Main) {
                                     if (!sheetDialog.isShowing) return@withContext
-                                    imgStripScrollRef?.visibility = View.GONE
-                                    mediaRowsContainer.removeAllViews()
-                                    mediaRowsContainer.alpha = 0f
-                                    mediaRowsContainer.visibility = View.VISIBLE
-                                    mediaRowsContainer.animate().alpha(1f).setDuration(180L).start()
                                     val isRankingOrTopQuery = !isComparisonDisplay && !isSongListQuery &&
-                                        Regex("""\b(top\s*\d*|best|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
+                                        Regex("""\b(top\s*\d*|b\s?e?\s?st|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
                                     val useHorizontalCarousel = isMovieListQuery || isVisualPlaceOrProductList || (isRankingOrTopQuery && resolvedRows.count { it.bmp != null } >= 2)
                                     val displayRows = if (useHorizontalCarousel) {
                                         resolvedRows.filter { it.bmp != null }
@@ -17875,6 +17899,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                         mediaRowsContainer.visibility = View.GONE
                                         return@withContext
                                     }
+                                    // Hide imgStripScroll ONLY when a richer carousel/media strip is genuinely ready to display
+                                    imgStripScrollRef?.visibility = View.GONE
+                                    mediaRowsContainer.removeAllViews()
+                                    mediaRowsContainer.alpha = 0f
+                                    mediaRowsContainer.visibility = View.VISIBLE
+                                    mediaRowsContainer.animate().alpha(1f).setDuration(180L).start()
                                     if (isSongListQuery && mediaRowsContainer.parent !== bottomVisualSlot) {
                                         (mediaRowsContainer.parent as? ViewGroup)?.removeView(mediaRowsContainer)
                                         bottomVisualSlot.addView(mediaRowsContainer)
@@ -18286,10 +18316,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // 2.85 Sleek 16:9 Video Card for video, trailer, tutorial, or highlight queries (only when a real YouTube video ID exists)
+                // 2.85 Sleek 16:9 Video Card ONLY when the user asked for a video/clip/trailer or a search source video matches the query
                 val isVideoRequest = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|clip|clips)\b""").containsMatchIn(qMetaLower)
-                val ytSource = allSources.firstOrNull { it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true) }
-                if (isVideoRequest || ytSource != null) {
+                val ytSource = allSources.firstOrNull { src ->
+                    (src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)) &&
+                        (isVideoRequest || pageHasDeixisInQ || sharesPageTopic || src.url != pageSourceUrl)
+                }
+                if (ytSource != null) {
                     val videoUrl = ytSource?.url ?: ""
                     val videoTitle = ytSource?.title?.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
                         .ifBlank { question.take(70) }
