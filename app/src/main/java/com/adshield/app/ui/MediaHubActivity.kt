@@ -17201,7 +17201,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     return@withContext
                                 }
                                 // Keep image strip visible unless a real poster/product carousel with visuals is already shown
-                                if (mediaRowsContainer.visibility == View.VISIBLE && mediaRowsContainer.childCount > 0 && isVisualPlaceOrProductList) {
+                                if (mediaRowsContainer.visibility == View.VISIBLE && mediaRowsContainer.childCount > 0) {
                                     imgStripScroll.visibility = View.GONE
                                     return@withContext
                                 }
