@@ -957,16 +957,31 @@ object FokkSearchAggregator {
                         }
                     }
                 }
-                val isTier1Authority = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
+                val isCurrentStatusOrRelationship = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|current status|still together)\b""").containsMatchIn(qLower)
+                val isPrimaryOrWire = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
                     normDomain in setOf(
                         "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "uefa.com",
                         "premierleague.com", "espn.com", "espncricinfo.com", "theguardian.com",
-                        "nytimes.com", "en.wikipedia.org", "wikipedia.org", "imdb.com",
-                        "rottentomatoes.com", "nature.com", "who.int", "nasa.gov"
+                        "nytimes.com", "washingtonpost.com", "nature.com", "who.int", "nasa.gov",
+                        "people.com", "variety.com", "hollywoodreporter.com", "billboard.com",
+                        "rottentomatoes.com"
                     )
-                if (isTier1Authority) score += 55 else if (isReputableDomain(normDomain)) score += 35
-                if (src.sourceType == "NEWS") score += if (isNewsIntent || isLiveTodayIntent) 25 else 5
-                if (src.sourceType == "ENCYCLOPEDIA") score += if (!isNewsIntent && !isLiveTodayIntent) 45 else 25
+                val isCrowdsourcedRef = normDomain in setOf("en.wikipedia.org", "wikipedia.org", "imdb.com", "wikidata.org")
+                val isTabloidOrSpeculation = normDomain in setOf(
+                    "tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk",
+                    "fandom.com", "reddit.com", "quora.com", "x.com", "twitter.com", "instagram.com", "tiktok.com"
+                )
+                when {
+                    isPrimaryOrWire -> score += 60
+                    isCrowdsourcedRef -> score += if (isCurrentStatusOrRelationship || isNewsIntent || isLiveTodayIntent) -15 else 45
+                    isTabloidOrSpeculation -> score -= if (isCurrentStatusOrRelationship || isNewsIntent) 25 else 5
+                    isReputableDomain(normDomain) -> score += 35
+                }
+                if (isCurrentStatusOrRelationship && Regex("""\b(rumou?r(?:ed|s)?|speculat(?:ion|ed)|allegedly|sparked dating|spotted together|gossip|unconfirmed|blind item)\b""").containsMatchIn(haystack)) {
+                    score -= 15
+                }
+                if (src.sourceType == "NEWS") score += if (isNewsIntent || isLiveTodayIntent || isCurrentStatusOrRelationship) 30 else 5
+                if (src.sourceType == "ENCYCLOPEDIA") score += if (!isNewsIntent && !isLiveTodayIntent && !isCurrentStatusOrRelationship) 35 else 5
                 if (src.sourceType == "FACT_DB") score += 20
                 if (isGuideOrListIntent && src.sourceType == "WEB" && src.snippet.length > 60) {
                     score += 35

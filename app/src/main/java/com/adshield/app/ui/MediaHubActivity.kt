@@ -16821,6 +16821,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             radius = 9 * density
                             cardElevation = 0f
                             setCardBackgroundColor(Color.TRANSPARENT)
+                            visibility = View.GONE
                             layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
                                 marginEnd = (6 * density).toInt()
                             }
@@ -16829,8 +16830,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         val thumbIv = ImageView(this@MediaHubActivity).apply {
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             scaleType = ImageView.ScaleType.CENTER_CROP
-                            setImageResource(R.drawable.ic_check)
-                            setColorFilter(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                         }
                         thumbCard.addView(thumbIv)
 
@@ -16869,6 +16868,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         if (sheetDialog.isShowing) {
                                             thumbIv.clearColorFilter()
                                             thumbIv.setImageBitmap(bmp)
+                                            thumbCard.visibility = View.VISIBLE
                                         }
                                     }
                                 }
@@ -18938,11 +18938,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 val cleanPageCtxForSearch = FokkAiEngine.sanitizeWebpageNoise(pageCtx)
                 val pageTitleAndContext = "$title\n$cleanPageCtxForSearch"
-                val hasReliableMovieIdentifier = Regex(
-                    """(?i)\b(?:official\s+(?:movie\s+)?trailer|film\s+trailer|movie\s*[:\-]|film\s*[:\-]|from\s+the\s+(?:movie|film)|starring)\b|\(\s*(?:19|20)\d{2}\s*\)"""
-                ).containsMatchIn(pageTitleAndContext)
-                val asksAboutMovieOrScene = !isPureSummaryRequest && Regex(
-                    """\b(?:what|which|who|explain|describe|tell|name|climax|ending|cast|actor|actress|director|hero|villain|release|ott|netflix|prime|hotstar|stream(?:ing)?)\b.*\b(?:this|that|the)\s+(?:movie|film|scene|clip)\b|\b(?:this|that|the)\s+(?:movie|film|scene)\b"""
+                val cleanPageTitleForId = title
+                    .replace(Regex("""^\(\d+\)\s*"""), "")
+                    .replace(Regex("""\s*(?:[-–|]|/)\s*(YouTube|Spotify|IMDb|Wikipedia|X|Twitter|Instagram|Facebook|TikTok)\s*$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                val isGenericMediaTitle = cleanPageTitleForId.isBlank() ||
+                    cleanPageTitleForId.lowercase(Locale.ROOT) in setOf("youtube", "shorts", "reels", "instagram", "tiktok", "facebook", "x", "twitter", "home", "explore", "watch") ||
+                    cleanPageTitleForId.split(Regex("""[\s|:\-–]+""")).count { it.length >= 3 && it.first().isUpperCase() } < 2
+                val hasReliableMovieIdentifier = !isGenericMediaTitle ||
+                    historySnapshot.isNotEmpty() ||
+                    Regex(
+                        """(?i)\b(?:official\s+(?:movie\s+)?trailer|film\s+trailer|movie\s*[:\-]|film\s*[:\-]|from\s+the\s+(?:movie|film)|starring)\b|\(\s*(?:19|20)\d{2}\s*\)"""
+                    ).containsMatchIn(pageTitleAndContext)
+                val asksToIdentifyUnnamedMovie = !isPureSummaryRequest && Regex(
+                    """\b(?:what|which)\s+(?:movie|film)\s+is\s+(?:this|that)\b|\bname\s+(?:this|that|the)\s+(?:movie|film)\b"""
                 ).containsMatchIn(qLower)
                 val queryNamedPair = Regex("""\b(?:between|with)\s+([a-zÀ-ÿ'-]{3,})\s+(?:and|vs\.?|versus)\s+([a-zÀ-ÿ'-]{3,})\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery) ||
                     Regex("""\b([a-zÀ-ÿ'-]{3,})\s+(?:vs\.?|versus)\s+([a-zÀ-ÿ'-]{3,})\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery)
@@ -18959,9 +18968,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(?:fight|fighting|conflict|rivalry|clash|argument|arguing|incident|beef|feud|controversy)\b""").containsMatchIn(qLower) &&
                     !queryNamedPair && capitalizedNamesInQuery.size < 2 && !pageHasTwoNamedEntities
                 val clarificationAnswer = when {
-                    isSocialOrMediaPage && attachedBmp == null && asksAboutMovieOrScene && !hasReliableMovieIdentifier ->
+                    isSocialOrMediaPage && attachedBmp == null && asksToIdentifyUnnamedMovie && !hasReliableMovieIdentifier ->
                         "This post/video does not clearly name the movie in its title or description. Could you clarify the movie name (or share a screenshot/original title) so I can give you an accurate answer?"
-                    isSocialOrMediaPage && attachedBmp == null && asksAmbiguousConflict ->
+                    isSocialOrMediaPage && attachedBmp == null && asksAmbiguousConflict && historySnapshot.isEmpty() ->
                         "Social posts like this often lack full context. Could you mention the names of the two players or people involved in this conflict so I can verify and describe it accurately?"
                     else -> ""
                 }
