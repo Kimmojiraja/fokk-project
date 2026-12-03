@@ -631,6 +631,44 @@ object FokkAiEngine {
     }
 
     /**
+     * Post-generation hallucination guard for song lyrics/meaning questions:
+     * When verbatim lyrics were NOT retrieved in sources or page content, drops any fabricated
+     * multi-word quoted lyric lines (`"I'm a ghost..."`) rather than surfacing hallucinated lyrics.
+     */
+    private fun applyLyricsEvidenceGate(
+        query: String,
+        answer: String,
+        sources: List<CorroboratedSource>,
+        pageContext: String
+    ): String {
+        val qLower = query.lowercase(Locale.ROOT)
+        val isLyricsQuery = Regex("""\b(lyrics?|lyric|lines?|verses?|chorus|hook|bridge|meaning\s+of\s+this\s+(?:song|track)|explain\s+the\s+lyrics)\b""")
+            .containsMatchIn(qLower)
+        if (!isLyricsQuery || answer.isBlank()) return answer
+
+        val evidenceBlob = (pageContext + "\n" + sources.joinToString("\n") { "${it.title} ${it.snippet}" })
+            .lowercase(Locale.ROOT)
+            .replace(Regex("""\s+"""), " ")
+
+        val quotePattern = Regex("""["“]([^"”\n]{12,140})["”]""")
+        val filteredLines = answer.lines().filter { line ->
+            val trimmed = line.trim()
+            val matches = quotePattern.findAll(trimmed).toList()
+            if (matches.isEmpty()) return@filter true
+            val hasUnverifiedLongQuote = matches.any { m ->
+                val inner = m.groupValues[1].trim()
+                val wordCount = inner.split(Regex("""\s+""")).count { it.isNotBlank() }
+                val innerNorm = inner.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
+                wordCount >= 4 && !evidenceBlob.contains(innerNorm)
+            }
+            // Drop bullet/lyric-quote lines carrying unverified multi-word lyric quotes
+            !(hasUnverifiedLongQuote && (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.contains("Lines like", ignoreCase = true) || Regex("""\([A-Z][a-z]+\)""").containsMatchIn(trimmed)))
+        }
+        val cleaned = filteredLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+        return if (cleaned.length >= 60) cleaned else answer
+    }
+
+    /**
      * Strips overconfidence markers from LLM responses.
      * These phrases signal the AI is asserting something confidently without grounding:
      * "certainly", "definitely", "obviously", sycophantic openers, etc.
@@ -1075,10 +1113,16 @@ object FokkAiEngine {
                 if (idx in 1..externalSources.size) m.value else ""
             }.trim()
         }
-        val evidenceGatedAnswer = applySportsControversyEvidenceGate(
+        val sportsGated = applySportsControversyEvidenceGate(
             query = userQuery,
             answer = answerText,
             sources = externalSources
+        )
+        val evidenceGatedAnswer = applyLyricsEvidenceGate(
+            query = userQuery,
+            answer = sportsGated,
+            sources = externalSources,
+            pageContext = cleanContext
         )
         val followUps = if (followUpSplit.size > 1) {
             followUpSplit[1].trim().split(Regex("[|\n]"))

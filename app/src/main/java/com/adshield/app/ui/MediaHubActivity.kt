@@ -17759,6 +17759,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             currentSearchEngine.searchUrl + Uri.encode(cleanSearchTitle)
                                         }
 
+                                        var itunesRejected = false
                                         if (itunesEntity.isNotBlank()) {
                                             runCatching {
                                                 val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$itunesEntity&limit=3"
@@ -17770,12 +17771,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 c.disconnect()
                                                 val arr = JSONObject(json).optJSONArray("results")
                                                 var obj: JSONObject? = null
+                                                val validationTokens = if (lineArtist.isNotBlank()) {
+                                                    lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
+                                                } else {
+                                                    hintTokens.filter { it.length >= 3 }
+                                                }
                                                 if (arr != null && arr.length() > 0) {
-                                                    val validationTokens = if (lineArtist.isNotBlank()) {
-                                                        lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
-                                                    } else {
-                                                        hintTokens.filter { it.length >= 3 }
-                                                    }
                                                     if (isSongListQuery && validationTokens.isNotEmpty()) {
                                                         for (k in 0 until arr.length()) {
                                                             val cand = arr.getJSONObject(k)
@@ -17790,9 +17791,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     }
                                                 }
                                                 if (obj == null && isSongListQuery && validationTokens.isNotEmpty()) {
-                                                    return@async null
-                                                }
-                                                if (obj != null) {
+                                                    itunesRejected = true
+                                                } else if (obj != null) {
                                                     displayTitle = obj.optString("trackName", obj.optString("collectionName", rawItem)).ifBlank { rawItem }
                                                     val artist = obj.optString("artistName", "").trim()
                                                     val album = obj.optString("collectionName", "").trim()
@@ -17809,6 +17809,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                             }
                                         }
+                                        if (itunesRejected) return@async null
 
                                         if (artUrl.isBlank() && !isSongListQuery) {
                                             runCatching {
