@@ -18875,7 +18875,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // or is a pure summary/fact-check of it. Sharing a broad keyword (e.g. "France", "2018", "Final")
                 // with the page title must NOT hijack fresh factual follow-ups into a narrow page-only search.
                 val hasExplicitPageDeixis = Regex(
-                    """\b(?:this|that|it|the above)\s+(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code|scene|reel|short)|\b(?:who|what)\s+(?:made|wrote|posted|published|sang|sings|created|directed|uploaded)\s+(?:this|it)\b|\b(?:about\s+this|what\s+is\s+this|explain\s+this)\b"""
+                    """\b(?:this|that|it|the above)\b.{0,32}\b(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code|scene|reel|short|character|villain|hero|ending|story|plot)\b|\b(?:who|what)\s+(?:made|wrote|posted|published|sang|sings|created|directed|uploaded)\s+(?:this|it)\b|\b(?:about\s+this|what\s+is\s+this|explain\s+this|is\s+(?:this|it)\s+(?:worth|good)|should\s+i\s+watch\s+(?:this|it)|worth\s+watching)\b"""
                 ).containsMatchIn(qLower)
                 val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
                 val hasProperNounAfterFirst = qTokens.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
@@ -18883,10 +18883,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(?:this|that|it|summarize|summary|tldr|explain)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
                 } ?: false
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
-                    qTokens.size <= 6 &&
                     !hasProperNounAfterFirst &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
-                    (prevTurnWasPageAnchored || Regex("""^(?:from\s+which|which\s+(?:movie|film|song|album|show|series|year|country|team)|who\s+(?:is|was|are|sang|wrote|directed|composed|acted|starred|made)|when\s+(?:was|did)|what\s+(?:is|was)\s+(?:the\s+)?(?:movie|film|song|album|release|year|cast|director|budget|lyrics|meaning))\b""").containsMatchIn(qLower))
+                    ((prevTurnWasPageAnchored && qTokens.size <= 12) ||
+                        (qTokens.size <= 6 && Regex("""^(?:from\s+which|which\s+(?:movie|film|song|album|show|series|year|country|team)|who\s+(?:is|was|are|sang|wrote|directed|composed|acted|starred|made)|when\s+(?:was|did)|what\s+(?:is|was)\s+(?:the\s+)?(?:movie|film|song|album|release|year|cast|director|budget|lyrics|meaning))\b""").containsMatchIn(qLower)))
                 val isDefinitePageQuery = !isInternalOrHomePage && (
                     isPureSummaryRequest || hasExplicitPageDeixis || isShortEntitylessPageFollowUp || (
                         sharesSpecificPageEntity && Regex("""\b(?:explain|describe|break\s+down|analyze|analyse)\b""").containsMatchIn(qLower)
@@ -19057,7 +19057,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         "would", "does", "did", "is", "are", "was", "were", "the", "this", "that", "these",
                         "those", "with", "from", "about", "other", "mean", "players", "player", "post", "page",
                         "article", "report", "fokk", "here", "there", "has", "have", "had", "been",
-                        "being", "any", "specific", "issued", "give", "tell", "show", "please", "mostly", "only"
+                        "being", "any", "specific", "issued", "give", "tell", "show", "please", "mostly", "only",
+                        "summarize", "summary", "takeaway", "takeaways", "points", "point", "bullet", "bullets",
+                        "worth", "watching", "watch", "movie", "film", "video", "clip", "scene", "character",
+                        "understand", "explain", "official", "youtube", "trailer", "imax", "review"
                     )
 
                     // Search anchors must come from the user's prior question or the explicitly
@@ -19177,12 +19180,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 val cleanPageTopic = title
                     .replace(Regex("""^\(\d+\)\s*"""), "")
                     .replace(Regex("""\s*(?:[-–|]|/)\s*(YouTube|Spotify|SoundCloud|IMDb|Wikipedia|X|Twitter|Instagram|Facebook|TikTok)\s*$""", RegexOption.IGNORE_CASE), "")
-                    .replace(Regex("""\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyric\s+video|music\s+video|official\s+trailer|hd|4k|uhd)\s*[\)\]]""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|lyric\s+video|music\s+video|official\s+trailer|imax[^\)\]]*|hd|4k|uhd|1080p|60fps|clip)\s*[\)\]]""", RegexOption.IGNORE_CASE), "")
                     .trim()
-                val searchTopic = cleanPageTopic
-                    .split("|")
-                    .take(2)
+                val titleParts = cleanPageTopic.split("|").map { it.trim() }.filter { it.isNotBlank() }
+                val searchTopic = (if (titleParts.size >= 2) titleParts.takeLast(2) else titleParts)
                     .joinToString(" ")
+                    .replace(Regex("""\[[^\]]*\]"""), " ")
                     .replace(Regex("""\s+"""), " ")
                     .trim()
                 val referentialMetaStopWords = setOf(
@@ -19259,6 +19262,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(120) else resolvedQuery.take(120)
                             (FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && extractedPageClaimQuery.isNotBlank() ->
                                 if (referentialAspectTerms.isNotBlank()) "${extractedPageClaimQuery.take(90)} $referentialAspectTerms".take(120) else extractedPageClaimQuery
+                            searchTopic.isNotBlank() && !isGenericSocialTitle && Regex("""\b(worth\s+(?:of\s+)?watch(?:ing)?|good\s+(?:movie|film)|should\s+i\s+watch)\b""").containsMatchIn(qLower) ->
+                                "${searchTopic.take(75)} movie review rating".take(120)
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
                                 "${searchTopic.take(70)} $referentialAspectTerms".take(120)
                             searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
@@ -20367,7 +20372,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<i><font color=\"$mutedColor\">$1</font></i>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
-            .replace(Regex("""(?<!\*)\*([^*]+?)\*(?!\*)"""), "<i>$1</i>")
+            .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
             // Uniform clean neutral bullets & numbered lists (no loud blue numbers)
             .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)$"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
             .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
