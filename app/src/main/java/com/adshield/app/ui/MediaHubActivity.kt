@@ -333,12 +333,6 @@ open class MediaHubActivity : AppCompatActivity() {
     fun trackActiveBottomSheet(tag: String, dialog: BottomSheetDialog) {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
-        dialog.setOnDismissListener {
-            if (activeBottomSheetDialog === dialog) {
-                activeBottomSheetDialog = null
-                activeBottomSheetTag = null
-            }
-        }
         val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
         if (tag !in compactTags) {
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
@@ -17831,10 +17825,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val isRankingOrTopQuery = !isComparisonDisplay && !isSongListQuery &&
                                         Regex("""\b(top\s*\d*|best|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
                                     val useHorizontalCarousel = isMovieListQuery || isVisualPlaceOrProductList || (isRankingOrTopQuery && resolvedRows.count { it.bmp != null } >= 2)
-                                    val displayRows = if (useHorizontalCarousel) resolvedRows.filter { it.bmp != null } else resolvedRows
+                                    val displayRows = if (useHorizontalCarousel) {
+                                        resolvedRows.filter { it.bmp != null }
+                                    } else {
+                                        resolvedRows.distinctBy {
+                                            it.title.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                                        }
+                                    }
                                     if (displayRows.isEmpty() || (useHorizontalCarousel && displayRows.size < 2)) {
                                         mediaRowsContainer.visibility = View.GONE
                                         return@withContext
+                                    }
+                                    if (isSongListQuery && mediaRowsContainer.parent !== bottomVisualSlot) {
+                                        (mediaRowsContainer.parent as? ViewGroup)?.removeView(mediaRowsContainer)
+                                        bottomVisualSlot.addView(mediaRowsContainer)
                                     }
 
                                     fun openMediaLink(url: String) {
@@ -18094,7 +18098,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                                             })
                                         }
-                                        resolvedRows.forEachIndexed { idx, item ->
+                                        displayRows.forEachIndexed { idx, item ->
                                         if (idx > 0) {
                                             val divider = View(this@MediaHubActivity).apply {
                                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -18243,16 +18247,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // 2.85 Sleek 16:9 Video Card for video, trailer, tutorial, or highlight queries
-                val isVideoRequest = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|watch|clip|clips)\b""").containsMatchIn(qMetaLower)
+                // 2.85 Sleek 16:9 Video Card for video, trailer, tutorial, or highlight queries (only when a real YouTube video ID exists)
+                val isVideoRequest = Regex("""\b(video|videos|trailer|trailers|highlights|tutorial|music\s+video|clip|clips)\b""").containsMatchIn(qMetaLower)
                 val ytSource = allSources.firstOrNull { it.domain.contains("youtube.com", true) || it.domain.contains("youtu.be", true) }
                 if (isVideoRequest || ytSource != null) {
-                    val videoUrl = ytSource?.url ?: "https://m.youtube.com/results?search_query=${Uri.encode(question.take(90))}"
+                    val videoUrl = ytSource?.url ?: ""
                     val videoTitle = ytSource?.title?.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
                         .ifBlank { question.take(70) }
                     val ytId = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(videoUrl)?.groupValues?.getOrNull(1)
                     val videoDedupKey = ytId ?: videoUrl
-                    if ((ytId != null || isVideoRequest) && chatSession.shownVideoKeys.add(videoDedupKey)) {
+                    if (ytId != null && chatSession.shownVideoKeys.add(videoDedupKey)) {
                         val videoCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                             radius = 12 * density
                             cardElevation = 0f
@@ -19075,6 +19079,47 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     // When user explicitly corrects ("I mean aarya 2 of allu arjun movie"), keep only the intent noun
                     // (e.g. "songs", "news") from prior turn instead of noisy verbs ("Can give").
+                    // Extract structured item titles from the most recent assistant reply so ordinal/list follow-ups
+                    // ("which of these are thrillers?", "tell me more about the second one") resolve cleanly.
+                    val lastAssistantReply = history.lastOrNull()?.second.orEmpty()
+                    val lastReplyItems = if (lastAssistantReply.isNotBlank()) {
+                        Regex("""(?m)^\s*(?:\d+\.|[-*])\s*\*\*([^*\n:]{2,55})(?::|\*\*)""")
+                            .findAll(lastAssistantReply)
+                            .map { it.groupValues[1].trim().trimEnd(':', '-', ' ') }
+                            .filter { it.length in 2..55 }
+                            .distinctBy { it.lowercase(Locale.ROOT) }
+                            .take(8)
+                            .toList()
+                    } else emptyList()
+
+                    val ordinalIndex = when {
+                        Regex("""\b(first|1st|#1)\b""").containsMatchIn(qLower) -> 0
+                        Regex("""\b(second|2nd|#2)\b""").containsMatchIn(qLower) -> 1
+                        Regex("""\b(third|3rd|#3)\b""").containsMatchIn(qLower) -> 2
+                        Regex("""\b(fourth|4th|#4)\b""").containsMatchIn(qLower) -> 3
+                        Regex("""\b(fifth|5th|#5)\b""").containsMatchIn(qLower) -> 4
+                        Regex("""\blast one\b""").containsMatchIn(qLower) && lastReplyItems.isNotEmpty() -> lastReplyItems.lastIndex
+                        else -> -1
+                    }
+                    if (!isExplicitCorrection && ordinalIndex in lastReplyItems.indices) {
+                        val pickedEntity = lastReplyItems[ordinalIndex]
+                        val cleanSuffix = strippedQuery
+                            .replace(Regex("""(?i)\b(?:the\s+)?(?:first|1st|#1|second|2nd|#2|third|3rd|#3|fourth|4th|#4|fifth|5th|#5|last)\s*(?:one|item|movie|song|show|option)?\b"""), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        return if (cleanSuffix.isNotBlank()) "$pickedEntity $cleanSuffix".take(120) else pickedEntity.take(120)
+                    }
+                    val isListFilterFollowUp = !isExplicitCorrection && lastReplyItems.isNotEmpty() &&
+                        Regex("""\b(which of these|which of those|which ones|any of these|any of those|out of these|from these|from that list)\b""").containsMatchIn(qLower)
+                    if (isListFilterFollowUp) {
+                        val aspectOnly = strippedQuery
+                            .replace(Regex("""(?i)\b(?:which|of|these|those|ones|any|are|is|were|from|that|list|out|the)\b"""), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        val itemAnchor = lastReplyItems.take(3).joinToString(" ")
+                        return if (aspectOnly.isNotBlank()) "$itemAnchor $aspectOnly".take(120) else itemAnchor.take(120)
+                    }
+
                     val effectiveAnchor = if (isExplicitCorrection) {
                         val intentNouns = entityCandidates.filter {
                             it.lowercase(Locale.ROOT) in setOf("songs", "song", "tracks", "tracklist", "album", "soundtrack", "news", "price", "score", "cast", "release", "lyrics")

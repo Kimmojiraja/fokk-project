@@ -1321,6 +1321,10 @@
             cursor: pointer;
         }
 
+        .menu-dots-btn svg {
+            pointer-events: none;
+        }
+
         .menu-dots-btn svg circle {
             fill: #FFFFFF;
             stroke: #FFFFFF;
@@ -5145,7 +5149,7 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                if (now - _lastMenuTriggerAt < 450) return;
+                if (now - _lastMenuTriggerAt < 350) return;
                 _lastMenuTriggerAt = now;
                 _vibe(15);
                 var engPop = document.getElementById('engineDropdownPopover');
@@ -5156,7 +5160,7 @@
                 _fokkAction('menu');
             };
 
-            // Fast-tap touch handler on 3-dots button (works regardless of DOMContentLoaded timing)
+            // Fast-tap touch handler on 3-dots button (non-passive touchend + touchcancel reset)
             (function() {
                 var sx = 0, sy = 0, tracking = false;
                 document.addEventListener('touchstart', function(e) {
@@ -5169,6 +5173,9 @@
                         tracking = false;
                     }
                 }, { passive: true, capture: true });
+                document.addEventListener('touchcancel', function() {
+                    tracking = false;
+                }, { passive: true, capture: true });
                 document.addEventListener('touchend', function(e) {
                     if (!tracking) return;
                     tracking = false;
@@ -5176,11 +5183,12 @@
                     if (btn && e.changedTouches && e.changedTouches[0]) {
                         var dx = Math.abs(e.changedTouches[0].clientX - sx);
                         var dy = Math.abs(e.changedTouches[0].clientY - sy);
-                        if (dx < 20 && dy < 20) {
+                        if (dx < 24 && dy < 24) {
+                            if (e.cancelable) e.preventDefault();
                             window.toggleCommandMenu(e);
                         }
                     }
-                }, { passive: true, capture: true });
+                }, { passive: false, capture: true });
             })();
 
             window.triggerTabsAction = function() {

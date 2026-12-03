@@ -532,19 +532,22 @@ object FokkSearchAggregator {
                             }
                         }
                         // Always emit a FACT_DB entry so AI is not left in silence:
-                        // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
-                        val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
-                        else "ESPN's live scoreboard shows no $leagueName matches for today only (upcoming fixtures on future dates are not listed here — check web fixture sources). Do NOT invent or guess today's scores."
-                        out.add(
-                            CorroboratedSource(
-                                title = "ESPN Live $leagueName Scoreboard",
-                                url = webUrl,
-                                domain = "espn.com",
-                                snippet = snippetText,
-                                sourceType = "FACT_DB",
-                                timestamp = "Today"
+                        val isUpcomingFixtureQuery = Regex("""\b(next|upcoming|schedule|scheduled|fixture|fixtures|when\s+(?:is|does|will))\b""").containsMatchIn(qLower)
+                        if (lines.isNotEmpty() || !isUpcomingFixtureQuery) {
+                            // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
+                            val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
+                            else "ESPN's today-only scoreboard has no $leagueName matches scheduled for today (future fixtures on upcoming dates are NOT shown here). Do NOT invent today's scores, and do NOT claim no future matches exist."
+                            out.add(
+                                CorroboratedSource(
+                                    title = "ESPN Live $leagueName Scoreboard",
+                                    url = webUrl,
+                                    domain = "espn.com",
+                                    snippet = snippetText,
+                                    sourceType = "FACT_DB",
+                                    timestamp = "Today"
+                                )
                             )
-                        )
+                        }
                     }
                     conn.disconnect()
                 }
@@ -954,12 +957,30 @@ object FokkSearchAggregator {
                         }
                     }
                 }
-                if (isReputableDomain(normDomain)) score += 35
+                val isTier1Authority = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
+                    normDomain in setOf(
+                        "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "uefa.com",
+                        "premierleague.com", "espn.com", "espncricinfo.com", "theguardian.com",
+                        "nytimes.com", "en.wikipedia.org", "wikipedia.org", "imdb.com",
+                        "rottentomatoes.com", "nature.com", "who.int", "nasa.gov"
+                    )
+                if (isTier1Authority) score += 55 else if (isReputableDomain(normDomain)) score += 35
                 if (src.sourceType == "NEWS") score += if (isNewsIntent || isLiveTodayIntent) 25 else 5
                 if (src.sourceType == "ENCYCLOPEDIA") score += if (!isNewsIntent && !isLiveTodayIntent) 45 else 25
                 if (src.sourceType == "FACT_DB") score += 20
                 if (isGuideOrListIntent && src.sourceType == "WEB" && src.snippet.length > 60) {
                     score += 35
+                }
+                if (Regex("""\b(next|upcoming|fixture|fixtures|schedule|when)\b""").containsMatchIn(qLower) &&
+                    Regex("""\b(fixture|fixtures|schedule|kick-?off|upcoming|vs\.?|against|round|matchday)\b""").containsMatchIn(haystack)
+                ) {
+                    score += 25
+                }
+                if (Regex("""\b(you won't believe|shocking|click here|rumor has it|viral)\b""").containsMatchIn(haystack)) {
+                    score -= 25
+                }
+                if (src.snippet.trim().length in 1..29 && src.sourceType != "FACT_DB") {
+                    score -= 15
                 }
 
                 val tsLower = src.timestamp.lowercase(Locale.ROOT)
@@ -2442,13 +2463,30 @@ object FokkSearchAggregator {
                     val desc = page.optString("description", "").trim()
                     val thumb = page.optJSONObject("thumbnail")?.optString("source", "").orEmpty().trim()
                     val lowerThumb = thumb.lowercase(Locale.ROOT)
-                    if (title.isNotBlank() && thumb.startsWith("http") &&
-                        !lowerThumb.endsWith(".svg") &&
-                        !lowerThumb.contains("flag_of_") &&
-                        !lowerThumb.contains("commons-logo") &&
-                        !lowerThumb.contains("question_book") &&
-                        !lowerThumb.contains("ambox")
-                    ) {
+                    val lowerDesc = desc.lowercase(Locale.ROOT)
+                    val isGenericIconOrDisambig =
+                        lowerThumb.endsWith(".svg") ||
+                        lowerThumb.contains("flag_of_") ||
+                        lowerThumb.contains("commons-logo") ||
+                        lowerThumb.contains("question_book") ||
+                        lowerThumb.contains("ambox") ||
+                        lowerThumb.contains("magnifying") ||
+                        lowerThumb.contains("search_icon") ||
+                        lowerThumb.contains("nuvola_") ||
+                        lowerThumb.contains("crystal_clear") ||
+                        lowerThumb.contains("gnome-") ||
+                        lowerThumb.contains("gtk-") ||
+                        lowerThumb.contains("no_image") ||
+                        lowerThumb.contains("placeholder") ||
+                        lowerThumb.contains("disambig") ||
+                        lowerDesc.contains("disambiguation") ||
+                        lowerDesc.contains("wikimedia list article") ||
+                        lowerDesc.contains("topics referred to by") ||
+                        lowerDesc == "film genre" ||
+                        lowerDesc == "literary genre" ||
+                        lowerDesc == "music genre" ||
+                        lowerDesc == "category of creative works"
+                    if (title.isNotBlank() && thumb.startsWith("http") && !isGenericIconOrDisambig) {
                         val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
                         results.add(
                             VisualEvidenceItem(
