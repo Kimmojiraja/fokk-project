@@ -86,6 +86,8 @@ android {
         buildConfigField("String", "FOKK_AI_NEWSAPI_KEY", "\"${resolveKey("FOKK_AI_NEWSAPI_KEY", "NEWS_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_NEWSDATA_KEY", "\"${resolveKey("FOKK_AI_NEWSDATA_KEY", "NEWS_DATA_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_CURRENTS_KEY", "\"${resolveKey("FOKK_AI_CURRENTS_KEY", "CURRENTS_API_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_RELAY_URL", "\"${resolveKey("FOKK_AI_RELAY_URL", "FOKK_RELAY_URL")}\"")
+        buildConfigField("String", "FOKK_AI_RELAY_TOKEN", "\"${resolveKey("FOKK_AI_RELAY_TOKEN", "FOKK_RELAY_TOKEN")}\"")
     }
 
     signingConfigs {
