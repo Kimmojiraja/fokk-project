@@ -164,7 +164,7 @@ object FokkAiEngine {
      */
     private fun buildPreGenerationVerificationBrief(
         userQuery: String,
-        externalSources: List<FokkSearchAggregator.CorroboratedSource>
+        externalSources: List<CorroboratedSource>
     ): String {
         if (externalSources.isEmpty()) return ""
         val qLower = userQuery.lowercase(Locale.ROOT)
