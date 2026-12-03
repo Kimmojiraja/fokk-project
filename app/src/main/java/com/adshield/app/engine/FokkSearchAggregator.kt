@@ -534,7 +534,7 @@ object FokkSearchAggregator {
                         // Always emit a FACT_DB entry so AI is not left in silence:
                         // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
                         val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
-                        else "No $leagueName matches are currently live or scheduled in ESPN's real-time scoreboard for today. Do NOT invent or guess any match scores or results."
+                        else "ESPN's live scoreboard shows no $leagueName matches for today only (upcoming fixtures on future dates are not listed here — check web fixture sources). Do NOT invent or guess today's scores."
                         out.add(
                             CorroboratedSource(
                                 title = "ESPN Live $leagueName Scoreboard",
