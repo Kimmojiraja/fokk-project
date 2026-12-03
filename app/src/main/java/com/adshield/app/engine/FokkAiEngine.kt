@@ -1278,7 +1278,7 @@ object FokkAiEngine {
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
                     put("temperature", 0.05)
-                    put("maxOutputTokens", 2800)
+                    put("maxOutputTokens", 4096)
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
 
@@ -1404,7 +1404,7 @@ object FokkAiEngine {
 
             val body = JSONObject().apply {
                 put("model", model)
-                put("max_tokens", 2800)
+                put("max_tokens", 4096)
                 put("temperature", 0.18)
                 if (useStream) put("stream", true)
                 if (isOpenRouter && disableReasoning) {

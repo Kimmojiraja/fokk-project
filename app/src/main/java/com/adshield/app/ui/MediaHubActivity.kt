@@ -209,7 +209,8 @@ data class AiChatSession(
     var summaryJson: String,
     var pageContext: String,
     val turns: MutableList<AiChatTurn> = mutableListOf(),
-    val shownImageUrls: MutableSet<String> = mutableSetOf()
+    val shownImageUrls: MutableSet<String> = mutableSetOf(),
+    val shownVideoKeys: MutableSet<String> = mutableSetOf()
 )
 
 data class AiSourceReturnState(
@@ -18250,7 +18251,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val videoTitle = ytSource?.title?.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
                         .ifBlank { question.take(70) }
                     val ytId = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(videoUrl)?.groupValues?.getOrNull(1)
-                    if (ytId != null || isVideoRequest) {
+                    val videoDedupKey = ytId ?: videoUrl
+                    if ((ytId != null || isVideoRequest) && chatSession.shownVideoKeys.add(videoDedupKey)) {
                         val videoCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                             radius = 12 * density
                             cardElevation = 0f
@@ -18921,7 +18923,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(8500)}"
                     }
                     isInternalOrHomePage -> ""
-                    else -> lastAiPageContext.take(8500)
+                    else -> lastAiPageContext.take(12000)
                 }
                 val historySnapshot = chatHistory.toList()
 
@@ -19233,7 +19235,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 lifecycleScope.launch(Dispatchers.IO) {
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|fact[\s-]?check|verify|real\s+or\s+fake)\b""").containsMatchIn(qLower)
-                    val maxSearchResults = if (isMultiComparison) 8 else 6
+                    val maxSearchResults = if (isMultiComparison) 10 else 8
                     val effectiveSearchQuery = if (!base64Img.isNullOrBlank() && !isPureReasoningOrCreative && !hasDeicticImageQuery) {
                         val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
                             context = this@MediaHubActivity,
