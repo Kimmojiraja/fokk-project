@@ -17466,7 +17466,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            if (citedSource != null && urlSpan in firstCiteSpans) {
+                            val preText = ssb.subSequence(maxOf(0, start - 18), start).toString().lowercase(Locale.ROOT)
+                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:")
+                            if (citedSource != null && (urlSpan in firstCiteSpans || isExplicitSourceLabel)) {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
                                 ).take(14)
@@ -18819,19 +18821,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 return turnContainer
             }
 
-            fun askAiQuestion(query: String) {
-                val cleanQuery = query.trim()
-                if (cleanQuery.isBlank()) return
-                sheetBinding.editAiUserQuestion.text?.clear()
-                sheetBinding.layoutChatEmptyState.visibility = View.GONE
-                sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
-                sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
-
-                val attachedBmp = stagedAttachmentBitmap
-                val attachedDoc = stagedDocumentText
-                val attachedLabel = stagedAttachmentType
-                clearStagedAttachment()
-
+            fun executeAiQuestion(
+                cleanQuery: String,
+                attachedBmp: Bitmap?,
+                attachedDoc: String?,
+                attachedLabel: String?
+            ) {
                 // Hide soft keyboard cleanly so answer is visible
                 try {
                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
@@ -18949,60 +18944,65 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // Precision Intent Routing: Distinguish page-referential queries from open-domain questions
+                // General, structural page-referential intent routing (non-hardcoded)
                 val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
                 val isPureSummaryRequest = Regex(
-                    """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract\s+pricing|extract\s+technical\s+specs|pricing,\s*plans|technical\s+specs)\b"""
-                ).containsMatchIn(qLower)
-                val pageAnchorWords = title.lowercase(Locale.ROOT)
-                    .split(Regex("""[^\p{L}\p{N}]+"""))
-                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
-                    .filterNot { it in setOf("youtube", "instagram", "facebook", "twitter", "video", "official", "channel", "music", "shorts", "reels") }
-                    .distinct()
-                val queryWords = qLower.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
-                val sharesSpecificPageEntity = pageAnchorWords.any { it in queryWords }
-                // Only treat a query as page-bound when it explicitly refers to the open page/post/video/song
-                // or is a pure summary/fact-check of it. Sharing a broad keyword (e.g. "France", "2018", "Final")
-                // with the page title must NOT hijack fresh factual follow-ups into a narrow page-only search.
-                val hasExplicitPageDeixis = Regex(
-                    """\b(?:this|that|it|the above)\b.{0,32}\b(?:page|article|post|video|clip|song|track|music|album|movie|film|series|show|episode|channel|creator|artist|singer|author|site|website|guy|person|product|repo|code|scene|reel|short|character|villain|hero|ending|story|plot|information|news|rumou?r|photo|image|screenshot|tweet|headline|claim)\b|\b(?:who|what)\s+(?:made|wrote|posted|published|sang|sings|created|directed|uploaded)\s+(?:this|it)\b|\b(?:about\s+this|what\s+is\s+this|explain\s+this|verify\s+(?:this|it)|check\s+(?:this|the)\s+(?:image|photo|screenshot|post|claim)|is\s+(?:this|it)\s+(?:worth|good|real|fake|true|false|legit|accurate|misleading)|real\s+or\s+fake|should\s+i\s+watch\s+(?:this|it)|worth\s+watching)\b"""
+                    """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract)\b"""
                 ).containsMatchIn(qLower)
                 val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
-                val hasProperNounAfterFirst = qTokens.drop(1).any { w -> w.length >= 3 && w.first().isUpperCase() }
+                val qContentTokens = qLower.split(Regex("""[^\p{L}\p{N}]+"""))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                val pageHayLower = "$title\n${lastAiPageContext.take(3500)}".lowercase(Locale.ROOT)
+                val sharesSpecificPageEntity = qContentTokens.isNotEmpty() && qContentTokens.any { pageHayLower.contains(it) }
+                val hasAnyPageDeixis = Regex(
+                    """\b(?:this|that|these|those|it|its|above|below|here|there|the\s+post|the\s+page|the\s+article|the\s+thread|the\s+tweet|the\s+video|the\s+image|the\s+photo|the\s+picture|the\s+screenshot|the\s+claim|post|page|article|screenshot|missing\s+context|real\s+or\s+fake|fact[\s-]?check|who\s+(?:posted|wrote|published|made|created))\b"""
+                ).containsMatchIn(qLower)
+                val nonEntityStartWords = setOf(
+                    "what", "which", "who", "when", "where", "why", "how", "is", "are", "was", "were",
+                    "can", "could", "should", "would", "do", "does", "did", "list", "give", "show",
+                    "tell", "explain", "summarize", "check", "verify", "extract", "compare", "describe",
+                    "analyze", "analyse", "actually", "this", "that", "action", "items", "deadlines",
+                    "next", "steps", "pricing", "plans", "costs", "technical", "specs", "key", "comparisons"
+                )
+                val externalCapEntities = Regex("""\b[A-Z][a-zÀ-ÿ'-]{2,}\b""").findAll(cleanQuery)
+                    .map { it.value }
+                    .filterNot { it.lowercase(Locale.ROOT) in nonEntityStartWords }
+                    .distinct()
+                    .toList()
+                val hasUnrelatedExternalEntities = externalCapEntities.isNotEmpty() &&
+                    externalCapEntities.none { pageHayLower.contains(it.lowercase(Locale.ROOT)) }
                 val prevTurnWasPageAnchored = chatHistory.lastOrNull()?.first?.let { prevQ ->
-                    Regex("""\b(?:this|that|it|summarize|summary|tldr|explain)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
+                    Regex("""\b(?:this|that|it|summarize|summary|tldr|explain|post|page|article)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
                 } ?: false
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
-                    !hasProperNounAfterFirst &&
+                    !hasUnrelatedExternalEntities &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
-                    ((prevTurnWasPageAnchored && qTokens.size <= 12) ||
-                        (qTokens.size <= 6 && Regex("""^(?:from\s+which|which\s+(?:movie|film|song|album|show|series|year|country|team)|who\s+(?:is|was|are|sang|wrote|directed|composed|acted|starred|made)|when\s+(?:was|did)|what\s+(?:is|was)\s+(?:the\s+)?(?:movie|film|song|album|release|year|cast|director|budget|lyrics|meaning))\b""").containsMatchIn(qLower)))
+                    ((prevTurnWasPageAnchored && qTokens.size <= 12) || qContentTokens.size <= 2)
                 val isDefinitePageQuery = !isInternalOrHomePage && (
-                    isPureSummaryRequest || hasExplicitPageDeixis || isShortEntitylessPageFollowUp || (
-                        sharesSpecificPageEntity && Regex("""\b(?:explain|describe|break\s+down|analyze|analyse)\b""").containsMatchIn(qLower)
-                    )
+                    isPureSummaryRequest ||
+                    hasAnyPageDeixis ||
+                    sharesSpecificPageEntity ||
+                    isShortEntitylessPageFollowUp
                 )
-                // A question such as "which incidents prompted the complaint?" while viewing an
-                // X/Instagram/Facebook post is normally about that post, even when it does not
-                // literally say "this post".  Previously these questions were treated as a fresh
-                // web search, losing the only supplied claim and encouraging the model to fill the
-                // gaps with a plausible-but-unrelated match narrative.
-                val isLikelySocialPostFollowUp = !isInternalOrHomePage &&
-                    FokkSearchAggregator.isSocialDomain(sourceHost) &&
-                    lastAiPageContext.isNotBlank() &&
-                    Regex("""\b(?:post|claim|complaint|appeal|incident|incidents|decision|decisions|var|referee|controvers(?:y|ial))\b""")
-                        .containsMatchIn(qLower)
-                val isReferentialQuery = isLikelySocialPostFollowUp || isDefinitePageQuery || (
-                    Regex("""\bfact[\s-]check\b""").containsMatchIn(qLower) &&
-                        Regex("""\b(this|it|article|page|post|above|claim)\b""").containsMatchIn(qLower)
-                )
+                val isReferentialQuery = isDefinitePageQuery
 
-                // Multimodal vision & document text extraction
+                // Multimodal vision & document text extraction (downscale large screenshots so API payloads stay fast & reliable)
                 val base64Img = if (attachedBmp != null) {
                     try {
+                        val maxDim = 1280
+                        val scaledBmp = if (attachedBmp.width > maxDim || attachedBmp.height > maxDim) {
+                            val ratio = minOf(maxDim.toFloat() / attachedBmp.width, maxDim.toFloat() / attachedBmp.height)
+                            Bitmap.createScaledBitmap(
+                                attachedBmp,
+                                (attachedBmp.width * ratio).toInt().coerceAtLeast(1),
+                                (attachedBmp.height * ratio).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else attachedBmp
                         val stream = java.io.ByteArrayOutputStream()
-                        attachedBmp.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                        scaledBmp.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+                        if (scaledBmp !== attachedBmp) scaledBmp.recycle()
                         Base64.encodeToString(stream.toByteArray(), Base64.NO_WRAP)
                     } catch (_: Exception) {
                         null
@@ -19397,6 +19397,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 lifecycleScope.launch(Dispatchers.IO) {
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|fact[\s-]?check|verify|real\s+or\s+fake)\b""").containsMatchIn(qLower)
                     val maxSearchResults = if (isMultiComparison) 10 else 8
+                    val genericSearchNoise = setOf(
+                        "check", "verify", "analyze", "analyse", "inspect", "describe", "explain", "read",
+                        "this", "that", "these", "those", "image", "photo", "picture", "pic", "screenshot",
+                        "screen", "real", "fake", "true", "false", "legit", "information", "info"
+                    )
+                    val remainingMeaningfulWords = searchQuery.lowercase(Locale.ROOT)
+                        .split(Regex("""[^\p{L}\p{N}]+"""))
+                        .filter { it.length >= 3 && !genericSearchNoise.contains(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     val effectiveSearchQuery = when {
                         !base64Img.isNullOrBlank() && !isPureReasoningOrCreative && !hasDeicticImageQuery -> {
                             val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
@@ -19410,7 +19418,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 else -> ""
                             }
                         }
-                        Regex("""^\s*(?:check|verify|analyze|analyse|what(?:'s| is)\s+in)\s+(?:this|the)\s+(?:image|photo|picture|screenshot)\s*[.?!]*\s*$""", RegexOption.IGNORE_CASE).matches(cleanQuery) -> {
+                        remainingMeaningfulWords.isEmpty() -> {
                             if (isReferentialQuery && extractedPageClaimQuery.isNotBlank()) extractedPageClaimQuery else ""
                         }
                         else -> searchQuery
@@ -19557,6 +19565,38 @@ open class MediaHubActivity : AppCompatActivity() {
                             )
                         }
                     }
+                }
+            }
+            fun askAiQuestion(query: String) {
+                val cleanQuery = query.trim()
+                if (cleanQuery.isBlank()) return
+                sheetBinding.editAiUserQuestion.text?.clear()
+                sheetBinding.layoutChatEmptyState.visibility = View.GONE
+                sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
+                sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
+
+                val attachedBmp = stagedAttachmentBitmap
+                val attachedDoc = stagedDocumentText
+                val attachedLabel = stagedAttachmentType
+                clearStagedAttachment()
+
+                val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                val wantsVisibleVisual = attachedBmp == null && !isInternalNow && Regex(
+                    """\b(?:this|the|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme)\b""",
+                    RegexOption.IGNORE_CASE
+                ).containsMatchIn(cleanQuery)
+                if (wantsVisibleVisual) {
+                    captureWebViewSnapshotAsync { snap ->
+                        val fallbackSnap = snap ?: captureWebViewSnapshot()
+                        executeAiQuestion(
+                            cleanQuery = cleanQuery,
+                            attachedBmp = fallbackSnap,
+                            attachedDoc = attachedDoc,
+                            attachedLabel = if (fallbackSnap != null) "Page Snapshot" else attachedLabel
+                        )
+                    }
+                } else {
+                    executeAiQuestion(cleanQuery, attachedBmp, attachedDoc, attachedLabel)
                 }
             }
             askAiQuestionFunc = { q -> askAiQuestion(q) }
@@ -20399,13 +20439,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
                                 .append(row[0]).append(":</font></b> ").append(row[1]).append("<br>")
                         } else {
-                            val titleCell = row.firstOrNull().orEmpty()
-                            if (titleCell.isNotEmpty()) {
+                            val firstCell = row.firstOrNull().orEmpty()
+                            val isNumericIdx = Regex("""^\d{1,3}[.)]?$""").matches(firstCell)
+                            val startCol: Int
+                            if (isNumericIdx && row.size >= 2 && row[1].isNotBlank()) {
+                                val cleanIdx = firstCell.trimEnd('.', ')')
                                 out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
-                                    .append(titleCell).append("</font></b><br>")
+                                    .append(cleanIdx).append(". ").append(row[1]).append("</font></b><br>")
+                                startCol = 2
+                            } else {
+                                if (firstCell.isNotEmpty()) {
+                                    out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
+                                        .append(firstCell).append("</font></b><br>")
+                                }
+                                startCol = 1
                             }
                             val detailParts = mutableListOf<String>()
-                            for (c in 1 until minOf(headers.size, row.size)) {
+                            for (c in startCol until minOf(headers.size, row.size)) {
                                 val h = headers[c]
                                 val v = row[c]
                                 if (v.isNotEmpty()) {
