@@ -252,6 +252,7 @@ open class MediaHubActivity : AppCompatActivity() {
         var isHibernated: Boolean = false,
         var savedScrollY: Int = 0,
         val isPrivate: Boolean = false,
+        var openerTabId: String? = null,
         var groupName: String? = null,
         var groupColor: String? = null,
         var webView: WebView? = null,
@@ -1846,7 +1847,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private val cleanMobileUa: String by lazy {
         val defaultUa = WebSettings.getDefaultUserAgent(this)
-        defaultUa.replace("; wv", "").replace("Version/4.0 ", "")
+        defaultUa
+            .replace(Regex(";\\s*wv\\b", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("Version/\\d+\\.\\d+\\s*", RegexOption.IGNORE_CASE), "")
     }
 
     private val desktopUa: String by lazy {
@@ -3494,7 +3497,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         path.contains("downloads") -> showDownloadsDialog()
                         path.contains("burn") -> confirmAndBurnSession()
                         path.contains("sports") -> showLiveSportsSheet(uri.getQueryParameter("league"))
-                        path.contains("newtab") -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
+                        path.contains("newtab") -> addNewTab(
+                            "file:///android_asset/fokk_start.html",
+                            isPrivate = isIsolatedPrivateProfile || activeTab?.isPrivate == true
+                        )
                         path.contains("wallpaper") -> {
                             val wp = uri.getQueryParameter("url") ?: uri.getQueryParameter("uri") ?: ""
                             if (wp.isNotBlank()) {
@@ -3546,9 +3552,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isSocialNavigation = isSocialAppHost(targetHost) || isSocialInfrastructureHost(targetHost) ||
                     targetHost.contains("youtube.com") || targetHost.contains("youtu.be")
                 val isAuthOrVerifyNav = isVerificationOrAuthHost(targetHost) ||
+                    targetHost.startsWith("auth.") || targetHost.startsWith("login.") ||
+                    targetHost.startsWith("sso.") || targetHost.startsWith("accounts.") ||
+                    targetHost.startsWith("id.") ||
                     rawUrl.contains("oauth", ignoreCase = true) ||
                     rawUrl.contains("signin", ignoreCase = true) ||
                     rawUrl.contains("login", ignoreCase = true) ||
+                    rawUrl.contains("sso", ignoreCase = true) ||
+                    rawUrl.contains("saml", ignoreCase = true) ||
+                    rawUrl.contains("oidc", ignoreCase = true) ||
+                    rawUrl.contains("authorize", ignoreCase = true) ||
+                    rawUrl.contains("/auth/", ignoreCase = true) ||
+                    rawUrl.contains("callback", ignoreCase = true) ||
                     rawUrl.contains("/cdn-cgi/", ignoreCase = true)
                 if (!isExplicitUserNav && !isSocialNavigation && !isAuthOrVerifyNav && targetHost.isNotEmpty() && isShieldEnabledFor(targetHost)) {
                     val isBlockedByBrave = AdShieldApp.instance.braveEngine.checkNetworkRequest(rawUrl, webView?.url ?: "", "document").matched
@@ -3919,7 +3934,16 @@ open class MediaHubActivity : AppCompatActivity() {
         if (uri.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https") ||
             uri.host.isNullOrBlank() || uri.encodedQuery.isNullOrEmpty()) return rawUrl
         val parameterNames = uri.queryParameterNames.map { it.lowercase(Locale.ROOT) }.toSet()
-        if (parameterNames.any(::isAuthenticationOrSignatureParameter)) return rawUrl
+        val hostLower = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val pathLower = uri.path?.lowercase(Locale.ROOT).orEmpty()
+        if (parameterNames.any(::isAuthenticationOrSignatureParameter) ||
+            isVerificationOrAuthHost(hostLower) ||
+            "client_id" in parameterNames || "response_type" in parameterNames || "redirect_uri" in parameterNames ||
+            "samlrequest" in parameterNames || "relaystate" in parameterNames || "code_challenge" in parameterNames ||
+            pathLower.contains("oauth") || pathLower.contains("login") || pathLower.contains("signin") ||
+            pathLower.contains("auth") || pathLower.contains("sso") || pathLower.contains("saml") ||
+            pathLower.contains("callback")
+        ) return rawUrl
         val builder = uri.buildUpon().clearQuery()
         var removedAny = false
         uri.queryParameterNames.forEach { name ->
@@ -4732,8 +4756,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
                 }
 
-                // Fokk Stealth Mode: inject fingerprint noise JS on every page load (if enabled)
-                if (view != null && com.adshield.app.engine.FokkStealthMode.isEnabled) {
+                // Fokk Stealth Mode: inject fingerprint noise JS on non-auth pages (skip identity/verification hosts)
+                val pageHostForStealth = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                if (view != null && !isVerificationOrAuthHost(pageHostForStealth) && com.adshield.app.engine.FokkStealthMode.isEnabled) {
                     val stealthJs = com.adshield.app.engine.FokkStealthMode.getFokkStealthJs()
                     if (stealthJs.isNotBlank()) view.evaluateJavascript(stealthJs, null)
                 }
@@ -4807,12 +4832,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     injectAdblockScript(view, pageUrl)
                     // Web Speech API polyfill on Google Search so the page's mic button works in Android WebView
                     injectWebSpeechPolyfillIfGoogle(view, pageUrl)
-                    if (isDarkMode && !isThirdPartyMediaService(pageUrl)) {
+                    val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                    val isAuthPage = isVerificationOrAuthHost(fokkoHost)
+                    if (isDarkMode && !isThirdPartyMediaService(pageUrl) && !isAuthPage) {
                         injectDarkModeScript(view, true)
-                    } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl)) {
+                    } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl) && !isAuthPage) {
                         injectContrastGuardScript(view)
                     }
-                    val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                     val isDynamicFeedHost = fokkoHost != null && (
                         fokkoHost.contains("x.com") || fokkoHost.contains("twitter.com") ||
                         fokkoHost.contains("reddit.com") || fokkoHost.contains("threads.net") ||
@@ -4916,7 +4942,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val reqLowerCheck = requestUrl.orEmpty().lowercase(Locale.ROOT)
                 if (isVerificationOrAuthHost(hostLower) || isVerificationOrAuthHost(pageHostLower) ||
                     reqLowerCheck.contains("/cdn-cgi/") || reqLowerCheck.contains("turnstile") ||
-                    reqLowerCheck.contains("hcaptcha") || reqLowerCheck.contains("recaptcha")) {
+                    reqLowerCheck.contains("hcaptcha") || reqLowerCheck.contains("recaptcha") ||
+                    reqLowerCheck.contains("/oauth") || reqLowerCheck.contains("/dialog/oauth") ||
+                    reqLowerCheck.contains("/__/auth/") || reqLowerCheck.contains("accounts.google.com/gsi")) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -5123,7 +5151,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isEliteDnsOn = cachedEliteDnsFilter
                 val isEliteBlocked = isEliteDnsOn && isEliteDnsBlocked(host)
 
-                val isSocialTracker = isSocialShield && (
+                val isSocialLoginAsset = urlStr.contains("/oauth") || urlStr.contains("/dialog/") ||
+                    urlStr.contains("/login") || urlStr.contains("/signin") || urlStr.contains("sdk.js")
+                val isSocialTracker = isSocialShield && !isSocialLoginAsset && (
                     host.contains("connect.facebook.net") ||
                     host.contains("graph.facebook.com") ||
                     host.contains("analytics.tiktok.com") ||
@@ -5202,7 +5232,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val sourceTab = tabs.firstOrNull { it.webView === view }
-                val newTab = createTab("about:blank", isPrivate = sourceTab?.isPrivate == true)
+                val newTab = createTab("about:blank", isPrivate = sourceTab?.isPrivate == true || isIsolatedPrivateProfile).apply {
+                    openerTabId = sourceTab?.id
+                }
                 sourceTab?.let { newTab.isDesktop = it.isDesktop }
                 tabs.add(newTab)
                 switchToTab(tabs.lastIndex)
@@ -5729,7 +5761,10 @@ open class MediaHubActivity : AppCompatActivity() {
             com.adshield.app.service.FokkMediaPlaybackService.stop(this)
             updateMediaSessionPlaybackState(isPlaying = false)
             mediaSession?.isActive = false
-            addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
+            addNewTab(
+                "file:///android_asset/fokk_start.html",
+                isPrivate = isIsolatedPrivateProfile || removed.isPrivate
+            )
         } else {
             if (index == previousActiveIndex) {
                 isMediaPlaying = false
@@ -5739,7 +5774,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaSessionPlaybackState(isPlaying = false)
                 mediaSession?.isActive = false
             }
-            val newIndex = when {
+            val openerIndex = if (index == previousActiveIndex && removed.openerTabId != null) {
+                tabs.indexOfFirst { it.id == removed.openerTabId }.takeIf { it >= 0 }
+            } else null
+            val newIndex = openerIndex ?: when {
                 index < previousActiveIndex -> previousActiveIndex - 1
                 index == previousActiveIndex -> minOf(index, tabs.lastIndex)
                 else -> previousActiveIndex
@@ -5817,12 +5855,27 @@ open class MediaHubActivity : AppCompatActivity() {
             h == "recaptcha.net" || h.endsWith(".recaptcha.net") ||
             h == "arkoselabs.com" || h.endsWith(".arkoselabs.com") ||
             h == "funcaptcha.com" || h.endsWith(".funcaptcha.com") ||
-            h == "accounts.google.com" || h == "appleid.apple.com" || h == "idmsa.apple.com" ||
-            h == "login.microsoftonline.com" || h == "login.live.com" || h == "login.yahoo.com" ||
-            h == "id.twitch.tv" || h.endsWith(".amazoncognito.com") ||
+            h == "accounts.google.com" || h == "accounts.youtube.com" ||
+            h == "oauth2.googleapis.com" || h == "apis.google.com" ||
+            h == "content.googleapis.com" || h == "identitytoolkit.googleapis.com" ||
+            h == "securetoken.googleapis.com" || h == "clients6.google.com" ||
+            h == "myaccount.google.com" || h == "consent.google.com" || h == "consent.youtube.com" ||
+            h == "appleid.apple.com" || h == "idmsa.apple.com" ||
+            h == "appleid.cdn-apple.com" || h == "iforgot.apple.com" ||
+            h == "login.microsoftonline.com" || h == "login.microsoft.com" ||
+            h == "login.live.com" || h == "account.live.com" ||
+            h == "aadcdn.msauth.net" || h == "aadcdn.msftauth.net" ||
+            h.endsWith(".b2clogin.com") ||
+            h == "login.yahoo.com" || h == "accounts.spotify.com" ||
+            h == "id.twitch.tv" || h == "passport.twitch.tv" ||
+            h == "api.twitter.com" || h == "api.x.com" ||
+            h == "m.facebook.com" || h == "web.facebook.com" || h == "l.facebook.com" ||
+            h.endsWith(".amazoncognito.com") || h.endsWith(".firebaseapp.com") ||
             h == "auth0.com" || h.endsWith(".auth0.com") ||
             h == "okta.com" || h.endsWith(".okta.com") ||
             h == "duosecurity.com" || h.endsWith(".duosecurity.com") ||
+            h.endsWith(".onelogin.com") || h.endsWith(".pingidentity.com") ||
+            h == "clerk.accounts.dev" || h.endsWith(".clerk.accounts.dev") ||
             h == "stripe.com" || h.endsWith(".stripe.com") ||
             h == "paypal.com" || h.endsWith(".paypal.com")
     }
@@ -7979,26 +8032,38 @@ open class MediaHubActivity : AppCompatActivity() {
 
         var currentTab = initialTab
         val density = resources.displayMetrics.density
-        val cardBgColor = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131B2B")
-        val cardStrokeColor = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1F2A3E")
-        val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#2438BDF8")
+        val dividerColor = if (isLight) Color.parseColor("#E8EEF5") else Color.parseColor("#162235")
+        val rippleColor = if (isLight) Color.parseColor("#140284C7") else Color.parseColor("#1E38BDF8")
         val titleColor = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
-        val subColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
-        val badgeBgColor = if (isLight) Color.parseColor("#EFF6FF") else Color.parseColor("#1B2840")
-        val badgeTextColor = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
-        val deleteTintColor = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
+        val subColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#8A9AB2")
+        val badgeBgColor = if (isLight) Color.parseColor("#F1F5F9") else Color.parseColor("#141E30")
+        val badgeTextColor = if (isLight) Color.parseColor("#0369A1") else Color.parseColor("#38BDF8")
+        val deleteTintColor = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#5C6E87")
 
-        fun createCardBackground(): android.graphics.drawable.Drawable {
-            val shape = android.graphics.drawable.GradientDrawable().apply {
-                setColor(cardBgColor)
-                cornerRadius = 14f * density
-                setStroke((1f * density).toInt().coerceAtLeast(1), cardStrokeColor)
+        fun createRowBackground(): android.graphics.drawable.Drawable {
+            val mask = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = 12f * density
             }
             return android.graphics.drawable.RippleDrawable(
                 ColorStateList.valueOf(rippleColor),
-                shape,
-                shape
+                null,
+                mask
             )
+        }
+
+        fun addRowDivider() {
+            val div = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    (1f * density).toInt().coerceAtLeast(1)
+                ).apply {
+                    marginStart = (52 * density).toInt()
+                    marginEnd = (6 * density).toInt()
+                }
+                setBackgroundColor(dividerColor)
+            }
+            sheetBinding.layoutHistoryList.addView(div)
         }
 
         fun formatHistoryTime(ts: Long): String {
@@ -8029,7 +8094,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnTabAiHistory.setTextColor(selTxt)
                 sheetBinding.btnTabBrowsingHistory.background = null
                 sheetBinding.btnTabBrowsingHistory.setTextColor(unselTxt)
-                sheetBinding.editHistorySearch.hint = "Search Fokk AI checks..."
+                sheetBinding.editHistorySearch.hint = "Search Fokk AI history..."
                 sheetBinding.textHistoryEmpty.text = "No Fokk AI history yet"
             }
         }
@@ -8050,6 +8115,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (filter.isNotEmpty() && !title.contains(filter, true) && !url.contains(filter, true)) {
                             continue
                         }
+                        if (count > 0) addRowDivider()
                         count++
 
                         val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
@@ -8066,25 +8132,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                bottomMargin = (10 * density).toInt()
-                            }
-                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
-                            background = createCardBackground()
+                            )
+                            setPadding((4 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
+                            background = createRowBackground()
                             isClickable = true
                             isFocusable = true
                         }
 
                         val badgeTv = TextView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
                             gravity = Gravity.CENTER
                             text = monogram
-                            textSize = 15f
-                            setTypeface(null, Typeface.BOLD)
+                            textSize = 14f
+                            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
                             setTextColor(badgeTextColor)
                             background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
                                 setColor(badgeBgColor)
-                                cornerRadius = 11f * density
                             }
                         }
 
@@ -8099,8 +8163,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         val titleTv = TextView(this).apply {
                             text = title
                             setTextColor(titleColor)
-                            textSize = 13.5f
-                            setTypeface(null, Typeface.BOLD)
+                            textSize = 14f
+                            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         }
@@ -8108,7 +8172,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val urlTv = TextView(this).apply {
                             text = subtitleText
                             setTextColor(subColor)
-                            textSize = 11.5f
+                            textSize = 12f
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                             setPadding(0, (2 * density).toInt(), 0, 0)
@@ -8127,7 +8191,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             )
                             scaleType = ImageView.ScaleType.CENTER_INSIDE
-                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
                             contentDescription = "Delete history item"
                             setOnClickListener {
                                 confirmDestructiveAction(
@@ -8180,10 +8244,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         val id = obj.optLong("id", 0L)
                         val title = obj.optString("title", "Webpage").ifBlank { "Webpage" }
                         val url = obj.optString("url", "")
-                        val score = obj.optInt("score", 0)
                         val verdict = obj.optString("verdict", "")
                         val summary = obj.optString("summary", "")
                         val fullJson = obj.optString("fullJson", "")
+                        val ts = obj.optLong("time", 0L).takeIf { it > 0L } ?: obj.optLong("timestamp", 0L)
 
                         if (filter.isNotEmpty() && !title.contains(filter, true) &&
                             !url.contains(filter, true) && !verdict.contains(filter, true) &&
@@ -8191,6 +8255,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             continue
                         }
+                        if (count > 0) addRowDivider()
                         count++
 
                         val row = LinearLayout(this).apply {
@@ -8199,25 +8264,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                bottomMargin = (10 * density).toInt()
-                            }
-                            setPadding((12 * density).toInt(), (12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt())
-                            background = createCardBackground()
+                            )
+                            setPadding((4 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
+                            background = createRowBackground()
                             isClickable = true
                             isFocusable = true
                         }
 
                         val logoBox = FrameLayout(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((38 * density).toInt(), (38 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
                             background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
                                 setColor(badgeBgColor)
-                                cornerRadius = 11f * density
                             }
                         }
 
                         val logoIv = ImageView(this).apply {
-                            layoutParams = FrameLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt(), Gravity.CENTER)
+                            layoutParams = FrameLayout.LayoutParams((19 * density).toInt(), (19 * density).toInt(), Gravity.CENTER)
                             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
                             imageTintList = null
                             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -8232,66 +8295,37 @@ open class MediaHubActivity : AppCompatActivity() {
                             orientation = LinearLayout.VERTICAL
                         }
 
-                        val titleRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                        }
-
                         val titleTv = TextView(this).apply {
                             text = title
                             setTextColor(titleColor)
-                            textSize = 13.5f
-                            setTypeface(null, Typeface.BOLD)
+                            textSize = 14f
+                            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         }
 
-                        val scoreColorHex = when {
-                            score >= 85 -> "#34D399"
-                            score >= 70 -> "#38BDF8"
-                            score >= 50 -> "#FBBF24"
-                            else -> "#F87171"
+                        val aiHost = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                        val timeStr = formatHistoryTime(ts)
+                        val cleanLabel = when {
+                            verdict.equals("AI Chat", ignoreCase = true) -> "AI Chat"
+                            verdict.isNotBlank() && !verdict.contains("%") -> verdict
+                            else -> ""
                         }
-                        val scorePillBgHex = when {
-                            score >= 85 -> "#2234D399"
-                            score >= 70 -> "#2238BDF8"
-                            score >= 50 -> "#22FBBF24"
-                            else -> "#22F87171"
-                        }
-                        val scoreTv = TextView(this).apply {
-                            text = if (score > 0) "$score%" else ""
-                            setTextColor(Color.parseColor(scoreColorHex))
-                            textSize = 11f
-                            setTypeface(null, Typeface.BOLD)
-                            setPadding((7 * density).toInt(), (2 * density).toInt(), (7 * density).toInt(), (2 * density).toInt())
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                setColor(Color.parseColor(scorePillBgHex))
-                                cornerRadius = 8f * density
-                            }
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                marginStart = (6 * density).toInt()
-                            }
-                        }
+                        val previewText = listOfNotNull(
+                            cleanLabel.takeIf { it.isNotBlank() },
+                            aiHost.takeIf { it.isNotBlank() && it != title },
+                            timeStr.takeIf { it.isNotBlank() }
+                        ).ifEmpty {
+                            listOfNotNull(summary.takeIf { it.isNotBlank() } ?: url.takeIf { it.isNotBlank() })
+                        }.joinToString("  •  ")
 
-                        titleRow.addView(titleTv)
-                        if (score > 0) titleRow.addView(scoreTv)
-
-                        val previewText = when {
-                            verdict.isNotBlank() -> verdict
-                            summary.isNotBlank() -> summary
-                            else -> url
-                        }
                         val verdictTv = TextView(this).apply {
                             text = previewText
                             setTextColor(subColor)
-                            textSize = 11.5f
-                            maxLines = 2
+                            textSize = 12f
+                            maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
-                            setPadding(0, (3 * density).toInt(), 0, 0)
+                            setPadding(0, (2 * density).toInt(), 0, 0)
                         }
 
                         val deleteBtn = ImageButton(this).apply {
@@ -8307,7 +8341,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             )
                             scaleType = ImageView.ScaleType.CENTER_INSIDE
-                            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                            setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
                             contentDescription = "Delete AI check"
                             setOnClickListener {
                                 confirmDestructiveAction(
@@ -8322,7 +8356,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        infoCol.addView(titleRow)
+                        infoCol.addView(titleTv)
                         infoCol.addView(verdictTv)
                         row.addView(logoBox)
                         row.addView(infoCol)
@@ -8357,7 +8391,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         sheetBinding.layoutHistoryList.addView(row)
                     }
-                    sheetBinding.textHistoryCount.text = if (count == 1) "1 AI check" else "$count AI checks"
+                    sheetBinding.textHistoryCount.text = if (count == 1) "1 AI session" else "$count AI sessions"
                 }
 
                 sheetBinding.textHistoryEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
@@ -22050,32 +22084,46 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) sportsDlg?.show()
                 }, 150L)
             }
-        } else if (activeWebView?.canGoBack() == true) {
-            val backList = activeWebView?.copyBackForwardList()
-            val currentIndex = backList?.currentIndex ?: 0
-            val prevUrl = if (currentIndex > 0) backList?.getItemAtIndex(currentIndex - 1)?.url else null
-            val isPrevBlank = prevUrl == null || prevUrl == "about:blank" || prevUrl.isBlank()
-
-            if (tabs.size > 1 && currentIndex == 1 && isPrevBlank) {
-                // The current tab was opened as a popup/new window from about:blank (e.g. ad or video popup).
-                // Instead of navigating back into about:blank, close this tab and return to the previous tab!
-                closeTab(activeTabIndex)
-            } else {
-                activeWebView?.goBack()
-            }
         } else {
-            val currentUrl = activeTab?.url.orEmpty()
+            val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true
-            if (currentUrl.isNotBlank() && !isHomePageUrl(currentUrl)) {
-                // Return to the correct home page — private tabs go back to incognito home, not normal home
-                if (isPrivateTab) {
-                    loadUrlInActiveWebView("file:///android_asset/fokk_start.html?incognito=true")
-                } else {
-                    loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+            val targetHomeUrl = if (isPrivateTab) {
+                "file:///android_asset/fokk_start.html?incognito=true"
+            } else {
+                "file:///android_asset/fokk_start.html"
+            }
+            val isActualStartPage = currentUrl.contains("fokk_start.html")
+
+            if (activeWebView?.canGoBack() == true) {
+                val backList = activeWebView?.copyBackForwardList()
+                val currentIndex = backList?.currentIndex ?: 0
+                var targetIdx = -1
+                if (backList != null) {
+                    for (i in (currentIndex - 1) downTo 0) {
+                        val candidateUrl = backList.getItemAtIndex(i)?.url
+                        if (!candidateUrl.isNullOrBlank() && candidateUrl != "about:blank") {
+                            targetIdx = i
+                            break
+                        }
+                    }
                 }
+                when {
+                    targetIdx < 0 && tabs.size > 1 -> closeTab(activeTabIndex)
+                    targetIdx < 0 && !isActualStartPage -> loadUrlInActiveWebView(targetHomeUrl)
+                    targetIdx in 0 until currentIndex -> {
+                        val steps = targetIdx - currentIndex
+                        if (steps == -1) activeWebView?.goBack() else activeWebView?.goBackOrForward(steps)
+                    }
+                    else -> activeWebView?.goBack()
+                }
+            } else if (tabs.size > 1) {
+                closeTab(activeTabIndex)
+            } else if (!isActualStartPage) {
+                // Return to the correct home page — private tabs go back to incognito home, not normal home
+                loadUrlInActiveWebView(targetHomeUrl)
             } else if (isIsolatedPrivateProfile) {
                 closePrivateBrowser()
-            } else if (isHomePageUrl(currentUrl)) {
+            } else {
                 if (binding.topBar.visibility == View.VISIBLE) {
                     updateToolbarLayoutForUrl(currentUrl, animated = true)
                     return
@@ -22090,8 +22138,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else {
                     moveTaskToBack(true)
                 }
-            } else {
-                moveTaskToBack(true)
             }
         }
     }
