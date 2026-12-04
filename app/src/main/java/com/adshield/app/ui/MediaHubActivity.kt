@@ -559,8 +559,16 @@ open class MediaHubActivity : AppCompatActivity() {
     ) { uri: Uri? ->
         if (uri != null) {
             try {
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
+                    BitmapFactory.decodeStream(stream, null, boundsOpts)
+                }
+                val maxSide = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+                var sample = 1
+                while (maxSide / sample > 1600) sample *= 2
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    val bmp = BitmapFactory.decodeStream(stream, null, decodeOpts)
                     if (bmp != null) {
                         aiImagePickerCallback?.invoke(bmp)
                     }
@@ -18950,9 +18958,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isPureSummaryRequest = Regex(
                     """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract)\b"""
                 ).containsMatchIn(qLower)
+                val genericOverlapNoise = setOf(
+                    "time", "year", "years", "news", "team", "game", "games", "play", "good", "best",
+                    "like", "want", "need", "know", "tell", "give", "show", "make", "work", "home",
+                    "just", "more", "some", "very", "much", "league", "season", "match", "club", "city"
+                )
                 val qTokens = cleanQuery.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
                 val qContentTokens = qLower.split(Regex("""[^\p{L}\p{N}]+"""))
-                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && !genericOverlapNoise.contains(it) }
                 val pageHayLower = "$title\n${lastAiPageContext.take(3500)}".lowercase(Locale.ROOT)
                 val sharesSpecificPageEntity = qContentTokens.isNotEmpty() && qContentTokens.any { pageHayLower.contains(it) }
                 val hasAnyPageDeixis = Regex(
@@ -19255,7 +19268,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     .replace(Regex("(?i)^(?:what about|how about|i mean|tell me about)\\s*"), "")
                                     .split("\\s+".toRegex())
                                     .filter { it.length >= 4 && !stopWords.contains(it.lowercase(Locale.ROOT)) }
-                                    .take(3)
+                                    .take(5)
                                     .joinToString(" ")
                             }
 

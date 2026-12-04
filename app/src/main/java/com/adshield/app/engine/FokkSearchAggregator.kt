@@ -640,10 +640,11 @@ object FokkSearchAggregator {
                 }
             }
 
-            // 4. Temporal / Modern query if the query seeks current facts / leadership / updates
+            // 4. Temporal / Modern query if the query seeks current facts / leadership / updates (skip historical year queries)
+            val hasHistoricalYear = Regex("""\b(?:1[0-9]{3}|200\d|201\d|202[0-5])\b""").containsMatchIn(q)
             val isStatusInquiry = Regex("""^(?:who|what|where|when|which|latest|current|who's|whats|how)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(q)
-            if (isStatusInquiry && keywords.size >= 2) {
+            if (isStatusInquiry && !hasHistoricalYear && keywords.size >= 2) {
                 val modernQuery = "current $distilled"
                 if (!variants.contains(modernQuery)) {
                     variants.add(modernQuery)
