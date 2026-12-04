@@ -17,13 +17,13 @@
         android:layout_marginBottom="14dp"
         android:background="#2A3549" />
 
-    <!-- Header Row -->
+    <!-- Clearer Minimal Header Row -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:layout_marginBottom="14dp">
+        android:layout_marginBottom="16dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -36,8 +36,8 @@
                 android:layout_height="wrap_content"
                 android:text="History"
                 android:textColor="@color/text_primary"
-                android:textSize="20sp"
-                android:textStyle="bold" />
+                android:textSize="22sp"
+                android:fontFamily="sans-serif-medium" />
 
             <TextView
                 android:id="@+id/textHistoryCount"
@@ -46,25 +46,22 @@
                 android:layout_marginTop="2dp"
                 android:text="0 items"
                 android:textColor="@color/text_secondary"
-                android:textSize="11.5sp" />
+                android:textSize="12sp" />
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnClearHistory"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Material3.Button.TextButton"
             android:layout_width="wrap_content"
-            android:layout_height="34dp"
+            android:layout_height="36dp"
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minWidth="0dp"
-            android:paddingHorizontal="14dp"
+            android:paddingHorizontal="12dp"
             android:text="Clear All"
             android:textAllCaps="false"
             android:textColor="#F87171"
-            android:textSize="12sp"
-            app:cornerRadius="17dp"
-            app:strokeColor="#3DF87171"
-            app:strokeWidth="1dp" />
+            android:textSize="12.5sp" />
     </LinearLayout>
 
     <!-- Mode Switcher Tabs -->

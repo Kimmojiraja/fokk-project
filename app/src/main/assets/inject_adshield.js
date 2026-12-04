@@ -2044,21 +2044,33 @@
             }
         } catch (e) {}
 
-        // 4. Fast-forward and complete dedicated ad video elements
+        // 4. Fast-forward and complete dedicated ad video elements (never touch feature videos)
+        const isVisibleAdEl = (el) => {
+            if (!el) return false;
+            try {
+                const st = window.getComputedStyle(el);
+                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.05) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 12 && r.height > 12;
+            } catch (e) {
+                return false;
+            }
+        };
         const adVideos = document.querySelectorAll(
             'video.ad-video, video.ad-interrupting, video[class*="preroll" i], ' +
             'video[src*="ad_"], video[src*="vast"], video[src*="preroll"], ' +
-            '.ad-container video, .ad-overlay video, ' +
+            '.ad-container video, .ad-overlay video, .video-ads video, ' +
             '[class*="ad-showing" i] video, [class*="ad-playing" i] video, ' +
-            '.vjs-ad-playing video, [id*="ad-container" i] video, ' +
+            '.vjs-ad-playing video, .jw-flag-ads video, [id*="ad-container" i] video, ' +
             '.mgp_ad_video, .tj-ad-video, [class*="fluid_ad" i] video, ' +
             '.fp_ad_video, [class*="vast" i] video, [id*="vast" i] video, ' +
-            '[class*="player-ad" i] video, [class*="video-ad" i] video'
+            '[class~="player-ad" i] video, [class~="video-ad" i] video'
         );
         for (let v = 0; v < adVideos.length; v++) {
             const vid = adVideos[v];
             if (vid.closest && vid.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
             try {
+                if (vid.loop || (isFinite(vid.duration) && vid.duration > 150)) continue;
                 if (!vid.paused && !vid.ended) {
                     vid.muted = true;
                     vid.playbackRate = 16.0;
@@ -2080,30 +2092,48 @@
             for (let p = 0; p < playerContainers.length; p++) {
                 const pc = playerContainers[p];
                 if (pc.closest && pc.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
-                const hasAdIndicator = pc.querySelector(
+                const adUiCandidates = pc.querySelectorAll(
                     '[class*="ad-notice" i], [class*="ad-countdown" i], [class*="ad-timer" i], ' +
                     '[class*="ad-indicator" i], [class*="ad-info" i], [id*="ad-countdown" i], ' +
                     '[class*="skip-countdown" i], [class*="ad_message" i], [class*="vast-" i], ' +
                     '.video-ads, [class*="preroll" i], [class*="ad-showing" i], [class*="ad-playing" i], ' +
-                    '.mgp_ad, .tj-ad'
-                ) || (function() {
-                    const text = (pc.innerText || '').slice(0, 400);
-                    return /skip\s*in\s*\d+|ad\s*\d+\s*of\s*\d+|advertisement|video\s*will\s*play\s*after/i.test(text);
-                })();
+                    '.vjs-ad-playing, .jw-flag-ads, .mgp_ad, .tj-ad'
+                );
+                let hasAdIndicator = pc.classList.contains('ad-showing') ||
+                    pc.classList.contains('ad-playing') ||
+                    pc.classList.contains('vjs-ad-playing') ||
+                    pc.classList.contains('jw-flag-ads');
+                if (!hasAdIndicator) {
+                    for (let ai = 0; ai < adUiCandidates.length; ai++) {
+                        if (isVisibleAdEl(adUiCandidates[ai])) {
+                            hasAdIndicator = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasAdIndicator) {
+                    const adOverlays = pc.querySelectorAll('[class*="skip" i], [class*="ad-" i], [id*="ad-" i]');
+                    for (let ao = 0; ao < adOverlays.length; ao++) {
+                        const ov = adOverlays[ao];
+                        if (!isVisibleAdEl(ov)) continue;
+                        const txt = (ov.innerText || '').slice(0, 200);
+                        if (/skip\s*(ad\s*)?in\s*\d+|ad\s*\d+\s*of\s*\d+|video\s*will\s*play\s*after|your\s*video\s*will\s*begin\s*after/i.test(txt)) {
+                            hasAdIndicator = true;
+                            break;
+                        }
+                    }
+                }
 
                 if (hasAdIndicator) {
                     const videos = pc.querySelectorAll('video');
                     for (let vi = 0; vi < videos.length; vi++) {
                         const v = videos[vi];
                         try {
+                            if (v.loop || !isFinite(v.duration) || v.duration <= 0 || v.duration > 150) continue;
                             if (!v.paused && !v.ended) {
                                 v.muted = true;
                                 v.playbackRate = 16.0;
-                                if (isFinite(v.duration) && v.duration > 0) {
-                                    v.currentTime = v.duration;
-                                } else {
-                                    v.currentTime = 999999;
-                                }
+                                v.currentTime = v.duration;
                                 v.dispatchEvent(new Event('ended'));
                             }
                         } catch (e) {}

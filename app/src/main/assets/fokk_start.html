@@ -4024,10 +4024,12 @@
         .visual-scroll-content, .video-scroll-content {
             flex: 1;
             overflow-y: auto;
-            padding: 16px 16px 40px 16px;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior: contain;
+            padding: 14px 14px 36px 14px;
             display: flex;
             flex-direction: column;
-            gap: 14px;
+            gap: 12px;
             max-width: 680px;
             width: 100%;
             margin: 0 auto;
@@ -4094,24 +4096,24 @@
         .visual-card {
             display: flex;
             flex-direction: column;
-            border-radius: 16px;
+            border-radius: 14px;
             overflow: hidden;
-            background: #141824;
+            background: #141926;
+            border: 1px solid rgba(255, 255, 255, 0.06);
             cursor: pointer;
             position: relative;
-            transition: transform 0.18s ease;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-            contain: paint;
+            transform: translateZ(0);
+            transition: transform 0.14s ease;
         }
         .visual-card:active {
-            transform: scale(0.98);
+            transform: scale(0.985);
         }
         .visual-card img {
             width: 100%;
             height: auto;
             aspect-ratio: 9 / 14;
-            background: #1e2436;
-            border-radius: 16px 16px 0 0;
+            background: #1a2133;
+            border-radius: 14px 14px 0 0;
             object-fit: cover;
             display: block;
         }
@@ -4936,58 +4938,6 @@
             font-weight: 700;
             cursor: pointer;
         }
-        .visual-curated-shelf {
-            background: linear-gradient(135deg, rgba(0, 229, 255, 0.09), rgba(59, 130, 246, 0.05));
-            border: 1px solid rgba(0, 229, 255, 0.25);
-            border-radius: 16px;
-            padding: 12px 14px;
-            margin-bottom: 16px;
-        }
-        .visual-curated-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 10px;
-        }
-        .visual-curated-title {
-            font-size: 12px;
-            font-weight: 800;
-            color: #00E5FF;
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-        .visual-curated-badge {
-            font-size: 10px;
-            color: rgba(255, 255, 255, 0.7);
-            background: rgba(255, 255, 255, 0.1);
-            padding: 2px 8px;
-            border-radius: 10px;
-        }
-        .visual-curated-scroll {
-            display: flex;
-            gap: 10px;
-            overflow-x: auto;
-            padding-bottom: 4px;
-            scrollbar-width: none;
-        }
-        .visual-curated-scroll::-webkit-scrollbar {
-            display: none;
-        }
-        .visual-curated-item {
-            flex: 0 0 120px;
-            border-radius: 12px;
-            overflow: hidden;
-            background: #101623;
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            cursor: pointer;
-        }
-        .visual-curated-item img {
-            width: 120px;
-            height: 140px;
-            object-fit: cover;
-            display: block;
-        }
         .visual-infinite-spinner {
             text-align: center;
             padding: 12px 0;
@@ -5639,7 +5589,6 @@
                     <button class="visual-tag-btn" onclick="filterVisuals('architecture', this)">Architecture</button>
                     <button class="visual-tag-btn" onclick="filterVisuals('minimal', this)">Minimal OLED</button>
                 </div>
-                <div id="visualCuratedShelf" class="visual-curated-shelf" style="display:none;"></div>
                 <div class="visual-grid open-world-grid" id="visualGridContainer">
                     <!-- Edge-to-edge fluid panoramic gallery -->
                 </div>
@@ -8153,8 +8102,8 @@
             if (lower.includes('deutsche welle') || lower.includes('dw news') || lower === 'dw') {
                 return `<span class="source-brand-badge"><span class="dw-badge">DW</span><span class="brand-name">DW News</span></span>`;
             }
-            if (lower.includes('sydney morning herald') || lower === 'smh') {
-                return `<span class="source-brand-badge"><span class="smh-badge">SMH</span><span class="brand-name">Sydney Morning Herald</span></span>`;
+            if (lower.includes('sydney morning') || lower === 'smh') {
+                return `<span class="source-brand-badge"><span class="smh-badge">SMH</span><span class="brand-name">${src}</span></span>`;
             }
             if (lower.includes('verge')) {
                 return `<span class="source-brand-badge"><span class="verge-badge">VERGE</span><span class="brand-name">The Verge</span></span>`;
@@ -8210,6 +8159,87 @@
             }
             if (lower.includes('sbs')) {
                 return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#EA580C;color:#FFFFFF;">SBS</span><span class="brand-name">SBS News</span></span>`;
+            }
+            if (lower.includes('global news')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#004C97;color:#FFFFFF;">GN</span><span class="brand-name">Global News</span></span>`;
+            }
+            if (lower.includes('national post')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#111827;color:#FACC15;border:0.5px solid rgba(250,204,21,0.45);">NP</span><span class="brand-name">National Post</span></span>`;
+            }
+            if (lower.includes('toronto star')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0057A8;color:#FFFFFF;">TS</span><span class="brand-name">Toronto Star</span></span>`;
+            }
+            if (lower.includes('ctv')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#D92329;color:#FFFFFF;">CTV</span><span class="brand-name">CTV News</span></span>`;
+            }
+            if (lower.includes('9news') || lower.includes('9 news')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#004B87;color:#FFFFFF;border-radius:99px;padding:1.5px 5.5px;">9</span><span class="brand-name">9News</span></span>`;
+            }
+            if (lower === 'the age' || lower.includes('the age')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1E293B;color:#FFFFFF;">AGE</span><span class="brand-name">The Age</span></span>`;
+            }
+            if (lower.includes('livemint') || lower === 'mint') {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#EA580C;color:#FFFFFF;">MINT</span><span class="brand-name">Livemint</span></span>`;
+            }
+            if (lower.includes('india today')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#DC2626;color:#FFFFFF;">IT</span><span class="brand-name">India Today</span></span>`;
+            }
+            if (lower.includes('japan times')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1B365D;color:#FFFFFF;">JT</span><span class="brand-name">The Japan Times</span></span>`;
+            }
+            if (lower === 'rfi' || lower.includes('rfi ')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#E11D48;color:#FFFFFF;">rfi</span><span class="brand-name">RFI</span></span>`;
+            }
+            if (lower.includes('süddeutsche') || lower.includes('suddeutsche')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0F172A;color:#FFFFFF;border:0.5px solid rgba(255,255,255,0.25);">SZ</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('zeit online') || lower === 'die zeit') {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#18181B;color:#F8FAFC;border:0.5px solid rgba(255,255,255,0.25);">ZEIT</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('evening standard')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#881337;color:#FFFFFF;">ES</span><span class="brand-name">Evening Standard</span></span>`;
+            }
+            if (lower.includes('cnbc')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#005594;color:#FFFFFF;">CNBC</span><span class="brand-name">CNBC</span></span>`;
+            }
+            if (lower === 'ign' || lower.includes('ign ')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#BF1313;color:#FFFFFF;">IGN</span><span class="brand-name">IGN</span></span>`;
+            }
+            if (lower.includes('yahoo finance') || lower === 'yahoo') {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#6001D2;color:#FFFFFF;">Y!</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('ars technica')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#FF4E00;color:#FFFFFF;">ARS</span><span class="brand-name">Ars Technica</span></span>`;
+            }
+            if (lower.includes('ap news') || lower.includes('associated press')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#111111;color:#FFFFFF;border-bottom:2px solid #EF4444;">AP</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('bloomberg')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#000000;color:#FFFFFF;">BBG</span><span class="brand-name">Bloomberg</span></span>`;
+            }
+            if (lower.includes('forbes')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1E293B;color:#FFFFFF;">F</span><span class="brand-name">Forbes</span></span>`;
+            }
+            if (lower.includes('techcrunch')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#059669;color:#FFFFFF;">TC</span><span class="brand-name">TechCrunch</span></span>`;
+            }
+            if (lower.includes('abc australia')) {
+                return `<span class="source-brand-badge"><span class="abc-roundel">abc</span><span class="brand-name">ABC Australia</span></span>`;
+            }
+            if (lower.includes('manorama')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#D97706;color:#FFFFFF;">OM</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('euronews')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#0284C7;color:#FFFFFF;">EN</span><span class="brand-name">Euronews</span></span>`;
+            }
+            if (lower.includes('politico')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#B91C1C;color:#FFFFFF;">POL</span><span class="brand-name">Politico</span></span>`;
+            }
+            if (lower.includes('nbc')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#1D4ED8;color:#FFFFFF;">NBC</span><span class="brand-name">${src}</span></span>`;
+            }
+            if (lower.includes('fox news')) {
+                return `<span class="source-brand-badge"><span class="generic-brand-badge" style="background:#003366;color:#FFFFFF;">FOX</span><span class="brand-name">Fox News</span></span>`;
             }
 
             const shortInit = src.split(' ').map(w => w[0]).join('').slice(0, 3).toUpperCase();
@@ -9010,7 +9040,6 @@
             visualPage = 1;
             visualHasMore = true;
             try { history.pushState({ modal: 'visualHub' }, ''); } catch (err) {}
-            renderVisualCuratedShelf();
             renderVisualGrid(currentVisualCategory, '', true);
             const m = document.getElementById('visualHubModal');
             if (m) {
@@ -9034,37 +9063,7 @@
             recordInterest(cat, 1);
             document.querySelectorAll('#visualHubModal .visual-tag-btn').forEach(b => b.classList.remove('active'));
             if (btn) btn.classList.add('active');
-            renderVisualCuratedShelf();
             renderVisualGrid(cat, '', true);
-        }
-
-        function renderVisualCuratedShelf() {
-            const shelf = document.getElementById('visualCuratedShelf');
-            if (!shelf) return;
-            const topCat = getTopInterestCategory('cyberpunk');
-            const catName = topCat === 'all' ? 'cyberpunk' : topCat;
-            const items = visualSeedLibrary[catName] || visualSeedLibrary['wallpapers'] || [];
-            if (items.length === 0) {
-                shelf.style.display = 'none';
-                return;
-            }
-            shelf.style.display = 'block';
-            shelf.innerHTML = `
-                <div class="visual-curated-header">
-                    <span class="visual-curated-title">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="#00E5FF" stroke="none"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                        Curated For You &bull; ${catName.toUpperCase()}
-                    </span>
-                    <span class="visual-curated-badge">On-Device Vibe</span>
-                </div>
-                <div class="visual-curated-scroll">
-                    ${items.map(it => `
-                        <div class="visual-curated-item" onclick="openVisualLightbox('${it.title.replace(/'/g, "\\'")}', '${it.img}', '${catName}', '${it.sub || '4K UHD'}')">
-                            <img src="${it.img}" alt="${it.title}" loading="lazy">
-                        </div>
-                    `).join('')}
-                </div>
-            `;
         }
 
         function getUnlimitedVisualBatch(cat, page, query = '') {
@@ -9110,6 +9109,7 @@
 
         function appendVisualCards(items, grid) {
             if (!items || !grid) return;
+            const frag = document.createDocumentFragment();
             items.forEach(item => {
                 const dlUrl = item.fullImg || item.img;
                 if (seenVisualUrls.has(dlUrl)) return;
@@ -9122,7 +9122,7 @@
                 const safeCat = (item.category || 'wallpapers').replace(/'/g, "\\'");
                 const safeSub = (item.sub || 'Ultra 4K').replace(/'/g, "\\'");
                 card.innerHTML = `
-                    <img src="${item.img}" alt="${item.title}" loading="lazy" onerror="this.onerror=null;this.src='wallpapers/fokk_sailboat_1.jpg';" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
+                    <img src="${item.img}" alt="${item.title}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='wallpapers/fokk_sailboat_1.jpg';" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
                     <div class="visual-card-footer">
                         <div class="visual-card-text" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
                             <span class="visual-card-title">${item.title}</span>
@@ -9138,8 +9138,9 @@
                         </div>
                     </div>
                 `;
-                grid.appendChild(card);
+                frag.appendChild(card);
             });
+            grid.appendChild(frag);
         }
 
         async function renderVisualGrid(cat, query = '', reset = false) {
@@ -9173,9 +9174,9 @@
                         const json = JSON.parse(raw);
                         if (json && json.data && json.data.length > 0) {
                             const onlineItems = json.data.map(item => ({
-                                title: `${(item.category || cat).toUpperCase()} â€¢ ${item.resolution || '4K UHD'}`,
+                                title: `${(item.category || cat).toUpperCase()} &bull; ${item.resolution || '4K UHD'}`,
                                 category: item.category || cat,
-                                sub: `Wallhaven â€¢ ${item.resolution || 'Ultra 4K'}`,
+                                sub: `Wallhaven &bull; ${item.resolution || 'Ultra 4K'}`,
                                 img: (item.thumbs && item.thumbs.large) ? item.thumbs.large : item.path,
                                 fullImg: item.path,
                                 ratio: item.ratio || "1.3"
