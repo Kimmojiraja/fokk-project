@@ -144,8 +144,8 @@ object FokkSearchAggregator {
     )
 
     private val SOCIAL_DOMAINS = setOf(
-        "reddit.com", "x.com", "twitter.com", "bsky.app", "threads.net",
-        "instagram.com", "facebook.com", "youtube.com", "youtu.be", "tiktok.com"
+        "reddit.com", "x.com", "twitter.com", "bsky.app", "threads.net", "threads.com",
+        "instagram.com", "facebook.com", "youtube.com", "youtu.be", "tiktok.com", "linkedin.com"
     )
 
     // Governing and competition bodies can establish formal rulings/statements.
@@ -234,7 +234,8 @@ object FokkSearchAggregator {
             d.contains("reddit.com") -> "Reddit"
             d.contains("x.com") || d.contains("twitter.com") -> "X"
             d.contains("bsky.app") -> "Bluesky"
-            d.contains("threads.net") -> "Threads"
+            d.contains("threads.net") || d.contains("threads.com") -> "Threads"
+            d.contains("linkedin.com") -> "LinkedIn"
             d.contains("instagram.com") -> "Instagram"
             d.contains("facebook.com") -> "Facebook"
             d.contains("youtube.com") || d.contains("youtu.be") -> "YouTube"

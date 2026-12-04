@@ -21270,15 +21270,25 @@ open class MediaHubActivity : AppCompatActivity() {
                             var nodes = Array.from(focal.querySelectorAll('[data-testid="tweetText"]'));
                             var texts = nodes.map(function(el) { return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                                 .filter(function(t) { return t.length > 4 && !/\b\d+K?\s+Views\b/i.test(t); });
+                            var cardEl = focal.querySelector('[data-testid="card.wrapper"]');
+                            var cardTxt = cardEl ? (cardEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            if (cardTxt.length > 8 && texts.join(' ').indexOf(cardTxt) === -1) texts.push('Link Card: ' + cardTxt);
+                            var imgAlts = Array.from(focal.querySelectorAll('img[alt]'))
+                                .map(function(im){ return (im.getAttribute('alt') || '').trim(); })
+                                .filter(function(a){ return a.length > 5 && a.toLowerCase() !== 'image'; });
+                            if (imgAlts.length > 0) texts.push('Image Alt: ' + imgAlts.slice(0, 2).join('; '));
                             if (texts.length > 0) {
                                 return (authorTxt ? ('Author: ' + authorTxt + '\n\n') : '') + texts.join('\n\n');
+                            }
+                            if (authorTxt) {
+                                return 'Author: ' + authorTxt + '\n\n[Visual / media post with no caption text]';
                             }
                         }
                     }
 
-                    // 2. Focal Instagram / Threads post
-                    if (host.indexOf('instagram.com') !== -1 || host.indexOf('threads.net') !== -1) {
-                        var igFocal = document.querySelector('[role="dialog"] article') || pickVisible(document.querySelectorAll('article'));
+                    // 2. Focal Instagram / Threads post & Reels
+                    if (host.indexOf('instagram.com') !== -1 || host.indexOf('threads.net') !== -1 || host.indexOf('threads.com') !== -1) {
+                        var igFocal = document.querySelector('[role="dialog"] article') || pickVisible(document.querySelectorAll('article, [data-pressable-container="true"], main'));
                         if (igFocal) {
                             var capNodes = Array.from(igFocal.querySelectorAll('h1, span[dir="auto"], div[dir="auto"]'));
                             var caps = capNodes
@@ -21287,6 +21297,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .filter(function(t){ return t.length >= 10 && t.length < 1500 && !/^(like|likes|comment|share|save|follow|view all \d+ comments|add a comment|liked by|see translation)/i.test(t); });
                             if (caps.length > 0) return caps.slice(0, 6).join('\n\n');
                         }
+                        var igMeta = document.querySelector('meta[property="og:description"], meta[name="description"]');
+                        if (igMeta && igMeta.content && igMeta.content.length > 15) return igMeta.content;
                     }
 
                     // 3. Focal Reddit post + top comments
@@ -21319,13 +21331,30 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 5. YouTube video title + channel + description + top comments
+                    // 4.5 TikTok / Bluesky / LinkedIn posts
+                    if (host.indexOf('tiktok.com') !== -1) {
+                        var ttAuthor = ((document.querySelector('[data-e2e="browse-username"], [data-e2e="user-title"]') || {}).innerText || '').trim();
+                        var ttDesc = ((document.querySelector('[data-e2e="browse-video-desc"], [data-e2e="video-desc"], h1') || {}).innerText || '').trim();
+                        var ttMeta = (document.querySelector('meta[name="description"]') || {}).content || '';
+                        var ttOut = [ttAuthor ? ('Creator: ' + ttAuthor) : '', ttDesc || ttMeta].filter(Boolean);
+                        if (ttOut.length > 0) return ttOut.join('\n\n').substring(0, 6000);
+                    }
+                    if (host.indexOf('bsky.app') !== -1) {
+                        var bskyPost = pickVisible(document.querySelectorAll('[data-testid="postThreadItem"], [data-testid="feedItem"]'));
+                        if (bskyPost && bskyPost.innerText) return bskyPost.innerText.replace(/\s+/g, ' ').trim().substring(0, 6000);
+                    }
+                    if (host.indexOf('linkedin.com') !== -1) {
+                        var liPost = pickVisible(document.querySelectorAll('.feed-shared-update-v2, [data-urn]'));
+                        if (liPost && liPost.innerText) return liPost.innerText.replace(/\s+/g, ' ').trim().substring(0, 6000);
+                    }
+
+                    // 5. YouTube video (Desktop + Mobile + Shorts) title + channel + description + top comments
                     if (host.indexOf('youtube.com') !== -1 || host.indexOf('youtu.be') !== -1) {
                         var ytParts = [];
-                        var ytTitle = ((document.querySelector('h1.ytd-watch-metadata, h1.title, h2.slim-video-information-title') || {}).innerText || document.title || '').trim();
-                        var ytChan = ((document.querySelector('#channel-name a, ytd-channel-name a, .slim-owner-channel-name') || {}).innerText || '').trim();
-                        var ytDesc = ((document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer') || {}).innerText || '').trim();
-                        var ytComments = Array.from(document.querySelectorAll('#content-text, ytd-comment-thread-renderer #content-text'))
+                        var ytTitle = ((document.querySelector('h1.ytd-watch-metadata, h1.title, h2.slim-video-information-title, ytm-slim-video-metadata-section-renderer h2, h2.reel-player-header-text') || {}).innerText || document.title || '').trim();
+                        var ytChan = ((document.querySelector('#channel-name a, ytd-channel-name a, .slim-owner-channel-name, ytm-owner-renderer') || {}).innerText || '').trim();
+                        var ytDesc = ((document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer, ytm-structured-description-content-renderer') || {}).innerText || (document.querySelector('meta[name="description"]') || {}).content || '').trim();
+                        var ytComments = Array.from(document.querySelectorAll('#content-text, ytd-comment-thread-renderer #content-text, ytm-comment-thread-renderer'))
                             .slice(0, 4)
                             .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                             .filter(function(t){ return t.length >= 10 && t.length < 500; });
@@ -21403,8 +21432,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             webView.evaluateJavascript(contextExtractJs) { rawContext ->
                 if (!rawContext.isNullOrBlank() && rawContext != "null") {
-                    val decoded = rawContext.removePrefix("\"").removeSuffix("\"")
-                        .replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"")
+                    val decoded = runCatching { org.json.JSONArray("[$rawContext]").optString(0, "") }.getOrDefault("")
+                        .ifBlank {
+                            rawContext.removePrefix("\"").removeSuffix("\"")
+                                .replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"")
+                        }
                     val clean = FokkAiEngine.sanitizeWebpageNoise(decoded).take(10000)
                     lastAiPageContext = clean
                     val activeSession = aiChatSessions[url] ?: aiChatSessions[pageTitle]
@@ -21424,9 +21456,12 @@ open class MediaHubActivity : AppCompatActivity() {
             lowerUrl.contains("x.com") ||
             lowerUrl.contains("twitter.com") ||
             lowerUrl.contains("threads.net") ||
+            lowerUrl.contains("threads.com") ||
+            lowerUrl.contains("bsky.app") ||
             lowerUrl.contains("reddit.com") ||
             lowerUrl.contains("facebook.com") ||
-            lowerUrl.contains("tiktok.com")
+            lowerUrl.contains("tiktok.com") ||
+            lowerUrl.contains("linkedin.com")
 
         // Instant re-opening ONLY for static articles/pages already summarized for this exact URL
         if (!isDynamicSocialFeed && url == cachedAiSummaryUrl && !cachedAiSummaryJson.isNullOrBlank()) {
@@ -21437,8 +21472,11 @@ open class MediaHubActivity : AppCompatActivity() {
         // Extract full editorial or viewport-focal social post text for LLM context (sanitized)
         webView.evaluateJavascript(contextExtractJs) { rawContext ->
             if (!rawContext.isNullOrBlank() && rawContext != "null") {
-                val decoded = rawContext.removePrefix("\"").removeSuffix("\"")
-                    .replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"")
+                val decoded = runCatching { org.json.JSONArray("[$rawContext]").optString(0, "") }.getOrDefault("")
+                    .ifBlank {
+                        rawContext.removePrefix("\"").removeSuffix("\"")
+                            .replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"")
+                    }
                 lastAiPageContext = FokkAiEngine.sanitizeWebpageNoise(decoded).take(10000)
             }
         }
