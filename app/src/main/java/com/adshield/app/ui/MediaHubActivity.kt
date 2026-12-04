@@ -17019,6 +17019,42 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 visualMediaSlot.addView(mediaRowsContainer)
 
+                val cleanAnswerText = FokkAiEngine.cleanDropCaps(
+                    stripEmojis(answer)
+                        .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
+                        .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
+                        .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
+                        .trim()
+                )
+
+                val cleanCopyAndSpeechText = cleanAnswerText.replace(Regex("""\s*\[\d+]"""), "").replace(Regex("""[ \t]{2,}"""), " ").trim()
+
+                var splitTopMarkdown: String? = null
+                var splitBotMarkdown: String? = null
+                var isRevealDone = !animate || cleanAnswerText.split(" ").size <= 8
+                var applyFinalInteractiveAnswerFn: (() -> Unit)? = null
+
+                fun computeBitmapAHash(bmp: Bitmap): Long {
+                    val thumb = runCatching { Bitmap.createScaledBitmap(bmp, 8, 8, true) }.getOrNull() ?: return 0L
+                    var sum = 0L
+                    val lum = LongArray(64)
+                    for (y in 0 until 8) {
+                        for (x in 0 until 8) {
+                            val px = thumb.getPixel(x, y)
+                            val l = (Color.red(px) * 299L + Color.green(px) * 587L + Color.blue(px) * 114L) / 1000L
+                            lum[y * 8 + x] = l
+                            sum += l
+                        }
+                    }
+                    if (thumb !== bmp) thumb.recycle()
+                    val mean = sum / 64L
+                    var hash = 0L
+                    for (i in 0 until 64) {
+                        if (lum[i] >= mean) hash = hash or (1L shl i)
+                    }
+                    return hash
+                }
+
                 // 2.5 Horizontally Scrollable Relevant Source Image Strip (only when visuals add real value to the query/answer)
                 val answerLower = answer.lowercase(Locale.ROOT)
                 val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|cars?|animals?|nature|art|destinations?|cities|countries|people|who\s+is|biography|history|curious|incident|investigation|case|mystery|discovery|space|planet|war|election|trophy|champion|actor|actress|singer|player|politician|ceo|founder|scientist|movies?|films?|series|shows?)\b""").containsMatchIn(qModeLower)
@@ -17234,11 +17270,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val blocks = if (parasDouble.size >= 3) parasDouble else parasSingle
                                     val joiner = if (parasDouble.size >= 3) "\n\n" else "\n"
                                     val midIdx = blocks.size / 2
-                                    val topPart = blocks.take(midIdx).joinToString(joiner)
-                                    val botPart = blocks.drop(midIdx).joinToString(joiner)
-                                    aTv.text = formatMarkdownToSpanned(topPart)
-                                    aTvBottom.text = formatMarkdownToSpanned(botPart)
-                                    aTvBottom.visibility = View.VISIBLE
+                                    splitTopMarkdown = blocks.take(midIdx).joinToString(joiner)
+                                    splitBotMarkdown = blocks.drop(midIdx).joinToString(joiner)
+                                    if (isRevealDone) {
+                                        applyFinalInteractiveAnswerFn?.invoke()
+                                    }
                                     if (imgStripScroll.parent !== middleVisualSlot) {
                                         (imgStripScroll.parent as? ViewGroup)?.removeView(imgStripScroll)
                                         middleVisualSlot.addView(imgStripScroll)
@@ -17251,10 +17287,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 imgStripScroll.visibility = View.VISIBLE
                                 imgStripRow.removeAllViews()
+                                val seenStripHashes = mutableListOf<Long>()
                                 val seenStripVisuals = HashSet<String>()
                                 for ((bmp, dom, targetUrl) in loadedCards) {
                                     val bmpSig = "${bmp.width}x${bmp.height}_${bmp.getPixel(bmp.width / 2, bmp.height / 2)}_${bmp.getPixel(bmp.width / 3, bmp.height / 3)}"
                                     if (!seenStripVisuals.add(bmpSig)) continue
+                                    val aHash = computeBitmapAHash(bmp)
+                                    if (aHash != 0L && seenStripHashes.any { prev -> java.lang.Long.bitCount(aHash xor prev) <= 10 }) continue
+                                    if (aHash != 0L) seenStripHashes.add(aHash)
                                     val openSourcePage = {
                                         pendingAiReturnState = AiSourceReturnState(
                                             originalTabIndex = activeTabIndex,
@@ -17307,16 +17347,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aTv)
                 container.addView(middleVisualSlot)
                 container.addView(aTvBottom)
-
-                val cleanAnswerText = FokkAiEngine.cleanDropCaps(
-                    stripEmojis(answer)
-                        .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
-                        .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
-                        .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
-                        .trim()
-                )
-
-                val cleanCopyAndSpeechText = cleanAnswerText.replace(Regex("""\s*\[\d+]"""), "").replace(Regex("""[ \t]{2,}"""), " ").trim()
 
                 fun showCitationPreviewDialog(src: BrowserSearchResult) {
                     val citeDialog = android.app.Dialog(this@MediaHubActivity)
@@ -17447,19 +17477,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     citeDialog.show()
                 }
 
-                fun buildInteractiveSpanned(text: String): CharSequence {
+                fun buildInteractiveSpanned(text: String, seenSourceKeys: MutableSet<String> = mutableSetOf()): CharSequence {
                     val spanned = formatMarkdownToSpanned(text)
                     val ssb = SpannableStringBuilder(spanned)
                     val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java).toList()
                     // Deduplicate inline citations: show each source publisher pill at most ONCE per answer
-                    val seenSourceKeys = mutableSetOf<String>()
                     val firstCiteSpans = mutableSetOf<URLSpan>()
                     for (span in citedUrls) {
                         val h = span.url ?: continue
                         if (h.startsWith("fokkcite://")) {
                             val idx = (h.removePrefix("fokkcite://").toIntOrNull() ?: 1) - 1
                             val src = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            val key = src?.domain?.lowercase(Locale.ROOT)?.removePrefix("www.") ?: "idx_$idx"
+                            val key = src?.let {
+                                FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
+                            } ?: "idx_$idx"
                             if (seenSourceKeys.add(key)) firstCiteSpans.add(span)
                         }
                     }
@@ -18698,10 +18729,25 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 container.addView(turnDivider)
 
+                applyFinalInteractiveAnswerFn = {
+                    val topMd = splitTopMarkdown
+                    val botMd = splitBotMarkdown
+                    if (!topMd.isNullOrBlank() && !botMd.isNullOrBlank()) {
+                        val sharedSeen = mutableSetOf<String>()
+                        aTv.text = buildInteractiveSpanned(topMd, sharedSeen)
+                        aTvBottom.text = buildInteractiveSpanned(botMd, sharedSeen)
+                        aTvBottom.visibility = View.VISIBLE
+                    } else {
+                        aTv.text = buildInteractiveSpanned(cleanAnswerText)
+                        aTvBottom.visibility = View.GONE
+                    }
+                }
+
                 // 6. Smooth Non-Intrusive Text Reveal (instant when restoring saved chat turns)
                 val words = cleanAnswerText.split(" ")
                 if (!animate || words.size <= 8) {
-                    aTv.text = buildInteractiveSpanned(cleanAnswerText)
+                    isRevealDone = true
+                    applyFinalInteractiveAnswerFn?.invoke()
                     actionRow.visibility = View.VISIBLE
                     if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                     if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
@@ -18727,7 +18773,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             scrollChatToBottomIfNearEnd(smooth = false)
                             streamHandler.postDelayed(streamRunnable, 42L)
                         } else {
-                            aTv.text = buildInteractiveSpanned(cleanAnswerText)
+                            isRevealDone = true
+                            applyFinalInteractiveAnswerFn?.invoke()
                             actionRow.visibility = View.VISIBLE
                             if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                             if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
