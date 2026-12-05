@@ -4920,8 +4920,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                // Never replace a requested document with a synthetic empty response.
+                // Never replace a requested document or CORS preflight with a synthetic response.
                 if (request?.isForMainFrame == true) return super.shouldInterceptRequest(view, request)
+                if (request?.method.equals("OPTIONS", ignoreCase = true)) {
+                    return super.shouldInterceptRequest(view, request)
+                }
 
                 val pageUrl = view?.let { pageUrlsByWebView[it] }
                 val requestUrl = request?.url?.toString()
@@ -4994,13 +4997,25 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val urlStr = request.url.toString().lowercase()
+                val cleanUrlPath = urlStr.substringBefore('?').substringBefore('#')
                 val acceptHeader = request?.requestHeaders?.get("Accept").orEmpty().lowercase()
+                val mediaExtensions = listOf(
+                    ".m3u8", ".mpd", ".mp4", ".webm", ".m4s", ".ts",
+                    ".fmp4", ".cmfv", ".cmfa", ".m4v", ".m4a", ".aac",
+                    ".mp3", ".ogg", ".ogv", ".flv", ".vtt", ".srt", ".key"
+                )
                 val isMediaRequest = acceptHeader.contains("video/") ||
                     acceptHeader.contains("audio/") ||
                     host.contains("googlevideo.com") ||
                     urlStr.contains("/videoplayback") ||
-                    listOf(".m3u8", ".mpd", ".mp4", ".webm", ".m4s", ".ts")
-                        .any { urlStr.substringBefore('?').endsWith(it) }
+                    urlStr.contains("/multi=") ||
+                    urlStr.contains("mime=video") ||
+                    urlStr.contains("mime=audio") ||
+                    mediaExtensions.any { ext ->
+                        cleanUrlPath.endsWith(ext) || cleanUrlPath.contains("$ext/")
+                    } ||
+                    cleanUrlPath.contains("/hls/") ||
+                    cleanUrlPath.contains("/dash/")
 
                 // Social apps are tightly coupled SPAs. Allow core social infrastructure & feeds,
                 // but block known third-party ad networks, telemetry trackers, and ad pixels.
@@ -5082,6 +5097,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     return createBlockedResourceResponse(urlStr)
                 }
 
+                // Streaming media infrastructure & actual video/audio streams bypass:
+                // check BEFORE VAST/ad keyword filters so real streams are never swapped for empty VAST XML.
+                val isVideoCdnMedia = (hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
+                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com")) &&
+                    !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
+                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
+                    !hostLower.startsWith("ip186269007.")
+                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia) {
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 // Dedicated Video Ad & VAST/VPAID Interceptor:
                 // Intercept VAST XML and preroll ad networks so players receive an empty VAST 3.0 document
                 // and skip ads upfront instantly without waiting for prerolls to play!
@@ -5107,11 +5133,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isVastOrPrerollAd) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr)
-                }
-
-                // Streaming media infrastructure & manifests bypass: never block streaming CDN or video players
-                if (isStreamingHost(host) || isMediaRequest) {
-                    return super.shouldInterceptRequest(view, request)
                 }
 
                 // 1. Check native Brave adblock-rust Engine for all non-YouTube websites
@@ -6051,9 +6072,12 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun createBlockedResourceResponse(urlStr: String): WebResourceResponse {
-        val isVast = urlStr.contains("vast") || urlStr.contains("vpaid") || urlStr.contains("adtag") || urlStr.contains("/ad_tag") || urlStr.contains("spotxchange")
-        val isJson = !isVast && (urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") || urlStr.contains(".json"))
-        val isJs = !isVast && (urlStr.endsWith(".js") || urlStr.contains(".js?"))
+        val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
+            urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
+        val isVast = !expectsJson && (urlStr.contains("vast") || urlStr.contains("vpaid") ||
+            urlStr.contains("adtag") || urlStr.contains("/ad_tag") || urlStr.contains("spotxchange"))
+        val isJson = expectsJson
+        val isJs = !isVast && !isJson && (urlStr.endsWith(".js") || urlStr.contains(".js?"))
         val mimeType = when {
             isVast -> "application/xml"
             isJson -> "application/json"
@@ -6081,7 +6105,12 @@ open class MediaHubActivity : AppCompatActivity() {
             "UTF-8",
             200,
             "OK",
-            mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*"),
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to "*",
+                "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers" to "*"
+            ),
             ByteArrayInputStream(emptyPayload.toByteArray(Charsets.UTF_8))
         )
     }
