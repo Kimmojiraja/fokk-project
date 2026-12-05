@@ -4966,21 +4966,30 @@ open class MediaHubActivity : AppCompatActivity() {
                 val urlStr = request.url.toString().lowercase()
                 val cleanUrlPath = urlStr.substringBefore('?').substringBefore('#')
                 val acceptHeader = request?.requestHeaders?.get("Accept").orEmpty().lowercase()
+                val hasRangeHeader = request?.requestHeaders?.any { it.key.equals("Range", ignoreCase = true) } == true
                 val mediaExtensions = listOf(
                     ".m3u8", ".mpd", ".mp4", ".webm", ".m4s", ".ts",
                     ".fmp4", ".cmfv", ".cmfa", ".m4v", ".m4a", ".aac",
                     ".mp3", ".ogg", ".ogv", ".flv", ".vtt", ".srt", ".key"
                 )
-                val isMediaRequest = acceptHeader.contains("video/") ||
+                val isMediaRequest = hasRangeHeader ||
+                    acceptHeader.contains("video/") ||
                     acceptHeader.contains("audio/") ||
                     host.contains("googlevideo.com") ||
                     urlStr.contains("/videoplayback") ||
                     urlStr.contains("/multi=") ||
+                    urlStr.contains("/media=") ||
+                    urlStr.contains("/key=") ||
                     urlStr.contains("mime=video") ||
                     urlStr.contains("mime=audio") ||
                     mediaExtensions.any { ext ->
                         cleanUrlPath.endsWith(ext) || cleanUrlPath.contains("$ext/")
                     } ||
+                    urlStr.contains(".m3u8") ||
+                    urlStr.contains(".mpd") ||
+                    urlStr.contains(".mp4") ||
+                    urlStr.contains(".m4s") ||
+                    urlStr.contains(".fmp4") ||
                     cleanUrlPath.contains("/hls/") ||
                     cleanUrlPath.contains("/dash/")
 
@@ -5078,8 +5087,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("popads") ||
                     hostLower.contains("stripchat") ||
                     hostLower.contains("chaturbate")
-                val isVideoCdnMedia = (hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
-                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com")) &&
+                val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
+                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
+                    hostLower == "cdn77.org" || hostLower.endsWith(".cdn77.org") ||
+                    hostLower == "b-cdn.net" || hostLower.endsWith(".b-cdn.net") ||
+                    hostLower == "gcdn.co" || hostLower.endsWith(".gcdn.co") ||
+                    hostLower == "hwcdn.net" || hostLower.endsWith(".hwcdn.net") ||
+                    hostLower == "cloudflarestream.com" || hostLower.endsWith(".cloudflarestream.com") ||
+                    hostLower == "videodelivery.net" || hostLower.endsWith(".videodelivery.net")
+                val isVideoCdnMedia = isKnownVideoCdnHost &&
                     !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
                     !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
                     !hostLower.startsWith("ip186269007.")
@@ -11538,14 +11554,8 @@ open class MediaHubActivity : AppCompatActivity() {
         b.textMediaStreamHost.text = if (currentHost.isNotBlank()) currentHost else "Ready to capture media from any webpage"
 
         b.btnArmBackgroundPlayback.setOnClickListener {
-            val activeUrl = activeTab?.url.orEmpty()
-            val activeHost = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
-            if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be")) {
-                Toast.makeText(this, "Background playback is disabled on YouTube for policy compliance", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
             armWebMediaForBackground()
-            Toast.makeText(this, "Background Audio Armed for non-YouTube audio streams.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Background Audio Armed. Switch apps or lock screen to keep playing.", Toast.LENGTH_LONG).show()
         }
 
         b.btnSaveStreamToVault.setOnClickListener {
@@ -21697,16 +21707,11 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!bgAudio) return
         val currentTab = activeTab
         val webView = activeWebView
-        val activeUrl = currentTab?.url ?: webView?.url.orEmpty()
-        val activeHost = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
-        if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be")) {
-            return
-        }
         if (!isMediaPlaying && !force) {
             // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
-                    var list = document.querySelectorAll('audio');
+                    var list = document.querySelectorAll('video, audio');
                     for (var i = 0; i < list.length; i++) {
                         var m = list[i];
                         if (!m.ended && !m._fokkUserPaused && m.currentTime > 0 && (!m.paused || m._fokkWasPlaying)) {
@@ -22768,7 +22773,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val shouldPlay = if (forcePlay) true else if (forcePause) false else !isMediaPlaying
         if (shouldPlay) {
             activeWebView?.evaluateJavascript(
-                "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video'); if (v) v.play(); }", null
+                "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video, audio'); if (v) v.play(); }", null
             )
         } else {
             // A deliberate pause from the media notification must remove the
