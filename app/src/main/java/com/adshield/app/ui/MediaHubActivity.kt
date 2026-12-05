@@ -5097,27 +5097,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     return createBlockedResourceResponse(urlStr)
                 }
 
-                // Streaming media infrastructure & actual video/audio streams bypass:
-                // check BEFORE VAST/ad keyword filters so real streams are never swapped for empty VAST XML.
-                val isVideoCdnMedia = (hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
-                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com")) &&
-                    !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
-                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
-                    !hostLower.startsWith("ip186269007.")
-                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia) {
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                // Dedicated Video Ad & VAST/VPAID Interceptor:
-                // Intercept VAST XML and preroll ad networks so players receive an empty VAST 3.0 document
-                // and skip ads upfront instantly without waiting for prerolls to play!
-                val isVastOrPrerollAd = urlStr.contains("/vast?") ||
-                    urlStr.contains("/vast/") ||
-                    urlStr.endsWith("/vast") ||
-                    urlStr.contains("/ad_break") ||
-                    urlStr.contains("/vpaid") ||
-                    urlStr.contains("preroll") ||
-                    hostLower.contains("trafficjunky") ||
+                // Dedicated Video Ad Network & VAST/VPAID Interceptor:
+                // Always block known video/banner ad network hosts (even .mp4/.webm creatives),
+                // while never letting keyword path matches replace real media streams on streaming CDNs.
+                val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
                     hostLower.contains("exoclick") ||
                     hostLower.contains("tsyndicate") ||
                     hostLower.contains("ero-advertising") ||
@@ -5127,12 +5110,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("popcash") ||
                     hostLower.contains("popads") ||
                     hostLower.contains("stripchat") ||
-                    hostLower.contains("chaturbate") ||
+                    hostLower.contains("chaturbate")
+                val isVideoCdnMedia = (hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
+                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com")) &&
+                    !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
+                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
+                    !hostLower.startsWith("ip186269007.")
+                val isVastOrPrerollPath = urlStr.contains("/vast?") ||
+                    urlStr.contains("/vast/") ||
+                    urlStr.endsWith("/vast") ||
+                    urlStr.contains("/ad_break") ||
+                    urlStr.contains("/vpaid") ||
+                    urlStr.contains("preroll") ||
                     (hostLower.contains("xhamster") && (urlStr.contains("/ad/") || urlStr.contains("/ad_") || urlStr.contains("/ads/")))
 
-                if (isVastOrPrerollAd) {
+                if (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && isVastOrPrerollPath)) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr)
+                }
+
+                // Streaming media infrastructure & actual video/audio streams bypass:
+                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia) {
+                    return super.shouldInterceptRequest(view, request)
                 }
 
                 // 1. Check native Brave adblock-rust Engine for all non-YouTube websites
