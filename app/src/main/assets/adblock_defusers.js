@@ -243,75 +243,8 @@
         }
     } catch(e) {}
 
-    // 5b. VAST & Preroll Ad XHR/Fetch Defuser
-    // Intercepts client-side VAST XML and preroll queries (TrafficJunky, ExoClick, VPAID, xHamster, etc.)
-    // returning a compliant empty VAST 3.0 response so players skip ads immediately with zero delay.
-    try {
-        var isVastAdUrl = function(u) {
-            if (!u || typeof u !== 'string') return false;
-            var lower = u.toLowerCase();
-            // Never intercept real video/audio streams, HLS/DASH manifests, segments, or JSON API payloads
-            if (lower.includes('.m3u8') || lower.includes('.mpd') || lower.includes('.mp4') ||
-                lower.includes('.webm') || lower.includes('.m4s') || lower.includes('.ts') ||
-                lower.includes('.fmp4') || lower.includes('.cmfv') || lower.includes('.cmfa') ||
-                lower.includes('.m4v') || lower.includes('.m4a') || lower.includes('.aac') ||
-                lower.includes('.key') || lower.includes('.vtt') || lower.includes('/hls/') ||
-                lower.includes('/dash/') || lower.includes('/multi=') || lower.includes('videoplayback') ||
-                lower.includes('.json') || lower.includes('format=json') || lower.includes('output=json')) {
-                return false;
-            }
-            return lower.includes('/vast?') || lower.includes('/vast/') || lower.includes('vast=') ||
-                   lower.includes('trafficjunky') || lower.includes('exoclick') || lower.includes('tsyndicate') ||
-                   (lower.includes('xhamster') && (lower.includes('/vast') || lower.includes('/ad/')));
-        };
-        var emptyVastXml = '<?xml version="1.0" encoding="UTF-8"?><VAST version="3.0"/>';
-
-        if (window.fetch) {
-            var origFetch = window.fetch;
-            window.fetch = function(input, init) {
-                var url = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
-                if (isVastAdUrl(url)) {
-                    return Promise.resolve(new Response(emptyVastXml, {
-                        status: 200,
-                        statusText: 'OK',
-                        headers: { 'Content-Type': 'application/xml' }
-                    }));
-                }
-                return origFetch.apply(this, arguments);
-            };
-        }
-
-        if (window.XMLHttpRequest) {
-            var origOpen = XMLHttpRequest.prototype.open;
-            var origSend = XMLHttpRequest.prototype.send;
-            XMLHttpRequest.prototype.open = function(method, url) {
-                this.__fokk_is_vast = isVastAdUrl(typeof url === 'string' ? url : (url && url.href ? url.href : ''));
-                return origOpen.apply(this, arguments);
-            };
-            XMLHttpRequest.prototype.send = function() {
-                if (this.__fokk_is_vast) {
-                    var self = this;
-                    setTimeout(function() {
-                        try {
-                            var respVal = (self.responseType === 'json') ? {} : emptyVastXml;
-                            Object.defineProperty(self, 'readyState', { value: 4, configurable: true, writable: true });
-                            Object.defineProperty(self, 'status', { value: 200, configurable: true, writable: true });
-                            Object.defineProperty(self, 'statusText', { value: 'OK', configurable: true, writable: true });
-                            Object.defineProperty(self, 'responseText', { value: emptyVastXml, configurable: true, writable: true });
-                            Object.defineProperty(self, 'response', { value: respVal, configurable: true, writable: true });
-                            if (typeof self.onreadystatechange === 'function') self.onreadystatechange();
-                            if (typeof self.onload === 'function') self.onload();
-                            self.dispatchEvent(new Event('readystatechange'));
-                            self.dispatchEvent(new Event('load'));
-                            self.dispatchEvent(new Event('loadend'));
-                        } catch(e) {}
-                    }, 5);
-                    return;
-                }
-                return origSend.apply(this, arguments);
-            };
-        }
-    } catch(e) {}
+    // Ad network & VAST requests are blocked at the native network layer (shouldInterceptRequest)
+    // without mutating window.fetch or XMLHttpRequest prototypes.
 
     // 6. Universal Bait Element Defuser & Complete Dimension Spoofing
     // Modern anti-adblock scripts (Fox News, The Sun, Admiral, Sourcepoint, BlockAdBlock) create bait elements

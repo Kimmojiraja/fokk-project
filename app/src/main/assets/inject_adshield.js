@@ -260,59 +260,7 @@
             };
         } catch(e) {}
 
-        // 1. YouTube, Reddit, X (Twitter) & Instagram Pre-Emptive Data Sanitizers
-        function sanitizeYtPlayerResponse(obj, depth) {
-            if (!obj || typeof obj !== 'object') return;
-            if (!depth) depth = 0;
-            if (depth > 6) return;
-            try {
-                if (Array.isArray(obj)) {
-                    for (let i = 0; i < obj.length; i++) {
-                        sanitizeYtPlayerResponse(obj[i], depth + 1);
-                    }
-                    return;
-                }
-
-                // Defuse ad arrays and ad configs so 'adPlacements in obj' evaluates to false (uBO standard)
-                delete obj.adPlacements;
-                delete obj.playerAds;
-                delete obj.adSlots;
-                delete obj.adBreaks;
-                delete obj.adPlacementConfig;
-                delete obj.adBreakHeartbeatParams;
-                if (obj.playerConfig && obj.playerConfig.adConfig) delete obj.playerConfig.adConfig;
-
-                // Recurse into known YouTube containers
-                if (obj.playerResponse) {
-                    if (typeof obj.playerResponse === 'object') {
-                        sanitizeYtPlayerResponse(obj.playerResponse, depth + 1);
-                    } else if (typeof obj.playerResponse === 'string') {
-                        try {
-                            const parsed = JSON.parse(obj.playerResponse);
-                            sanitizeYtPlayerResponse(parsed, depth + 1);
-                            obj.playerResponse = JSON.stringify(parsed);
-                        } catch (e) {}
-                    }
-                }
-
-                // Mobile YouTube prefetch & watch endpoints (resolve_url, get_watch, next)
-                if (obj.endpoint && obj.endpoint.watchEndpoint) {
-                    sanitizeYtPlayerResponse(obj.endpoint.watchEndpoint, depth + 1);
-                }
-                if (obj.watchEndpoint) {
-                    if (obj.watchEndpoint.unserializedPrefetchData) {
-                        sanitizeYtPlayerResponse(obj.watchEndpoint.unserializedPrefetchData, depth + 1);
-                    }
-                }
-                if (obj.unserializedPrefetchData) {
-                    sanitizeYtPlayerResponse(obj.unserializedPrefetchData, depth + 1);
-                }
-                if (obj.actions && Array.isArray(obj.actions)) {
-                    sanitizeYtPlayerResponse(obj.actions, depth + 1);
-                }
-            } catch (e) {}
-        }
-
+        // 1. Reddit & Instagram Pre-Emptive Feed Data Sanitizers (zero YouTube API/player tampering)
         // Reddit GraphQL in-flight feed scrubber
         function sanitizeRedditData(data) {
             if (!data || typeof data !== 'object') return false;
@@ -360,41 +308,7 @@
             return false;
         }
 
-        // Hook ytInitialPlayerResponse so initial inline page data is sanitized before player boots
-        let _ytInitialPlayerResponse = window.ytInitialPlayerResponse;
-        if (_ytInitialPlayerResponse) sanitizeYtPlayerResponse(_ytInitialPlayerResponse);
-        try {
-            Object.defineProperty(window, 'ytInitialPlayerResponse', {
-                get: function() { return _ytInitialPlayerResponse; },
-                set: function(val) {
-                    sanitizeYtPlayerResponse(val);
-                    _ytInitialPlayerResponse = val;
-                },
-                configurable: true
-            });
-        } catch (e) {}
-
-        // Response integrity: We intentionally do NOT reconstruct Response objects in window.fetch.
-        // Re-serializing JSON with original compressed headers (gzip/br) causes Chromium ERR_CONTENT_DECODING_FAILED.
-        // Ad payloads are defused in-memory via Response.prototype.json below, and network requests
-        // are blocked at the native layer without touching fetch streams.
-
-        // uBlock Origin standard: Defuses YouTube ad data across ALL response parsing methods:
-        // 1. window.JSON.parse — scoped to YouTube only to avoid blocking other sites
-        try {
-            if (window.location.hostname.includes('youtube.com')) {
-                const origJSONParse = JSON.parse;
-                JSON.parse = function(text, reviver) {
-                    const data = origJSONParse.apply(this, arguments);
-                    if (data && typeof data === 'object') {
-                        sanitizeYtPlayerResponse(data);
-                    }
-                    return data;
-                };
-            }
-        } catch (e) {}
-
-        // 2. Response.prototype.json (Critical for Chromium / Android WebView — Response.json does NOT call window.JSON.parse)
+        // 2. Response.prototype.json feed scrubber for social feeds (no YouTube player response tampering)
         try {
             if (window.Response && Response.prototype && Response.prototype.json) {
                 const origResponseJson = Response.prototype.json;
@@ -402,8 +316,7 @@
                     const data = await origResponseJson.apply(this, arguments);
                     if (data && typeof data === 'object') {
                         const host = window.location.hostname;
-                        if (host.includes('youtube.com')) sanitizeYtPlayerResponse(data);
-                        else if (host.includes('reddit.com')) sanitizeRedditData(data);
+                        if (host.includes('reddit.com')) sanitizeRedditData(data);
                         else if (host.includes('instagram.com')) sanitizeInstagramData(data);
                     }
                     return data;
@@ -426,8 +339,7 @@
                             const res = origXhrGetter.apply(this);
                             if (this.responseType === 'json' && res && typeof res === 'object') {
                                 const host = window.location.hostname;
-                                if (host.includes('youtube.com')) sanitizeYtPlayerResponse(res);
-                                else if (host.includes('reddit.com')) sanitizeRedditData(res);
+                                if (host.includes('reddit.com')) sanitizeRedditData(res);
                                 else if (host.includes('instagram.com')) sanitizeInstagramData(res);
                             }
                             return res;
@@ -533,66 +445,8 @@
             return modified;
         }
 
-        // Smart Auto-Unmute YouTube & Disarm Forced Startup Muting
-        let userInteractedMute = false;
-        try {
-            document.addEventListener('click', function(e) {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                const muteBtn = e.target.closest('.ytp-mute-button, [aria-label*="mute" i]');
-                if (muteBtn && !muteBtn.matches('.ytp-unmute, [aria-label*="unmute" i]')) {
-                    userInteractedMute = true;
-                }
-            }, { capture: true, passive: true });
-        } catch (e) {}
-
-        function isPrimaryYouTubeVideo(video) {
-            if (!video || video.tagName !== 'VIDEO') return false;
-            if (!window.location.hostname || window.location.hostname.indexOf('youtube.com') === -1) return false;
-            const path = window.location.pathname || '';
-            if (path.indexOf('/watch') !== 0 && path.indexOf('/shorts/') !== 0) return false;
-            if (video.closest('ytd-thumbnail, ytd-video-preview, ytd-rich-item-renderer, ytd-compact-video-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-shorts-lockup-view-model, ytd-rich-shelf-renderer')) {
-                return false;
-            }
-            const rect = video.getBoundingClientRect();
-            return rect.width >= 200 && rect.height >= 120;
-        }
-
-        function unmuteYouTubeVideo() {
-            if (!window.location.hostname.includes('youtube.com')) return;
-            if (userInteractedMute) return;
-            if (!window.location.pathname.startsWith('/watch') && !window.location.pathname.startsWith('/shorts/')) return;
-            try {
-                const videos = document.querySelectorAll('video');
-                for (let i = 0; i < videos.length; i++) {
-                    const video = videos[i];
-                    if (!isPrimaryYouTubeVideo(video)) continue;
-                    if (video.muted) video.muted = false;
-                    if (video.defaultMuted) video.defaultMuted = false;
-                    if (video.volume < 1.0) video.volume = 1.0;
-                }
-                const player = document.getElementById('movie_player') ||
-                               document.querySelector('.html5-video-player, ytm-player');
-                if (player) {
-                    if (typeof player.unMute === 'function') {
-                        try { player.unMute(); } catch (e) {}
-                    }
-                    if (typeof player.setVolume === 'function') {
-                        try { player.setVolume(100); } catch (e) {}
-                    }
-                }
-                const unmuteBtn = document.querySelector('.ytp-unmute, [aria-label*="unmute" i], .ytm-unmute-button');
-                if (unmuteBtn && typeof unmuteBtn.click === 'function') {
-                    try { unmuteBtn.click(); } catch (e) {}
-                }
-            } catch (e) {}
-        }
-        window.__fokk_unmuteYt = unmuteYouTubeVideo;
-
+        // Fullscreen container support for HTML5 video controls
         if (window.location.hostname.includes('youtube.com')) {
-            document.addEventListener('play', unmuteYouTubeVideo, { capture: true, passive: true });
-            document.addEventListener('playing', unmuteYouTubeVideo, { capture: true, passive: true });
-            window.addEventListener('yt-navigate-finish', unmuteYouTubeVideo, { capture: true, passive: true });
-
             // Force HTML5 Fullscreen API on player container rather than raw video element
             // This guarantees all player controls (play/pause, timeline, gear, 3-dots, exit fullscreen) remain interactive in fullscreen!
             try {
@@ -611,41 +465,6 @@
                     };
                 } catch (e2) {}
             }
-
-            let userExplicitPaused = false;
-
-            document.addEventListener('click', function(e) {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                const pauseBtn = e.target.closest('.ytp-play-button[aria-label*="Pause" i], [aria-label="Pause" i], .ytp-play-button[data-title-no-tooltip="Pause"]');
-                if (pauseBtn) {
-                    userExplicitPaused = true;
-                    return;
-                }
-                const playBtn = e.target.closest('.ytp-play-button[aria-label*="Play" i], [aria-label="Play" i], .ytp-large-play-button, .ytm-play-button');
-                if (playBtn) {
-                    userExplicitPaused = false;
-                    return;
-                }
-            }, { capture: true, passive: true });
-
-            document.addEventListener('pause', function(e) {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                if (e.target && e.target.tagName === 'VIDEO') {
-                    // A page-generated pause while Android is locking/minimizing is
-                    // not an explicit user pause. Keep that distinction so resume
-                    // can continue the same media item without fighting controls.
-                    if (!window.__fokk_is_background && e.target.currentTime > 0.5 && !e.target.ended) {
-                        userExplicitPaused = true;
-                    }
-                }
-            }, { capture: true, passive: true });
-
-            document.addEventListener('play', function(e) {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                if (e.target && e.target.tagName === 'VIDEO') {
-                    userExplicitPaused = false;
-                }
-            }, { capture: true, passive: true });
 
             // YouTube Shorts Support with Unprompted Cold-Boot Auto-Open Guard:
             // YouTube mobile sometimes auto-opens /shorts on cold launch from stale sessionStorage or entry promos.
@@ -819,273 +638,10 @@
                     e.stopImmediatePropagation();
                 }
             }, { capture: true, passive: false });
-
-            // YouTube Resume & Foreground Playback Resync:
-            // When app is minimized or user switches apps, video continues playing in background.
-            // On returning to foreground, YouTube's UI overlay may be stuck displaying a buffering spinner
-            // or pause button out-of-sync with the actively playing <video> element.
-            function resyncYouTubePlayback() {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                try {
-                    const videos = document.querySelectorAll('video');
-                    for (let i = 0; i < videos.length; i++) {
-                        const video = videos[i];
-                        if (video && !video.paused && !video.ended && video.readyState >= 2) {
-                            // 1. Dispatch playing events so YouTube's state listeners recognize active playback
-                            try {
-                                video.dispatchEvent(new Event('playing'));
-                                video.dispatchEvent(new Event('play'));
-                            } catch (e) {}
-
-                            // 2. Clear stuck buffering / seeking classes on player container
-                            const player = document.getElementById('movie_player') ||
-                                           video.closest('.html5-video-player') ||
-                                           document.querySelector('.html5-video-player, ytm-player');
-                            if (player) {
-                                try {
-                                    player.classList.remove('ytp-buffering');
-                                    player.classList.remove('ytp-seeking');
-                                    player.classList.remove('ytp-cued');
-                                    player.classList.add('playing-mode');
-                                    player.classList.remove('paused-mode');
-
-                                    if (typeof player.getPlayerState === 'function') {
-                                        const state = player.getPlayerState();
-                                        // If stuck in BUFFERING (3) or PAUSED (2) while video is playing, sync it
-                                        if (state !== 1 && typeof player.playVideo === 'function') {
-                                            player.playVideo();
-                                        }
-                                    }
-                                } catch (e) {}
-                            }
-
-                            // 3. Dismiss stuck mobile buffering overlay & spinner
-                            const overlays = document.querySelectorAll('.ytm-player-control-overlay, .player-control-overlay, ytm-player-control-overlay');
-                            for (let j = 0; j < overlays.length; j++) {
-                                const overlay = overlays[j];
-                                overlay.removeAttribute('data-buffering');
-                                overlay.removeAttribute('data-is-buffering');
-                                overlay.classList.remove('player-control-overlay-buffering');
-                                if (!userExplicitPaused) {
-                                    overlay.classList.remove('fadein');
-                                    overlay.classList.add('fadeout');
-                                }
-                            }
-
-                            const spinners = document.querySelectorAll('.ytp-spinner, .player-control-spinner, ytm-spinner');
-                            for (let k = 0; k < spinners.length; k++) {
-                                const spinner = spinners[k];
-                                spinner.style.display = 'none';
-                                setTimeout(function() {
-                                    if (spinner.style.display === 'none') {
-                                        spinner.style.display = '';
-                                    }
-                                }, 800);
-                            }
-
-                            // 4. Update play/pause button state in player controls
-                            const playButtons = document.querySelectorAll('.ytp-play-button, .player-control-play-pause-icon');
-                            for (let m = 0; m < playButtons.length; m++) {
-                                const btn = playButtons[m];
-                                btn.setAttribute('aria-label', 'Pause');
-                                btn.classList.remove('ytp-play-button-paused');
-                            }
-                        }
-                    }
-                } catch (e) {}
-            }
-
-            window.__fokk_resyncPlayback = resyncYouTubePlayback;
-
-            // Trigger resync on focus, pageshow, and resume
-            window.addEventListener('focus', function() {
-                resyncYouTubePlayback();
-                setTimeout(resyncYouTubePlayback, 250);
-            }, { capture: true, passive: true });
-
-            window.addEventListener('pageshow', function() {
-                resyncYouTubePlayback();
-                setTimeout(resyncYouTubePlayback, 250);
-            }, { capture: true, passive: true });
-
-            // Hook window.__fokk_is_background setter
-            let _fokkBackgroundState = false;
-            try {
-                Object.defineProperty(window, '__fokk_is_background', {
-                    get: function() { return _fokkBackgroundState; },
-                    set: function(val) {
-                        _fokkBackgroundState = val;
-                        if (!val) {
-                            resyncYouTubePlayback();
-                            setTimeout(resyncYouTubePlayback, 200);
-                            setTimeout(resyncYouTubePlayback, 600);
-                        }
-                    },
-                    configurable: true
-                });
-            } catch (e) {}
-
-            // Real-time timeupdate guard: If video is playing and advancing, remove any stuck buffering overlays immediately
-            document.addEventListener('timeupdate', function(e) {
-                const v = e.target;
-                if (v && v.tagName === 'VIDEO' && !v.paused && window.location.hostname.includes('youtube.com')) {
-                    const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
-                    if (player && player.classList.contains('ytp-buffering')) {
-                        player.classList.remove('ytp-buffering');
-                        const spinner = document.querySelector('.ytp-spinner');
-                        if (spinner) spinner.style.display = 'none';
-                    }
-                    const overlay = document.querySelector('.ytm-player-control-overlay[data-buffering="true"]');
-                    if (overlay) {
-                        overlay.removeAttribute('data-buffering');
-                    }
-                }
-            }, { capture: true, passive: true });
-
-            // Playback & Unmute Trigger (Only triggers on /watch pages; NEVER on feed, search or Shorts)
-            function triggerPlayNow() {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                if (userExplicitPaused) return;
-                if (!window.location.pathname.startsWith('/watch')) return;
-
-                const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player, ytm-player');
-                if (player) {
-                    if (typeof player.unMute === 'function') {
-                        try { player.unMute(); } catch (e) {}
-                    }
-                    if (typeof player.setVolume === 'function') {
-                        try { player.setVolume(100); } catch (e) {}
-                    }
-                    if (typeof player.setAutonav === 'function' && window.location.search.includes('list=')) {
-                        try { player.setAutonav(true); } catch (e) {}
-                    }
-                    if (typeof player.playVideo === 'function') {
-                        try { player.playVideo(); } catch (e) {}
-                    }
-                }
-
-                const video = document.querySelector('video');
-                if (video) {
-                    if (video.muted) {
-                        try { video.muted = false; } catch (e) {}
-                    }
-                    if (video.defaultMuted) {
-                        try { video.defaultMuted = false; } catch (e) {}
-                    }
-                    if (video.volume < 1.0) {
-                        try { video.volume = 1.0; } catch (e) {}
-                    }
-                    if (video.paused && !userExplicitPaused) {
-                        try {
-                            const playPromise = video.play();
-                            if (playPromise !== undefined) {
-                                playPromise.catch(function() {});
-                            }
-                        } catch (e) {}
-                    }
-                }
-            }
-            window.__fokk_triggerPlay = triggerPlayNow;
-            window.__fokk_mediaPlay = function() {
-                userExplicitPaused = false;
-                triggerPlayNow();
-            };
-            window.__fokk_mediaPause = function() {
-                userExplicitPaused = true;
-                if (typeof window.__fokk_endBackgroundPlayback === 'function') {
-                    window.__fokk_endBackgroundPlayback();
-                }
-                const v = document.querySelector('video');
-                if (v) try { v.pause(); } catch (e) {}
-                const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player');
-                if (player && typeof player.pauseVideo === 'function') try { player.pauseVideo(); } catch (e) {}
-            };
-            window.__fokk_mediaSeek = function(sec) {
-                const v = document.querySelector('video');
-                if (v) {
-                    try { v.currentTime = Math.max(0, v.currentTime + sec); } catch (e) {}
-                }
-            };
-
-            // Continuous Song-by-Song & Playlist Autoplay: Only advances on /watch when inside a playlist
-            function advancePlaylistOrQueue() {
-                if (!window.location.hostname.includes('youtube.com')) return;
-                userExplicitPaused = false;
-                if (!window.location.pathname.startsWith('/watch') || !window.location.search.includes('list=')) return;
-
-                const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player, ytm-player');
-                if (player && typeof player.nextVideo === 'function') {
-                    try {
-                        player.nextVideo();
-                        setTimeout(triggerPlayNow, 500);
-                        return;
-                    } catch (e) {}
-                }
-                const nextBtn = document.querySelector('.ytp-next-button, [aria-label*="Next" i], .ytm-playlist-next-button');
-                if (nextBtn && typeof nextBtn.click === 'function') {
-                    try {
-                        nextBtn.click();
-                        setTimeout(triggerPlayNow, 500);
-                        return;
-                    } catch (e) {}
-                }
-            }
-            window.__fokk_advancePlaylistOrQueue = advancePlaylistOrQueue;
-
-            // Only advance playlists when an active playlist track ends
-            document.addEventListener('ended', function(e) {
-                if (window.location.pathname.startsWith('/watch') && window.location.search.includes('list=')) {
-                    setTimeout(advancePlaylistOrQueue, 600);
-                }
-            }, { capture: true, passive: true });
-
-            // Ensure playback starts automatically when navigating to a new watch page
-            window.addEventListener('yt-navigate-finish', function() {
-                userExplicitPaused = false;
-                if (window.location.pathname.startsWith('/watch')) {
-                    setTimeout(triggerPlayNow, 300);
-                    setTimeout(triggerPlayNow, 800);
-                }
-            }, { capture: true, passive: true });
-
-            // Screen-off background audio: Prevent YouTube from pausing when screen locks or app is minimized
-            try {
-                Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
-                Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
-                Object.defineProperty(document, 'webkitHidden', { get: function() { return false; }, configurable: true });
-                Object.defineProperty(document, 'webkitVisibilityState', { get: function() { return 'visible'; }, configurable: true });
-                try { document.hasFocus = function() { return true; }; } catch (e) {}
-
-                // Unconditionally stop visibilitychange and blur from pausing media
-                ['visibilitychange', 'webkitvisibilitychange', 'pagehide'].forEach(function(evt) {
-                    window.addEventListener(evt, function(e) {
-                        e.stopImmediatePropagation();
-                    }, true);
-                    document.addEventListener(evt, function(e) {
-                        e.stopImmediatePropagation();
-                    }, true);
-                });
-
-                // Detect actual user tap on native player controls (YouTube, Vimeo, etc.)
-                ['pointerdown', 'touchstart', 'click'].forEach(function(evt) {
-                    document.addEventListener(evt, function(e) {
-                        const target = e.target;
-                        if (target && target.closest && target.closest('.ytp-play-button, .player-control-play-pause-icon, button[aria-label*="Pause" i]')) {
-                            userExplicitPaused = true;
-                        } else if (target && target.closest && target.closest('button[aria-label*="Play" i]')) {
-                            userExplicitPaused = false;
-                        }
-                    }, true);
-                });
-
-            } catch (e) {}
         }
 
-    // Preserve only active media when Android backgrounds the browser. The pause
-    // guard is scoped to these tracked elements and is cleared before explicit
-    // native pause controls run, so unrelated media and user controls still work.
+    // Background audio tracking (non-YouTube audio only; never spoofs Page Visibility API or overrides HTMLMediaElement.pause)
     const fokkBackgroundMedia = new Set();
-    // Track active media elements (even if Chromium pauses them milliseconds before onPause fires)
     document.addEventListener('play', function(event) {
         const media = event.target;
         if (media instanceof HTMLMediaElement && !media.ended) {
@@ -1096,57 +652,39 @@
             }
         }
     }, true);
+    document.addEventListener('pause', function(event) {
+        const media = event.target;
+        if (media instanceof HTMLMediaElement && !window.__fokk_is_background) {
+            media._fokkWasPlaying = false;
+            media._fokkUserPaused = true;
+            fokkBackgroundMedia.delete(media);
+        }
+    }, true);
 
     window.__fokk_beginBackgroundPlayback = function() {
+        if (window.location.hostname.includes('youtube.com') || window.location.hostname.includes('youtu.be')) {
+            return false;
+        }
         fokkBackgroundMedia.clear();
-        document.querySelectorAll('audio, video').forEach(function(media) {
-            // Track media that is playing OR was actively playing just before the background transition
-            // Never resume media that the user explicitly paused in foreground.
+        document.querySelectorAll('audio').forEach(function(media) {
             if (!media.ended && !media._fokkUserPaused && (!media.paused || (media._fokkWasPlaying && media.currentTime > 0))) {
                 fokkBackgroundMedia.add(media);
-                if (media.paused) {
-                    try {
-                        const p = media.play();
-                        if (p && typeof p.catch === 'function') p.catch(function() {});
-                    } catch (e) {}
-                }
             }
         });
-        window.__fokk_is_background = true;
+        window.__fokk_is_background = fokkBackgroundMedia.size > 0;
         return fokkBackgroundMedia.size > 0;
     };
-    try {
-        const originalPause = HTMLMediaElement.prototype.pause;
-        HTMLMediaElement.prototype.pause = function() {
-            if (!window.__fokk_is_background) {
-                this._fokkWasPlaying = false;
-                this._fokkUserPaused = true;
-                fokkBackgroundMedia.delete(this);
-                return originalPause.apply(this, arguments);
-            }
-            if (fokkBackgroundMedia.has(this) && !this.ended) {
-                // Background playback is active: suppress automatic suspension pauses from browser/site
-                return;
-            }
-            return originalPause.apply(this, arguments);
-        };
-    } catch (e) {}
     window.__fokk_prepareBackgroundPlayback = function() {
+        if (window.location.hostname.includes('youtube.com') || window.location.hostname.includes('youtu.be')) {
+            return false;
+        }
         let hasLiveMedia = false;
-        window.__fokk_is_background = true;
         Array.from(fokkBackgroundMedia).forEach(function(media) {
-            if (media.ended || media._fokkUserPaused) {
+            if (media.ended || media._fokkUserPaused || !media.isConnected || media.paused) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
-            if (!media.isConnected) return;
-            if (media.paused) {
-                try {
-                    const p = media.play();
-                    if (p && typeof p.catch === 'function') p.catch(function() {});
-                } catch (e) {}
-            }
         });
         return hasLiveMedia;
     };
@@ -1161,72 +699,6 @@
         fokkBackgroundMedia.clear();
         window.__fokk_returnToForeground();
     };
-
-    // YouTube SponsorBlock Auto-Skip (enabled when Fokk Pro is active)
-    (function initFokkSponsorBlock() {
-        if (!location.hostname.includes('youtube.com')) return;
-        let lastVid = '';
-        let segments = [];
-        let lastSkipAt = 0;
-
-        function getYtId() {
-            try {
-                const u = new URL(location.href);
-                if (u.searchParams.get('v')) return u.searchParams.get('v');
-                const m = u.pathname.match(/\/shorts\/([^/?]+)/);
-                return m ? m[1] : '';
-            } catch (_) { return ''; }
-        }
-
-        function fetchSegments(vid) {
-            if (!vid || vid === lastVid) return;
-            lastVid = vid;
-            segments = [];
-            try {
-                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.fetchSponsorSegments === 'function') {
-                    setTimeout(function() {
-                        try {
-                            const raw = window.FokkShieldBridge.fetchSponsorSegments(vid);
-                            const data = JSON.parse(raw || '[]');
-                            if (Array.isArray(data)) {
-                                segments = data.map(d => d.segment).filter(s => Array.isArray(s) && s.length === 2);
-                            }
-                        } catch (_) {}
-                    }, 0);
-                    return;
-                }
-                fetch('https://sponsor.ajay.app/api/skipSegments?videoID=' + encodeURIComponent(vid) + '&categories=["sponsor","selfpromo"]')
-                    .then(r => r.ok ? r.json() : [])
-                    .then(data => {
-                        if (Array.isArray(data)) {
-                            segments = data.map(d => d.segment).filter(s => Array.isArray(s) && s.length === 2);
-                        }
-                    })
-                    .catch(() => {});
-            } catch (_) {}
-        }
-
-        setInterval(function() {
-            if (!window.__fokk_sponsorblock_enabled) return;
-            const vid = getYtId();
-            if (vid && vid !== lastVid) fetchSegments(vid);
-            if (!segments.length) return;
-            const video = document.querySelector('video');
-            if (!video || video.paused) return;
-            const t = video.currentTime;
-            const now = Date.now();
-            if (now - lastSkipAt < 1200) return;
-            for (let i = 0; i < segments.length; i++) {
-                const start = segments[i][0];
-                const end = segments[i][1];
-                if (t >= start && t < end - 0.4) {
-                    video.currentTime = end;
-                    lastSkipAt = now;
-                    break;
-                }
-            }
-        }, 500);
-    })();
 
         // 2. Network Hook: XHR response text interceptor (Response.prototype.json handles fetch in memory)
         if (window.XMLHttpRequest) {
@@ -1736,84 +1208,7 @@
         unlockPageScrolling();
     }
 
-    // =========================================================================
-    // YouTube Ad Skip & Overlay Remover (uBO Standard — Zero Video Tampering)
-    // =========================================================================
-    function runYouTubeAdSkipper() {
-        if (!window.location.hostname.includes('youtube.com')) return;
-
-        const playerEl = document.getElementById('movie_player') ||
-                         document.querySelector('.html5-video-player, ytm-player, #player');
-
-        // 1. Programmatically click native YouTube skip buttons immediately
-        const skipButtons = [
-            '.ytp-ad-skip-button',
-            '.ytp-ad-skip-button-modern',
-            '.ytp-skip-ad-button',
-            '.videoAdUiSkipButton',
-            'button.ytp-ad-skip-button',
-            'button.ytp-ad-skip-button-modern',
-            '.ytp-ad-overlay-close-button',
-            'button[class*="skip-button"]',
-            '.ytp-ad-skip-button-container button',
-            '.ytp-ad-skip-button-slot button',
-            '.ytm-ad-skip-button',
-            '.ytm-skip-ad-button',
-            '.ytp-ad-skip-button-text',
-            'ytm-player-ad-overlay button',
-            '[aria-label*="Skip ad" i]',
-            '[aria-label*="Skip Ad" i]'
-        ];
-        for (let i = 0; i < skipButtons.length; i++) {
-            const btn = document.querySelector(skipButtons[i]);
-            if (btn && typeof btn.click === 'function') {
-                try {
-                    btn.click();
-                    break;
-                } catch (e) {}
-            }
-        }
-
-        // 2. Call native player skipAd API ONLY when an ad is actively showing (Clean uBO Standard)
-        try {
-            const isAdShowing = document.querySelector('.ad-showing, .ad-interrupting, ytm-player-ad-overlay, .ytp-ad-player-overlay');
-            if (isAdShowing && playerEl && typeof playerEl.skipAd === 'function') {
-                playerEl.skipAd();
-            }
-        } catch (e) {}
-
-        // 3. Remove visual ad overlays from DOM and dismiss stuck buffering spinners
-        document.querySelectorAll('ytm-player-ad-overlay, .ytp-ad-player-overlay, .ytp-ad-overlay-container, ytm-promoted-sparkles-web-renderer').forEach(function(el) {
-            try { el.remove(); } catch (e) {}
-        });
-        const bufferingOverlay = document.querySelector('.ytm-player-control-overlay[data-buffering="true"], .player-control-overlay-buffering');
-        if (bufferingOverlay) {
-            bufferingOverlay.removeAttribute('data-buffering');
-            bufferingOverlay.removeAttribute('data-is-buffering');
-            bufferingOverlay.classList.remove('player-control-overlay-buffering');
-        }
-        const spinner = document.querySelector('.ytp-spinner');
-        if (spinner && document.querySelector('video:not([paused])')) {
-            spinner.style.display = 'none';
-        }
-
-        // 4. Ensure active video is unmuted without forcing video.play() in a loop
-        if (typeof window.__fokk_unmuteYt === 'function') {
-            try { window.__fokk_unmuteYt(); } catch (e) {}
-        }
-
-        // 5. Continuous Playlist Autoplay: Only advance if explicitly inside a playlist
-        try {
-            const player = document.getElementById('movie_player') || document.querySelector('.html5-video-player, ytm-player');
-            if (player) {
-                if (window.location.pathname.startsWith('/watch') && window.location.search.includes('list=')) {
-                    if (typeof player.getPlayerState === 'function' && player.getPlayerState() === 0) {
-                        if (typeof player.nextVideo === 'function') player.nextVideo();
-                    }
-                }
-            }
-        } catch (e) {}
-    }
+    // Cosmetic hiding for YouTube sponsored feed cards (no player API tampering or auto-skipping)
 
     function scrubYouTubeSponsored() {
         if (!window.location.hostname.includes('youtube.com')) return;
@@ -1857,315 +1252,15 @@
     }
 
     if (window.location.hostname.includes('youtube.com')) {
-        setInterval(function() {
-            runYouTubeAdSkipper();
-            scrubYouTubeSponsored();
-        }, 1000);
-        document.addEventListener('loadeddata', runYouTubeAdSkipper, { capture: true, passive: true });
-        window.addEventListener('yt-navigate-start', function() { runYouTubeAdSkipper(); scrubYouTubeSponsored(); }, { capture: true, passive: true });
-        window.addEventListener('yt-navigate-finish', function() { runYouTubeAdSkipper(); scrubYouTubeSponsored(); }, { capture: true, passive: true });
-        window.addEventListener('yt-page-data-updated', function() { runYouTubeAdSkipper(); scrubYouTubeSponsored(); }, { capture: true, passive: true });
-        window.addEventListener('spfdone', function() { runYouTubeAdSkipper(); scrubYouTubeSponsored(); }, { capture: true, passive: true });
-        window.addEventListener('popstate', function() { runYouTubeAdSkipper(); scrubYouTubeSponsored(); }, { capture: true, passive: true });
+        setInterval(scrubYouTubeSponsored, 1200);
+        window.addEventListener('yt-navigate-start', scrubYouTubeSponsored, { capture: true, passive: true });
+        window.addEventListener('yt-navigate-finish', scrubYouTubeSponsored, { capture: true, passive: true });
+        window.addEventListener('yt-page-data-updated', scrubYouTubeSponsored, { capture: true, passive: true });
+        window.addEventListener('popstate', scrubYouTubeSponsored, { capture: true, passive: true });
     }
 
-    // =========================================================================
-    // Universal Skippable Video Ad Blocker (Tube, Adult, Streaming & Web Video)
-    // =========================================================================
-    // VAST / VMAP / Preroll Ad Manifest Network Suppressor
-    // Intercepts dedicated ad manifest endpoints only — strictly protects
-    // legitimate video streams, HLS manifests, Yahoo media, and editorial players.
-    // =========================================================================
-    (function installVastSuppressor() {
-        const host = window.location.hostname;
-        if (host.includes('youtube.com') || host.includes('yahoo.com') || host.includes('yimg.com')) return;
-
-        const isAdManifestUrl = function(url) {
-            if (!url) return false;
-            const u = url.toLowerCase();
-            // NEVER intercept actual media streams, playlists, segments, or JSON endpoints
-            if (u.includes('.m3u8') || u.includes('.mpd') || u.includes('.mp4') || u.includes('.webm') ||
-                u.includes('.m4s') || u.includes('.ts') || u.includes('.fmp4') || u.includes('.cmfv') ||
-                u.includes('.cmfa') || u.includes('.m4v') || u.includes('.m4a') || u.includes('.aac') ||
-                u.includes('.key') || u.includes('.vtt') || u.includes('/hls/') || u.includes('/dash/') ||
-                u.includes('/multi=') || u.includes('videoplayback') ||
-                u.includes('.json') || u.includes('format=json') || u.includes('output=json') ||
-                u.includes('yahoo.com') || u.includes('yimg.com') || u.includes('zenfs.com')) {
-                return false;
-            }
-            return (
-                (u.includes('/vast') && (u.includes('.xml') || u.includes('format=vast') || u.includes('output=vast') || u.includes('type=vast'))) ||
-                (u.includes('/vmap') && (u.includes('.xml') || u.includes('format=vmap') || u.includes('output=vmap'))) ||
-                (u.includes('doubleclick.net/pagead/ads') && (u.includes('output=vast') || u.includes('output=xml_vast')))
-            );
-        };
-
-        // Patch fetch
-        const _origFetch = window.fetch;
-        window.fetch = function(input, init) {
-            try {
-                const url = (typeof input === 'string') ? input : (input && input.url) ? input.url : '';
-                if (isAdManifestUrl(url)) {
-                    return Promise.resolve(new Response(
-                        '<?xml version="1.0"?><VAST version="4.0"/>',
-                        { status: 200, headers: { 'Content-Type': 'application/xml' } }
-                    ));
-                }
-            } catch (e) {}
-            return _origFetch.apply(this, arguments);
-        };
-
-        // Patch XMLHttpRequest
-        const _origOpen = XMLHttpRequest.prototype.open;
-        const _origSend = XMLHttpRequest.prototype.send;
-        XMLHttpRequest.prototype.open = function(method, url) {
-            this._fokkUrl = url || '';
-            return _origOpen.apply(this, arguments);
-        };
-        XMLHttpRequest.prototype.send = function() {
-            if (isAdManifestUrl(this._fokkUrl)) {
-                try {
-                    Object.defineProperty(this, 'readyState', { get: function() { return 4; }, configurable: true });
-                    Object.defineProperty(this, 'status', { get: function() { return 200; }, configurable: true });
-                    Object.defineProperty(this, 'responseText', { get: function() { return '<?xml version="1.0"?><VAST version="4.0"/>'; }, configurable: true });
-                    Object.defineProperty(this, 'response', { get: function() { return this.responseType === 'json' ? {} : '<?xml version="1.0"?><VAST version="4.0"/>'; }, configurable: true });
-                    setTimeout(() => {
-                        try {
-                            if (typeof this.onreadystatechange === 'function') this.onreadystatechange();
-                            if (typeof this.onload === 'function') this.onload();
-                            this.dispatchEvent(new Event('readystatechange'));
-                            this.dispatchEvent(new Event('load'));
-                            this.dispatchEvent(new Event('loadend'));
-                        } catch (e) {}
-                    }, 0);
-                    return;
-                } catch (e) {}
-            }
-            return _origSend.apply(this, arguments);
-        };
-    })();
-
-    // Instantly clicks skip buttons, unblocks countdown timers, defuses VAST
-    // Linear ad modes, and fast-forwards dedicated ad preroll video elements.
-    // Strictly protects editorial article videos, social embeds, and YouTube uBO standard.
-    // =========================================================================
-    function runUniversalVideoAdSkipper() {
-        const host = window.location.hostname;
-        if (host.includes('youtube.com')) {
-            runYouTubeAdSkipper();
-            return;
-        }
-
-        // STRICT USER SAFETY: Never tamper with Twitter / X, Instagram, Reddit, or Yahoo video streams
-        if (host.includes('twitter.com') || host.includes('x.com') || host.includes('instagram.com') || host.includes('reddit.com') || host.includes('yahoo.com') || host.includes('yimg.com')) {
-            return;
-        }
-
-        // 1. Universal Skip Button Clicker (MindGeek, TrafficJunky, ExoClick, Fluid, VideoJS, JWPlayer, etc.)
-        const universalSkipSelectors = [
-            '.mgp_skip_button', '.mgp_ad_skip', '.mgp_skip', '.mgp_preroll_skip',
-            '.tj-skip-button', '.tj_skip_button', '.tj-skip-container button',
-            '.skipButton', '.skip_button', '.skip-button', '.skip-btn', '.skip_btn',
-            '.ad-skip', '.ad_skip', '.video-ad-skip-button', '.ad_skip_button',
-            '.preroll-skip-button', '.skip-container button', '.adSkipButton',
-            '.vast-skip-button', '.vast-block-skip-button', '.vast-skip',
-            '.vjs-ad-skip', '.vjs-skip-button',
-            '.jw-ad-skip', '.jw-ad-skip-button', '.jw-skip',
-            '.fluid_skip_ad', '.fp_skip_ad', '.fp_skip_button',
-            '.ima-skip-button', '.ima-countdown-div',
-            '[class*="skip-button" i]', '[class*="ad-skip" i]', '[class*="skip-ad" i]',
-            '[id*="skip-button" i]', '[id*="ad-skip" i]', '[id*="skip-ad" i]',
-            'button[aria-label*="skip ad" i]', 'div[aria-label*="skip ad" i]', 'button[aria-label*="skip this ad" i]'
-        ];
-
-        for (let i = 0; i < universalSkipSelectors.length; i++) {
-            const btns = document.querySelectorAll(universalSkipSelectors[i]);
-            for (let j = 0; j < btns.length; j++) {
-                const btn = btns[j];
-                // Safety guard: Never click elements in editorial articles or main content text
-                if (btn.closest && btn.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
-                try {
-                    btn.removeAttribute('disabled');
-                    if ('disabled' in btn) btn.disabled = false;
-                    btn.style.setProperty('pointer-events', 'auto', 'important');
-                    btn.click();
-                    btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                } catch (e) {}
-            }
-        }
-
-        // 2. Dynamic Text Matching inside Video Player Containers
-        try {
-            const containers = document.querySelectorAll(
-                '.video-player, [class*="player" i], [id*="player" i], ' +
-                '[class*="ad-container" i], [class*="video-container" i]'
-            );
-            const skipRegex = /^(skip(\s*ad(s)?)?|skip\s*video|skip\s*in\s*\d+s?|passer(\s*l'annonce)?|saltar(\s*anuncio)?|überspringen)(\s*\([0-9s]+\))?$/i;
-            for (let c = 0; c < containers.length; c++) {
-                const cand = containers[c].querySelectorAll('button, div, span, a');
-                for (let k = 0; k < cand.length; k++) {
-                    const el = cand[k];
-                    if (el.children.length > 2) continue;
-                    const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
-                    if (txt && (skipRegex.test(txt) || (txt.startsWith('skip ad') && txt.length < 20))) {
-                        try {
-                            el.removeAttribute('disabled');
-                            if ('disabled' in el) el.disabled = false;
-                            el.style.setProperty('pointer-events', 'auto', 'important');
-                            el.click();
-                            el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                        } catch (e) {}
-                    }
-                }
-            }
-        } catch (e) {}
-
-        // 3. Player API End-Ad Signals (Video.js Ads, JWPlayer)
-        try {
-            if (window.videojs) {
-                const players = (typeof window.videojs.getPlayers === 'function') ? window.videojs.getPlayers() : window.videojs.players;
-                if (players) {
-                    for (const id in players) {
-                        const p = players[id];
-                        if (p && p.ads && typeof p.ads.endLinearAdMode === 'function') {
-                            const isAd = (typeof p.ads.isAdPlaying === 'function') ? p.ads.isAdPlaying() : (p.ads.state === 'ad-playback');
-                            if (isAd) {
-                                p.ads.endLinearAdMode();
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (e) {}
-
-        try {
-            if (typeof window.jwplayer === 'function') {
-                const jw = window.jwplayer();
-                if (jw && typeof jw.getState === 'function') {
-                    const state = jw.getState();
-                    if (state === 'ad-playing' || state === 'ad-buffering') {
-                        if (typeof jw.skipAd === 'function') jw.skipAd();
-                    }
-                }
-            }
-        } catch (e) {}
-
-        // 4. Fast-forward and complete dedicated ad video elements (never touch feature videos)
-        const isVisibleAdEl = (el) => {
-            if (!el) return false;
-            try {
-                const st = window.getComputedStyle(el);
-                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.05) return false;
-                const r = el.getBoundingClientRect();
-                return r.width > 12 && r.height > 12;
-            } catch (e) {
-                return false;
-            }
-        };
-        const adVideos = document.querySelectorAll(
-            'video.ad-video, video.ad-interrupting, video[class*="preroll" i], ' +
-            'video[src*="/ad_"], video[src*="/ad/"], video[src*="/ads/"], video[src*="vast"], video[src*="preroll"], ' +
-            '.ad-container video, .ad-overlay video, .video-ads video, ' +
-            '[class*="ad-showing" i] video, [class*="ad-playing" i] video, ' +
-            '.vjs-ad-playing video, .jw-flag-ads video, [id*="ad-container" i] video, ' +
-            '.mgp_ad_video, .tj-ad-video, [class*="fluid_ad" i] video, ' +
-            '.fp_ad_video, [class*="vast" i] video, [id*="vast" i] video, ' +
-            '[class~="player-ad" i] video, [class~="video-ad" i] video'
-        );
-        for (let v = 0; v < adVideos.length; v++) {
-            const vid = adVideos[v];
-            if (vid.closest && vid.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
-            try {
-                if (vid.loop || !isFinite(vid.duration) || vid.duration <= 0 || vid.duration > 150) continue;
-                if (!vid.paused && !vid.ended) {
-                    vid.muted = true;
-                    vid.playbackRate = 16.0;
-                    vid.currentTime = vid.duration;
-                    vid.dispatchEvent(new Event('ended'));
-                }
-            } catch (e) {}
-        }
-
-        // 4b. Catch active preroll ads inside player containers displaying countdown or ad notice
-        try {
-            const playerContainers = document.querySelectorAll(
-                '.video-player, [class*="player" i], [id*="player" i], .mgp_player, .xh-player, .xplayer'
-            );
-            for (let p = 0; p < playerContainers.length; p++) {
-                const pc = playerContainers[p];
-                if (pc.closest && pc.closest('article:not([class*="player"]):not([class*="video"]), main:not([class*="player"]):not([class*="video"])')) continue;
-                const adUiCandidates = pc.querySelectorAll(
-                    '[class*="ad-notice" i], [class*="ad-countdown" i], [class*="ad-timer" i], ' +
-                    '[class*="ad-indicator" i], [class*="ad-info" i], [id*="ad-countdown" i], ' +
-                    '[class*="skip-countdown" i], [class*="ad_message" i], [class*="vast-" i], ' +
-                    '.video-ads, [class*="preroll" i], [class*="ad-showing" i], [class*="ad-playing" i], ' +
-                    '.vjs-ad-playing, .jw-flag-ads, .mgp_ad, .tj-ad'
-                );
-                let hasAdIndicator = pc.classList.contains('ad-showing') ||
-                    pc.classList.contains('ad-playing') ||
-                    pc.classList.contains('vjs-ad-playing') ||
-                    pc.classList.contains('jw-flag-ads');
-                if (!hasAdIndicator) {
-                    for (let ai = 0; ai < adUiCandidates.length; ai++) {
-                        if (isVisibleAdEl(adUiCandidates[ai])) {
-                            hasAdIndicator = true;
-                            break;
-                        }
-                    }
-                }
-                if (!hasAdIndicator) {
-                    const adOverlays = pc.querySelectorAll('[class*="skip" i], [class*="ad-" i], [id*="ad-" i]');
-                    for (let ao = 0; ao < adOverlays.length; ao++) {
-                        const ov = adOverlays[ao];
-                        if (!isVisibleAdEl(ov)) continue;
-                        const txt = (ov.innerText || '').slice(0, 200);
-                        if (/skip\s*(ad\s*)?in\s*\d+|ad\s*\d+\s*of\s*\d+|video\s*will\s*play\s*after|your\s*video\s*will\s*begin\s*after/i.test(txt)) {
-                            hasAdIndicator = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (hasAdIndicator) {
-                    const videos = pc.querySelectorAll('video');
-                    for (let vi = 0; vi < videos.length; vi++) {
-                        const v = videos[vi];
-                        try {
-                            if (v.loop || !isFinite(v.duration) || v.duration <= 0 || v.duration > 150) continue;
-                            if (!v.paused && !v.ended) {
-                                v.muted = true;
-                                v.playbackRate = 16.0;
-                                v.currentTime = v.duration;
-                                v.dispatchEvent(new Event('ended'));
-                            }
-                        } catch (e) {}
-                    }
-                }
-            }
-        } catch (e) {}
-
-        // 5. Clean up lingering preroll/ad overlays inside player containers (never remove a wrapper containing <video>)
-        document.querySelectorAll(
-            '.vast-block-overlay, .ad-interrupting, .vjs-ad-loading, ' +
-            '.mgp_ad_overlay, .tj-ad-overlay, .fluid_ad_container, .video-ad-overlay'
-        ).forEach(function(el) {
-            if (el.closest && el.closest('article:not([class*="player"]), main:not([class*="player"])')) return;
-            if (el.querySelector && el.querySelector('video, audio')) return;
-            try { el.remove(); } catch (e) {}
-        });
-    }
-
-    if (!window.location.hostname.includes('youtube.com')) {
-        const host = window.location.hostname;
-        if (!host.includes('twitter.com') && !host.includes('x.com') && !host.includes('instagram.com') && !host.includes('reddit.com') && !host.includes('yahoo.com') && !host.includes('yimg.com')) {
-            setInterval(function() {
-                if (document.querySelector('video')) runUniversalVideoAdSkipper();
-            }, 600);
-            document.addEventListener('timeupdate', runUniversalVideoAdSkipper, { capture: true, passive: true });
-            document.addEventListener('loadeddata', runUniversalVideoAdSkipper, { capture: true, passive: true });
-            document.addEventListener('playing', runUniversalVideoAdSkipper, { capture: true, passive: true });
-        }
-    }
+    // Ad blocking on video/streaming sites uses standard network filtering (shouldInterceptRequest) + cosmetic CSS hiding —
+    // never 16x playback manipulation, synthetic ended events, forced currentTime jumps, or fetch/XHR spoofing.
 
     // =========================================================================
     // Instagram Feed Ad & Sponsored Story Scrubber
@@ -2896,7 +1991,6 @@
                     unlockPageScrolling();
                 }
                 if (host.includes('youtube.com')) {
-                    runUniversalVideoAdSkipper();
                     scrubYouTubeSponsored();
                 } else if (host.includes('instagram.com')) {
                     scrubInstagramAds();
@@ -2905,7 +1999,6 @@
                     scrubAppPromos();
                     scrubCookieBanners();
                     scrubAdultAndStreamingAds();
-                    runUniversalVideoAdSkipper();
                     defuseClickjackingOverlays();
                     defuseAntiAdblockModals();
                     defuseDeceptiveButtons();
@@ -2984,7 +2077,6 @@
         const host = window.location.hostname;
         if (host.includes('google.') || host.includes('bing.com')) scrubAiContent();
         if (host.includes('youtube.com')) {
-            runUniversalVideoAdSkipper();
             scrubYouTubeSponsored();
         } else if (host.includes('instagram.com')) {
             scrubInstagramAds();
@@ -2993,7 +2085,6 @@
             scrubAppPromos();
             scrubCookieBanners();
             scrubAdultAndStreamingAds();
-            runUniversalVideoAdSkipper();
             defuseClickjackingOverlays();
             defuseAntiAdblockModals();
             defuseDeceptiveButtons();
@@ -3009,53 +2100,7 @@
         runInitialScrub();
     }
 
-    // =========================================================================
-    // 1. UNIVERSAL BACKGROUND MEDIA DECOUPLER
-    // Prevents YouTube, Spotify, and audio streams from pausing on tab switch/lock
-    // =========================================================================
-    try {
-        // Universal Background Media Decoupler: Spoof document visibility
-        const defVis = function(target) {
-            try {
-                Object.defineProperty(target, 'hidden', { get: () => false, configurable: true });
-                Object.defineProperty(target, 'visibilityState', { get: () => 'visible', configurable: true });
-                Object.defineProperty(target, 'webkitHidden', { get: () => false, configurable: true });
-                Object.defineProperty(target, 'webkitVisibilityState', { get: () => 'visible', configurable: true });
-            } catch (e) {}
-        };
-        if (typeof Document !== 'undefined' && Document.prototype) defVis(Document.prototype);
-        defVis(document);
-
-        try {
-            Object.defineProperty(document, 'onvisibilitychange', { get: () => null, set: () => {}, configurable: true });
-            Object.defineProperty(document, 'onwebkitvisibilitychange', { get: () => null, set: () => {}, configurable: true });
-        } catch (e) {}
-
-        // Neutralize visibilitychange and blur events that pause video/audio on screen lock or minimizing
-        const originalAddEventListener = EventTarget.prototype.addEventListener;
-        EventTarget.prototype.addEventListener = function(type, listener, options) {
-            if (type === 'visibilitychange' || type === 'webkitvisibilitychange') {
-                // Strictly swallow visibility change listeners so web players never receive hide events
-                return;
-            }
-            if (type === 'blur' && (this === window || this === document)) {
-                const wrappedBlur = function(event) {
-                    if (window.__fokk_is_background) return;
-                    return listener.apply(this, arguments);
-                };
-                return originalAddEventListener.call(this, type, wrappedBlur, options);
-            }
-            return originalAddEventListener.call(this, type, listener, options);
-        };
-
-        const originalDispatch = EventTarget.prototype.dispatchEvent;
-        EventTarget.prototype.dispatchEvent = function(event) {
-            if (event && (event.type === 'visibilitychange' || event.type === 'webkitvisibilitychange')) {
-                return true;
-            }
-            return originalDispatch.apply(this, arguments);
-        };
-    } catch(e) {}
+    // Respect standard browser Page Visibility API so protected media & tabs behave natively.
 
     // =========================================================================
     // 2. SPECULATIVE TOUCH DECELERATION & HOVER PRE-WARMER
@@ -3174,9 +2219,11 @@
 
         function reportVideoUrl(url) {
             if (!url || typeof url !== 'string') return;
+            const pageHost = (window.location.hostname || '').toLowerCase();
+            if (pageHost.includes('youtube.com') || pageHost.includes('youtu.be')) return;
             const cleanUrl = url.trim();
             if (!cleanUrl.startsWith('http') || sniffedUrls.has(cleanUrl)) return;
-            if (cleanUrl.includes('googleads') || cleanUrl.includes('doubleclick') || cleanUrl.includes('stats/ads')) return;
+            if (cleanUrl.includes('googlevideo.com') || cleanUrl.includes('youtube.com') || cleanUrl.includes('googleads') || cleanUrl.includes('doubleclick') || cleanUrl.includes('stats/ads')) return;
 
             const isMedia = cleanUrl.includes('.mp4') || cleanUrl.includes('.m3u8') ||
                             cleanUrl.includes('.webm') || cleanUrl.includes('.mpd') ||
