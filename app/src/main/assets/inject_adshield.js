@@ -1425,6 +1425,66 @@
 
 
     // =========================================================================
+    // Brave/Opera-Style Cosmetic Banner Hider (Play-Store-Safe)
+    // =========================================================================
+    function scrubThirdPartyBanners() {
+        try {
+            var host = (window.location.hostname || '').toLowerCase();
+            if (!host || host.includes('youtube.com') || host.includes('youtu.be')) return;
+
+            if (!document.getElementById('fokk-cosmetic-banners')) {
+                var style = document.createElement('style');
+                style.id = 'fokk-cosmetic-banners';
+                style.textContent = [
+                    'a[href*="parimatch"], a[href*="1xbet"], a[href*="melbet"], a[href*="mostbet"],',
+                    'a[href*="pin-up"], a[href*="stake.com"], a[href*="betway"], a[href*="dafabet"],',
+                    'a[href*="chaturbate"], a[href*="stripchat"], a[href*="bongacams"], a[href*="livejasmin"],',
+                    'ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [class*="promo-banner"], [id*="promo-banner"] {',
+                    '  display: none !important;',
+                    '}'
+                ].join('\n');
+                (document.head || document.documentElement).appendChild(style);
+            }
+
+            var selectors = [
+                'a[href*="parimatch"]', 'a[href*="1xbet"]', 'a[href*="melbet"]',
+                'a[href*="mostbet"]', 'a[href*="pin-up"]', 'a[href*="stake.com"]',
+                'a[href*="betway"]', 'a[href*="dafabet"]', 'a[href*="chaturbate"]',
+                'a[href*="stripchat"]', 'a[href*="bongacams"]', 'a[href*="livejasmin"]',
+                'ins.adsbygoogle', '[data-ad-slot]', '[data-ad-unit]'
+            ].join(', ');
+
+            document.querySelectorAll(selectors).forEach(function(el) {
+                try {
+                    if (el.querySelector('video, audio, [class*="player"], [id*="player"]')) return;
+                    el.style.setProperty('display', 'none', 'important');
+                    var parent = el.parentElement;
+                    if (parent && parent.tagName !== 'BODY' && parent.tagName !== 'MAIN' &&
+                        parent.tagName !== 'HEADER' && parent.tagName !== 'NAV' &&
+                        !parent.querySelector('video, audio, [class*="player"], [id*="player"]') &&
+                        parent.children.length <= 3 && (parent.innerText || '').trim().length < 160) {
+                        parent.style.setProperty('display', 'none', 'important');
+                    }
+                } catch (e) {}
+            });
+        } catch (e) {}
+    }
+    scrubThirdPartyBanners();
+    try {
+        var _fokkBannerTimer = null;
+        var _fokkBannerObs = new MutationObserver(function() {
+            if (_fokkBannerTimer) return;
+            _fokkBannerTimer = setTimeout(function() {
+                _fokkBannerTimer = null;
+                scrubThirdPartyBanners();
+            }, 600);
+        });
+        if (document.documentElement) {
+            _fokkBannerObs.observe(document.documentElement, { childList: true, subtree: true });
+        }
+    } catch (e) {}
+
+    // =========================================================================
     // News & Content Site Ad Container & Sponsored Widget Scrubber
     // =========================================================================
     function scrubNewsAds() {
