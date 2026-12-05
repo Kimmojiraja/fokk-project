@@ -640,7 +640,8 @@
             }, { capture: true, passive: false });
         }
 
-    // Background audio tracking (non-YouTube audio only; never spoofs Page Visibility API or overrides HTMLMediaElement.pause)
+    // Preserve active media across home/app-switch transitions when background audio is enabled,
+    // without spoofing global Page Visibility API or overriding HTMLMediaElement.pause().
     const fokkBackgroundMedia = new Set();
     document.addEventListener('play', function(event) {
         const media = event.target;
@@ -662,29 +663,37 @@
     }, true);
 
     window.__fokk_beginBackgroundPlayback = function() {
-        if (window.location.hostname.includes('youtube.com') || window.location.hostname.includes('youtu.be')) {
-            return false;
-        }
         fokkBackgroundMedia.clear();
-        document.querySelectorAll('audio').forEach(function(media) {
+        document.querySelectorAll('audio, video').forEach(function(media) {
             if (!media.ended && !media._fokkUserPaused && (!media.paused || (media._fokkWasPlaying && media.currentTime > 0))) {
                 fokkBackgroundMedia.add(media);
+                if (media.paused) {
+                    try {
+                        const p = media.play();
+                        if (p && typeof p.catch === 'function') p.catch(function() {});
+                    } catch (e) {}
+                }
             }
         });
         window.__fokk_is_background = fokkBackgroundMedia.size > 0;
         return fokkBackgroundMedia.size > 0;
     };
     window.__fokk_prepareBackgroundPlayback = function() {
-        if (window.location.hostname.includes('youtube.com') || window.location.hostname.includes('youtu.be')) {
-            return false;
-        }
         let hasLiveMedia = false;
+        window.__fokk_is_background = true;
         Array.from(fokkBackgroundMedia).forEach(function(media) {
-            if (media.ended || media._fokkUserPaused || !media.isConnected || media.paused) {
+            if (media.ended || media._fokkUserPaused) {
                 fokkBackgroundMedia.delete(media);
                 return;
             }
             hasLiveMedia = true;
+            if (!media.isConnected) return;
+            if (media.paused) {
+                try {
+                    const p = media.play();
+                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                } catch (e) {}
+            }
         });
         return hasLiveMedia;
     };
@@ -698,6 +707,34 @@
         });
         fokkBackgroundMedia.clear();
         window.__fokk_returnToForeground();
+    };
+    window.__fokk_mediaPlay = function() {
+        const list = document.querySelectorAll('video, audio');
+        for (let i = 0; i < list.length; i++) {
+            const m = list[i];
+            if (m.currentTime > 0 || m.readyState >= 1) {
+                m._fokkUserPaused = false;
+                try { const p = m.play(); if (p && typeof p.catch === 'function') p.catch(function() {}); } catch (e) {}
+                return;
+            }
+        }
+    };
+    window.__fokk_mediaPause = function() {
+        if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback();
+        document.querySelectorAll('video, audio').forEach(function(m) {
+            m._fokkUserPaused = true;
+            try { m.pause(); } catch (e) {}
+        });
+    };
+    window.__fokk_mediaSeek = function(sec) {
+        const list = document.querySelectorAll('video, audio');
+        for (let i = 0; i < list.length; i++) {
+            const m = list[i];
+            if (!m.paused || m.currentTime > 0) {
+                try { m.currentTime = Math.max(0, m.currentTime + sec); } catch (e) {}
+                return;
+            }
+        }
     };
 
         // 2. Network Hook: XHR response text interceptor (Response.prototype.json handles fetch in memory)
@@ -1405,6 +1442,7 @@
         ];
         try {
             document.querySelectorAll(adSelectors.join(',')).forEach(function(el) {
+                if (el.querySelector && el.querySelector('video, audio, [class*="player"], [id*="player"]')) return;
                 try {
                     el.style.setProperty('display', 'none', 'important');
                     el.style.setProperty('height', '0px', 'important');
