@@ -2689,27 +2689,6 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun fetchSponsorSegments(videoId: String): String {
-            return try {
-                val vid = videoId.trim()
-                if (vid.isBlank() || !vid.matches(Regex("^[a-zA-Z0-9_-]{6,20}$"))) return "[]"
-                val targetUrl = "https://sponsor.ajay.app/api/skipSegments?videoID=$vid&categories=[%22sponsor%22,%22selfpromo%22]"
-                val conn = URL(targetUrl).openConnection() as HttpURLConnection
-                conn.requestMethod = "GET"
-                conn.setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                conn.connectTimeout = 3000
-                conn.readTimeout = 3000
-                try {
-                    if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else "[]"
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (_: Exception) {
-                "[]"
-            }
-        }
-
-        @JavascriptInterface
         fun fetchOnlineWallpapers(query: String, page: Int): String {
             return try {
                 val q = if (query.isBlank()) "wallpapers" else query
@@ -3605,11 +3584,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 return true
             }
             "market" -> {
-                // Zero-Nag: Block attempts to force user to Play Store
-                val playUrl = uri.getQueryParameter("id")?.let { "https://play.google.com/store/apps/details?id=$it" }
-                if (playUrl != null && webView != null) {
-                    Toast.makeText(this, "Zero-Nag prevented Play Store redirect", Toast.LENGTH_SHORT).show()
-                    return true
+                val playId = uri.getQueryParameter("id")
+                val playUrl = playId?.let { "https://play.google.com/store/apps/details?id=$it" }
+                if (userGesture || hasRecentUserInteraction()) {
+                    confirmExternalAppLaunch(uri, null)
+                } else if (playUrl != null && webView != null) {
+                    loadUrlInWebView(webView, playUrl)
                 }
                 return true
             }
@@ -3904,11 +3884,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val tabIsPrivate = isIsolatedPrivateProfile || tab?.isPrivate == true
         if (tabIsPrivate && targetUrl == "file:///android_asset/fokk_start.html") {
             targetUrl = "file:///android_asset/fokk_start.html?incognito=true"
-        }
-
-        // Auto-Stealth Search: Strip personalization & history attachment on Google queries
-        if (targetUrl.contains("google.") && targetUrl.contains("/search") && !targetUrl.contains("pws=0")) {
-            targetUrl = if (targetUrl.contains("?")) "$targetUrl&pws=0" else "$targetUrl?pws=0"
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(
             webView,
@@ -4576,10 +4551,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 setBridgeEnabled(view, pageUrl)
                 injectWebSpeechPolyfillIfGoogle(view, pageUrl)
-                if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
-                    val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
-                    view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
-                }
                 if (view != null && pageUrl != null) {
                     val startUserscripts = com.adshield.app.engine.UserscriptEngine.buildExecutablePayloadForUrl(
                         this@MediaHubActivity, pageUrl, "document-start"
@@ -4751,10 +4722,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 setBridgeEnabled(view, pageUrl)
                 injectWebSpeechPolyfillIfGoogle(view, pageUrl)
-                if (view != null && pageUrl != null && pageUrl.contains("youtube.com", ignoreCase = true)) {
-                    val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
-                    view.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isPro;", null)
-                }
 
                 // Fokk Stealth Mode: inject fingerprint noise JS on non-auth pages (skip identity/verification hosts)
                 val pageHostForStealth = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
@@ -6084,12 +6051,10 @@ open class MediaHubActivity : AppCompatActivity() {
             else -> "text/plain"
         }
         val emptyPayload = when {
-            isVast -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
             isJson -> "{}"
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
             urlStr.contains("gpt.js") || urlStr.contains("googletagservices") -> "(function(){window.googletag=window.googletag||{cmd:[],apiReady:true};window.googletag.pubads=window.googletag.pubads||function(){var s={addEventListener:function(){},clear:function(){},display:function(){},enableAsyncRendering:function(){},enableSingleRequest:function(){},getSlots:function(){return[];},getSlotIdMap:function(){return{};},isInitialLoadDisabled:function(){return false;},refresh:function(){},setTargeting:function(){}};return s;};})();"
             urlStr.contains("prebid") -> "(function(){window.pbjs=window.pbjs||{cmd:[],adUnits:[],que:[]};})();"
-            urlStr.contains("ima3.js") || urlStr.contains("imasdk.googleapis.com") -> "(function(){'use strict';if(window.google&&window.google.ima)return;var n=function(){};var m=function(){var l={};this.addEventListener=function(t,h){l[t]=l[t]||[];l[t].push(h);};this.removeEventListener=function(t,h){if(l[t])l[t]=l[t].filter(function(x){return x!==h;});};this.getCuePoints=function(){return[];};this.getAdSkippableState=function(){return false;};this.init=n;this.start=function(){setTimeout(function(){['allAdsCompleted','contentResumeRequested','complete'].forEach(function(e){if(l[e])l[e].forEach(function(f){try{f({type:e});}catch(err){}});});},5);};this.stop=n;this.resume=n;this.pause=n;this.resize=n;this.discardAdBreak=n;this.destroy=n;this.getRemainingTime=function(){return 0;};this.getVolume=function(){return 1;};this.setVolume=n;this.isCustomClickTrackingUsed=function(){return false;};this.isCustomPlaybackUsed=function(){return false;};};var s={setAutoPlayAdBreaks:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n,setPlayerType:n,setPlayerVersion:n,setPpid:n,setVpaidAllowed:n,setVpaidMode:n};var L=function(c){var l={};this.addEventListener=function(t,h){l[t]=l[t]||[];l[t].push(h);};this.removeEventListener=function(t,h){if(l[t])l[t]=l[t].filter(function(x){return x!==h;});};this.contentComplete=n;this.destroy=n;this.getSettings=function(){return s;};this.requestAds=function(r){setTimeout(function(){var ml=l['adsManagerLoaded'];if(ml&&ml.length>0){var ev={type:'adsManagerLoaded',getAdsManager:function(){return new m();},getUserRequestContext:function(){return r?r.userRequestContext:null;}};ml.forEach(function(f){try{f(ev);}catch(err){}});}else{var el=l['adError'];if(el){var er={getError:function(){return{getMessage:function(){return'No ads';},getType:function(){return'AdError';},getErrorCode:function(){return 1009;}};}};el.forEach(function(f){try{f(er);}catch(err){}});}}},5);};};var ima={settings:s,AdDisplayContainer:function(c,v){this.initialize=n;this.destroy=n;},AdsLoader:L,AdsManager:m,AdsRequest:function(){this.adTagUrl='';this.adsResponse='';this.contentDuration=0;this.contentKeywords=[];this.contentTitle='';this.forceExperimentIds=[];this.linearAdSlotWidth=0;this.linearAdSlotHeight=0;this.liveStreamPrefetchSeconds=0;this.nonLinearAdSlotWidth=0;this.nonLinearAdSlotHeight=0;this.pageUrl='';this.userRequestContext=null;this.vastLoadTimeout=0;},AdsRenderingSettings:function(){this.autoAlign=true;this.bitrate=-1;this.enablePreloading=false;this.loadVideoTimeout=-1;this.mimeTypes=null;this.playAdsAfterTime=-1;this.restoreCustomPlaybackStateOnPlayerInit=true;this.useStyledAcceleratedCounter=true;this.useStyledLinearId=true;this.useStyledNonLinearId=true;},AdError:{Type:{AD:'ad',AD_LOAD:'adLoad'},ErrorCode:{ADSLOT_NOT_EMPTY:400,FAILED_TO_REQUEST_ADS:1005,INVALID_ARGUMENTS:1101,PLAYLIST_NO_CONTENT_FOUND:1009,UNKNOWN_ERROR:900,VAST_LOAD_TIMEOUT:301,VIDEO_PLAY_ERROR:400}},AdEvent:{Type:{AD_BREAK_READY:'adBreakReady',AD_BUFFERING:'adBuffering',AD_CAN_PLAY:'adCanPlay',AD_METADATA:'adMetadata',AD_PROGRESS:'adProgress',ALL_ADS_COMPLETED:'allAdsCompleted',CLICK:'click',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',DURATION_CHANGE:'durationChange',EXPANDED_CHANGED:'expandedChanged',FIRST_QUARTILE:'firstQuartile',IMPRESSION:'impression',INTERACTION:'interaction',LINEAR_CHANGED:'linearChanged',LOADED:'loaded',LOG:'log',MIDPOINT:'midpoint',PAUSED:'pause',RESUMED:'resumed',SKIPPABLE_STATE_CHANGED:'skippableStateChanged',SKIPPED:'skipped',STARTED:'started',THIRD_QUARTILE:'thirdQuartile',USER_CLOSE:'userClose',VOLUME_CHANGED:'volumeChanged',VOLUME_MUTED:'volumeMuted'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},OmidAccessMode:{FULL:'full',DOMAIN:'domain',LIMITED:'limited'}};window.google=window.google||{};try{Object.defineProperty(window.google,'ima',{get:function(){return ima;},set:function(){},configurable:true,enumerable:true});}catch(e){window.google.ima=ima;}})();"
             urlStr.contains("analytics") || urlStr.contains("gtag") || urlStr.contains("ga.js") -> "(function(){window.ga=window.ga||function(){};window.gtag=window.gtag||function(){};})();"
             urlStr.contains("cookielaw") || urlStr.contains("onetrust") -> "(function(){window.OneTrust=window.OneTrust||{IsAlertBoxClosed:function(){return true;},Close:function(){}};})();"
             urlStr.contains("cookiebot") -> "(function(){window.Cookiebot=window.Cookiebot||{consent:{necessary:true,preferences:false,statistics:false,marketing:false},hasResponse:true};})();"
@@ -11573,8 +11538,14 @@ open class MediaHubActivity : AppCompatActivity() {
         b.textMediaStreamHost.text = if (currentHost.isNotBlank()) currentHost else "Ready to capture media from any webpage"
 
         b.btnArmBackgroundPlayback.setOnClickListener {
+            val activeUrl = activeTab?.url.orEmpty()
+            val activeHost = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+            if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be")) {
+                Toast.makeText(this, "Background playback is disabled on YouTube for policy compliance", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             armWebMediaForBackground()
-            Toast.makeText(this, "Background Audio Armed. Lock screen or switch apps without stopping playback.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Background Audio Armed for non-YouTube audio streams.", Toast.LENGTH_LONG).show()
         }
 
         b.btnSaveStreamToVault.setOnClickListener {
@@ -12270,7 +12241,6 @@ open class MediaHubActivity : AppCompatActivity() {
         b.switchProActivation.setOnCheckedChangeListener { _, isChecked ->
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
             com.adshield.app.engine.FokkTunnelEngine.isProMode = isChecked
-            activeWebView?.evaluateJavascript("window.__fokk_sponsorblock_enabled = $isChecked;", null)
             if (!isChecked) {
                 com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
                 tabs.forEach { it.bypassMeshForTab = false }
@@ -21727,11 +21697,16 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!bgAudio) return
         val currentTab = activeTab
         val webView = activeWebView
+        val activeUrl = currentTab?.url ?: webView?.url.orEmpty()
+        val activeHost = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        if (activeHost.contains("youtube.com") || activeHost.contains("youtu.be")) {
+            return
+        }
         if (!isMediaPlaying && !force) {
             // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
-                    var list = document.querySelectorAll('video, audio');
+                    var list = document.querySelectorAll('audio');
                     for (var i = 0; i < list.length; i++) {
                         var m = list[i];
                         if (!m.ended && !m._fokkUserPaused && m.currentTime > 0 && (!m.paused || m._fokkWasPlaying)) {
