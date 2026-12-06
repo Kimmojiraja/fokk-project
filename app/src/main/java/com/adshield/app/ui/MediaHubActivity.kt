@@ -19275,7 +19275,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             !FokkSearchAggregator.isFunctionalStopWord(w) &&
                             capitalizedEntities.none { it.equals(w, ignoreCase = true) }
                     }.distinct().take(4)
-                    val entityCandidates = (capitalizedEntities + lowercaseSubjectWords + sequelOrNumberTokens)
+                    val lastAssistantReply = history.lastOrNull()?.second.orEmpty()
+                    val hasExplicitYearInUserTurns = sequelOrNumberTokens.any { Regex("""^(?:19|20)\d{2}$""").matches(it) }
+                    val replyAnchorYear = if (!hasExplicitYearInUserTurns && lastAssistantReply.isNotBlank()) {
+                        Regex("""\b(202[4-9]|2030)\b""").find(lastAssistantReply.take(350))?.groupValues?.get(1).orEmpty()
+                    } else ""
+                    val entityCandidates = (capitalizedEntities + lowercaseSubjectWords + sequelOrNumberTokens + listOfNotNull(replyAnchorYear.takeIf { it.isNotBlank() }))
                         .distinctBy { it.lowercase(Locale.ROOT) }
                         .take(6)
 
@@ -19287,7 +19292,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     // (e.g. "songs", "news") from prior turn instead of noisy verbs ("Can give").
                     // Extract structured item titles from the most recent assistant reply so ordinal/list follow-ups
                     // ("which of these are thrillers?", "tell me more about the second one") resolve cleanly.
-                    val lastAssistantReply = history.lastOrNull()?.second.orEmpty()
                     val lastReplyItems = if (lastAssistantReply.isNotBlank()) {
                         Regex("""(?m)^\s*(?:\d+\.|[-*])\s*\*\*([^*\n:]{2,55})(?::|\*\*)""")
                             .findAll(lastAssistantReply)
