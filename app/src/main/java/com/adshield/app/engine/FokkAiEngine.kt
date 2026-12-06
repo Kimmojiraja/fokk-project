@@ -963,10 +963,10 @@ object FokkAiEngine {
     }
 
     private const val FREE_DAILY_AI_LIMIT = 20
-    private const val PRO_DAILY_AI_LIMIT = 100
+    private const val PRO_DAILY_AI_LIMIT = 150
 
     /**
-     * Enforces daily fair-use AI query limits (20/day Free, 100/day Pro; uncapped for BYOK).
+     * Enforces daily fair-use AI query limits (higher cap for Pro; uncapped for BYOK).
      * Returns null if allowed, or a user-facing limit message if exceeded.
      */
     private fun checkAndConsumeDailyAiQuota(context: Context): String? {
@@ -974,7 +974,9 @@ object FokkAiEngine {
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         if (userCustomKey.isNotBlank()) return null
 
-        val isPro = prefs.getBoolean("fokk_pro_active", false) || prefs.getBoolean("is_pro", false)
+        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(context) ||
+            prefs.getBoolean("fokk_pro_active", false) ||
+            prefs.getBoolean("is_pro", false)
         val limit = if (isPro) PRO_DAILY_AI_LIMIT else FREE_DAILY_AI_LIMIT
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
         val savedDate = prefs.getString("fokk_ai_daily_date", "")
@@ -982,9 +984,9 @@ object FokkAiEngine {
 
         if (currentCount >= limit) {
             return if (isPro) {
-                "You've reached today's fair-use limit of $PRO_DAILY_AI_LIMIT Fokk Pro queries. Your quota resets at midnight, or you can plug in a personal API key in Settings."
+                "You've reached today's Fokk Pro fair-use limit. It resets at midnight, or you can plug in a personal API key in Settings."
             } else {
-                "You've reached today's $FREE_DAILY_AI_LIMIT free Fokk AI queries. Your quota resets at midnight, or you can add your own free API key in Settings or upgrade to Fokk Pro ($PRO_DAILY_AI_LIMIT/day)."
+                "You've reached today's free Fokk AI limit. It resets at midnight, or you can add your own API key in Settings or upgrade to Fokk Pro for higher limits (includes 2 keys for up to 2 devices)."
             }
         }
 

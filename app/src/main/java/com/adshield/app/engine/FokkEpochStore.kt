@@ -161,9 +161,7 @@ class FokkEpochStore private constructor(context: Context) :
                 }
             }
 
-            if (!isPro) {
-                pruneSnapshotsToLimit(db, FREE_SNAPSHOT_LIMIT)
-            }
+            pruneSnapshotsToLimit(db, if (isPro) PRO_SNAPSHOT_LIMIT else FREE_SNAPSHOT_LIMIT)
             db.setTransactionSuccessful()
             return true
         } finally {
@@ -249,7 +247,8 @@ class FokkEpochStore private constructor(context: Context) :
     }
 
     fun canAddMonitor(isPro: Boolean): Boolean {
-        return isPro || getMonitorCount() < FREE_MONITOR_LIMIT
+        val limit = if (isPro) PRO_MONITOR_LIMIT else FREE_MONITOR_LIMIT
+        return getMonitorCount() < limit
     }
 
     fun addMonitor(
@@ -396,6 +395,8 @@ class FokkEpochStore private constructor(context: Context) :
         private const val DB_VERSION = 1
         const val FREE_MONITOR_LIMIT = 3
         const val FREE_SNAPSHOT_LIMIT = 100
+        const val PRO_MONITOR_LIMIT = 25
+        const val PRO_SNAPSHOT_LIMIT = 500
 
         @Volatile
         private var instance: FokkEpochStore? = null
