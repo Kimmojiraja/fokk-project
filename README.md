@@ -22,7 +22,7 @@ Most browsers today track what you open, slow down pages with heavy scripts, and
 
 ## What It Does
 
-- **Clean Ad & Tracker Blocking (AdShield):** Uses Brave's `adblock-rust` engine plus smart cosmetic cleanup to block ads, trackers, and annoying banners before they load—while keeping video players smooth at normal `1.0x` playback.
+- **Clean Ad & Tracker Blocking (AdShield):** Uses Brave's `adblock-rust` engine plus smart cosmetic cleanup to cut out most ads, trackers, pop-ups, and banners—while keeping video players smooth at normal `1.0x` playback.
 - **Background Audio & Media Hub:** Keep audio and video playing when you switch apps or lock your screen, with lockscreen/notification controls and built-in WebTorrent streaming for magnet links.
 - **Smart-Cloak (Free Anti-DPI):** Bypass ISP DNS blocks and throttling using encrypted DNS-over-HTTPS (DoH) and local TLS SNI splitting—no proxy slowdown.
 - **Fokk Mesh (Optional Pro):** Multi-hop oblivious gateways across the Americas, Europe, and Asia-Pacific, plus **Home-Base** (pair your desktop as a personal relay).
