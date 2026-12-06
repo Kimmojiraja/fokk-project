@@ -962,6 +962,39 @@ object FokkAiEngine {
         return selectedIndices.sorted().joinToString("\n\n") { chunks[it] }.take(maxChars)
     }
 
+    private const val FREE_DAILY_AI_LIMIT = 20
+    private const val PRO_DAILY_AI_LIMIT = 100
+
+    /**
+     * Enforces daily fair-use AI query limits (20/day Free, 100/day Pro; uncapped for BYOK).
+     * Returns null if allowed, or a user-facing limit message if exceeded.
+     */
+    private fun checkAndConsumeDailyAiQuota(context: Context): String? {
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        if (userCustomKey.isNotBlank()) return null
+
+        val isPro = prefs.getBoolean("fokk_pro_active", false) || prefs.getBoolean("is_pro", false)
+        val limit = if (isPro) PRO_DAILY_AI_LIMIT else FREE_DAILY_AI_LIMIT
+        val today = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val savedDate = prefs.getString("fokk_ai_daily_date", "")
+        val currentCount = if (savedDate == today) prefs.getInt("fokk_ai_daily_count", 0) else 0
+
+        if (currentCount >= limit) {
+            return if (isPro) {
+                "You've reached today's fair-use limit of $PRO_DAILY_AI_LIMIT Fokk Pro queries. Your quota resets at midnight, or you can plug in a personal API key in Settings."
+            } else {
+                "You've reached today's $FREE_DAILY_AI_LIMIT free Fokk AI queries. Your quota resets at midnight, or you can add your own free API key in Settings or upgrade to Fokk Pro ($PRO_DAILY_AI_LIMIT/day)."
+            }
+        }
+
+        prefs.edit()
+            .putString("fokk_ai_daily_date", today)
+            .putInt("fokk_ai_daily_count", currentCount + 1)
+            .apply()
+        return null
+    }
+
     suspend fun queryInteractiveResearch(
         context: Context,
         userQuery: String,
@@ -1089,6 +1122,9 @@ object FokkAiEngine {
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        checkAndConsumeDailyAiQuota(context)?.let { limitMsg ->
+            return@withContext Pair(limitMsg, emptyList())
+        }
         val safePartialTextCallback = if (shouldDelayStreamingUntilVerified(userQuery)) null else onPartialText
         val rawAnswer = queryInferencePipeline(
             apiKey = apiKey,
