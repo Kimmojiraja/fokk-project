@@ -100,9 +100,10 @@ object FokkSearchAggregator {
         "pressreader.com", "pinterest.com", "quora.com", "brainly.com",
         "brainly.in", "chegg.com", "scribd.com", "slideshare.net",
         "answers.com", "ask.com",
-        // E-commerce (never news sources)
+        // E-commerce & non-sports auction houses (never news sources)
         "ebay.com", "amazon.com", "aliexpress.com", "walmart.com",
         "etsy.com", "flipkart.com", "meesho.com",
+        "liveauctioneers.com", "invaluable.com", "sothebys.com", "christies.com",
         // Football rumor farms & clickbait aggregators
         "sportslens.com", "footballtransfers.com", "givemesport.com", "sportsmole.co.uk",
         "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",

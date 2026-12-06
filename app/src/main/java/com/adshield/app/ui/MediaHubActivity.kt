@@ -17242,7 +17242,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }.awaitAll().filterNotNull().toMutableList()
                         }
                         // Copyright-free Wikimedia Commons photo fallback ONLY for explicit visual/place/landmark queries (never movies/songs/sports fixtures)
-                        val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action|match|matches|fixture|fixtures|champions\s+league|premier\s+league|la\s+liga|ipl|world\s+cup|scoreboard|arsenal|liverpool|barcelona|madrid|chelsea|united|city)\b""").containsMatchIn(question.lowercase(Locale.ROOT))
+                        val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action|match|matches|fixture|fixtures|champions\s+league|premier\s+league|la\s+liga|ipl|auction|purse|retentions?|transfers?|franchise|squad|world\s+cup|scoreboard|arsenal|liverpool|barcelona|madrid|chelsea|united|city|sunrisers|srh|csk|rcb|kkr|mi|dc|pbks|rr|lsg|gt)\b""").containsMatchIn(question.lowercase(Locale.ROOT))
                         if (loadedCards.size < 2 && isExplicitVisualStripQuery && !isMovieOrSongQuery) {
                             runCatching {
                                 val commonsQ = question
@@ -17266,7 +17266,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (!mime.startsWith("image/jpeg") && !mime.startsWith("image/png") && !mime.startsWith("image/webp")) continue
                                     val thumbUrl = info.optString("thumburl", info.optString("url", ""))
                                     val descUrl = info.optString("descriptionurl", thumbUrl)
-                                    if (thumbUrl.startsWith("http") && !chatSession.shownImageUrls.contains(thumbUrl)) {
+                                    val isDiagramOrChart = Regex("""(?i)(diagram|chart|flowchart|schema|graph|reverse_auction|supplier|buyer)""").containsMatchIn(thumbUrl)
+                                    if (!isDiagramOrChart && thumbUrl.startsWith("http") && !chatSession.shownImageUrls.contains(thumbUrl)) {
                                         val ic = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
                                             setRequestProperty("User-Agent", "FokkBrowser/3.2")
                                             connectTimeout = 2800; readTimeout = 2800
@@ -19265,7 +19266,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val capitalizedEntities = words.filter { w ->
                         ((w.length >= 3 && w.first().isUpperCase()) ||
-                            w.lowercase(Locale.ROOT) in setOf("usa", "uk", "uae", "eu", "ai", "news")) &&
+                            w.lowercase(Locale.ROOT) in setOf("usa", "uk", "uae", "eu", "ai", "news", "ipl", "wpl", "bbl", "psl", "cpl", "nba", "nfl", "nhl", "ufc", "f1", "srh", "csk", "rcb", "kkr", "mi", "dc", "pbks", "rr", "lsg", "gt")) &&
                             !stopWords.contains(w.lowercase(Locale.ROOT))
                     }.distinct().take(4)
                     val lowercaseSubjectWords = words.filter { w ->
