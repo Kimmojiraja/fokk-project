@@ -96,8 +96,8 @@ android {
         applicationId = "com.adshield.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 334
-        versionName = "2.5.4"
+        versionCode = 335
+        versionName = "3.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FOKK_AI_KEY", "\"${resolveKey("FOKK_AI_KEY")}\"")
@@ -128,6 +128,27 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        val uploadKsPath = System.getenv("FOKK_UPLOAD_KEYSTORE_PATH")?.takeIf { it.isNotBlank() && file(it).exists() }
+        if (uploadKsPath != null) {
+            create("playUpload") {
+                storeFile = file(uploadKsPath)
+                storePassword = System.getenv("FOKK_UPLOAD_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("FOKK_UPLOAD_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("FOKK_UPLOAD_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATER", "false")
+        }
     }
 
     buildTypes {
@@ -135,7 +156,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
-            signingConfig = signingConfigs.getByName("permanentDebug")
+            signingConfig = signingConfigs.findByName("playUpload") ?: signingConfigs.getByName("permanentDebug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
