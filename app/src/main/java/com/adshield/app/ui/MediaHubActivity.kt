@@ -315,16 +315,32 @@ open class MediaHubActivity : AppCompatActivity() {
     private var activeBottomSheetTag: String? = null
     private var lastBottomSheetOpenTimestamp = 0L
 
+    fun clearTrackedBottomSheet(dialog: android.content.DialogInterface?) {
+        if (dialog == null || activeBottomSheetDialog === dialog) {
+            activeBottomSheetDialog = null
+            activeBottomSheetTag = null
+        }
+    }
+
     fun shouldOpenBottomSheet(tag: String): Boolean {
         if (isFinishing || isDestroyed) return false
         val now = android.os.SystemClock.uptimeMillis()
         val current = activeBottomSheetDialog
-        val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
+        if (current != null && !current.isShowing) {
+            activeBottomSheetDialog = null
+            activeBottomSheetTag = null
+        }
+        val activeCurrent = activeBottomSheetDialog
+        val isSameSheetStillShowing = activeCurrent != null && activeCurrent.isShowing && activeBottomSheetTag == tag
         // Only block rapid duplicate taps while the same sheet is actively showing
-        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 400L) return false
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
         lastBottomSheetOpenTimestamp = now
-        if (current != null && current.isShowing) {
-            try { current.dismiss() } catch (_: Exception) {}
+        if (activeCurrent != null && activeCurrent.isShowing) {
+            try { activeCurrent.dismiss() } catch (_: Exception) {}
+        }
+        if (tag == "menu" && activeAiSummarySheetDialog?.isShowing == true) {
+            try { activeAiSummarySheetDialog?.dismiss() } catch (_: Exception) {}
+            activeAiSummarySheetDialog = null
         }
         activeBottomSheetDialog = null
         activeBottomSheetTag = tag
@@ -4399,7 +4415,7 @@ open class MediaHubActivity : AppCompatActivity() {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
-                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
         }
         webView.setBackgroundColor(
@@ -4695,9 +4711,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 tabs[tabIndex] = replacement
                 val replacementWebView = replacement.webView ?: return true
                 applyDesktopMode(replacementWebView, replacement.isDesktop)
-                if (wasActive) switchToTab(tabIndex) else {
-                    replacementWebView.visibility = View.GONE
-                    loadUrlInWebView(replacementWebView, crashedUrl)
+                if (wasActive && isActivityResumed) {
+                    switchToTab(tabIndex)
+                } else {
+                    replacement.shouldLoadOnSelect = true
+                    replacementWebView.visibility = if (wasActive) View.VISIBLE else View.GONE
+                    if (!wasActive) loadUrlInWebView(replacementWebView, crashedUrl)
                 }
                 if (wasActive) {
                     Toast.makeText(
@@ -9517,7 +9536,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             })
-            dialog.setOnDismissListener { savedPagesSearchJob?.cancel() }
+            dialog.setOnDismissListener { d ->
+                savedPagesSearchJob?.cancel()
+                clearTrackedBottomSheet(d)
+            }
             dialog.show()
         } catch (e: Exception) {
             Toast.makeText(this, "Unable to load saved pages", Toast.LENGTH_SHORT).show()
@@ -11177,7 +11199,10 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         tickerHandler.postDelayed(tickerRunnable, 1000)
-        dialog.setOnDismissListener { tickerHandler.removeCallbacks(tickerRunnable) }
+        dialog.setOnDismissListener { d ->
+            tickerHandler.removeCallbacks(tickerRunnable)
+            clearTrackedBottomSheet(d)
+        }
 
         // Add 2FA Token
         b.btnAddTotpToken.setOnClickListener {
@@ -12079,7 +12104,10 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         vpnSheetRefreshCallback = { refreshUi() }
-        sheetDialog.setOnDismissListener { vpnSheetRefreshCallback = null }
+        sheetDialog.setOnDismissListener { d ->
+            vpnSheetRefreshCallback = null
+            clearTrackedBottomSheet(d)
+        }
 
         refreshUi()
 
@@ -15264,6 +15292,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeAiSummarySheetDialog = null
                     aiVoiceInputCallback = null
                 }
+                activeWebView?.requestFocus()
             }
 
             sheetBinding.viewAiDragHandle.setOnClickListener {
@@ -17611,6 +17640,36 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                             ssb.setSpan(clickableSpan, start, end, flags)
+                        }
+                    }
+                    // Turn [MM:SS] or [H:MM:SS] video timestamps into subtle clickable jump links when on a video page
+                    val activeHostLower = activeTab?.url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
+                    if (activeHostLower.contains("youtube.com") || activeHostLower.contains("youtu.be")) {
+                        val tsMatcher = Regex("""\[(\d{1,2}:)?(\d{1,2}):(\d{2})\]""").findAll(ssb.toString())
+                        for (m in tsMatcher) {
+                            val h = m.groupValues[1].trimEnd(':').toIntOrNull() ?: 0
+                            val min = m.groupValues[2].toIntOrNull() ?: 0
+                            val sec = m.groupValues[3].toIntOrNull() ?: 0
+                            if (min < 60 && sec < 60) {
+                                val totalSeconds = h * 3600 + min * 60 + sec
+                                val label = m.value
+                                val tsSpan = object : ClickableSpan() {
+                                    override fun onClick(widget: View) {
+                                        activeWebView?.evaluateJavascript(
+                                            "(function(){var v=document.querySelector('video');if(v){v.currentTime=$totalSeconds;v.play();}})();",
+                                            null
+                                        )
+                                        sheetDialog.dismiss()
+                                        Toast.makeText(this@MediaHubActivity, "Jumped to $label", Toast.LENGTH_SHORT).show()
+                                    }
+                                    override fun updateDrawState(ds: TextPaint) {
+                                        ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                                        ds.isUnderlineText = false
+                                        ds.isFakeBoldText = true
+                                    }
+                                }
+                                ssb.setSpan(tsSpan, m.range.first, m.range.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
                         }
                     }
                     return ssb
@@ -21656,6 +21715,15 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundMediaKeepAlive = null
         activeWebView?.onResume()
         activeWebView?.resumeTimers()
+        activeWebView?.invalidate()
+        activeWebView?.requestLayout()
+        activeTab?.let { curTab ->
+            val curWv = curTab.webView
+            if (curWv != null && (curTab.shouldLoadOnSelect || (curWv.url.isNullOrBlank() && curTab.url.isNotBlank()))) {
+                curTab.shouldLoadOnSelect = false
+                loadUrlInWebView(curWv, curTab.url)
+            }
+        }
         activeWebView?.evaluateJavascript(
             """(function() {
                 window.__fokk_is_background = false;
@@ -23304,11 +23372,12 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!shouldOpenBottomSheet("live_sports")) return
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("live_sports", dialog)
-        dialog.setOnDismissListener {
+        dialog.setOnDismissListener { d ->
             if (pendingSportsDialog === dialog) {
                 pendingSportsDialog = null
                 pendingSportsOriginalTabIndex = -1
             }
+            clearTrackedBottomSheet(d)
         }
         dialog.setOnShowListener {
             dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->

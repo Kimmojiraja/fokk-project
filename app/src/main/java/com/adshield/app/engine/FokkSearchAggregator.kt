@@ -673,6 +673,16 @@ object FokkSearchAggregator {
                     }
                 }
             }
+
+            // 7. Honest product/buying/comparison expansion (pulls real-world user complaints & catches alongside specs)
+            val isProductDecisionQuery = Regex("""\b(worth\s+it|should\s+i\s+buy|pros\s+and\s+cons|review|reviews|vs\.?|versus|compare|comparison|dealbreaker|problems|issues|hidden\s+fees|good\s+or\s+bad)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(q)
+            if (isProductDecisionQuery && keywords.size >= 2) {
+                val communityTarget = "$distilled reddit issues pros cons"
+                if (!variants.contains(communityTarget)) {
+                    variants.add(communityTarget)
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
