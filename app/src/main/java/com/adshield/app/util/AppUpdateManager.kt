@@ -154,6 +154,14 @@ object AppUpdateManager {
     }
 
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
+        if (!com.adshield.app.BuildConfig.ENABLE_IN_APP_UPDATER) {
+            if (manualCheck) {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Updates are managed via Google Play", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         val currentCode = getCurrentVersionCode(activity)
         val currentName = getCurrentVersionName(activity)
 
