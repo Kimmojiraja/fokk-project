@@ -1289,7 +1289,12 @@
     }
 
     if (window.location.hostname.includes('youtube.com')) {
-        setInterval(scrubYouTubeSponsored, 1200);
+        setInterval(function() {
+            if (!document.hidden) scrubYouTubeSponsored();
+        }, 1200);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) scrubYouTubeSponsored();
+        }, { passive: true });
         window.addEventListener('yt-navigate-start', scrubYouTubeSponsored, { capture: true, passive: true });
         window.addEventListener('yt-navigate-finish', scrubYouTubeSponsored, { capture: true, passive: true });
         window.addEventListener('yt-page-data-updated', scrubYouTubeSponsored, { capture: true, passive: true });
@@ -2350,6 +2355,7 @@
         } catch(e) {}
 
         function scanVideos() {
+            if (document.hidden) return;
             document.querySelectorAll('video').forEach(function(v) {
                 if (v.src) reportVideoUrl(v.src);
                 v.querySelectorAll('source').forEach(function(s) {
@@ -2360,6 +2366,9 @@
 
         setInterval(scanVideos, 3000);
         setTimeout(scanVideos, 1200);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) scanVideos();
+        }, { passive: true });
     })();
 
     // =========================================================================
