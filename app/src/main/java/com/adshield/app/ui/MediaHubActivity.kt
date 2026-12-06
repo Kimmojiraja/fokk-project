@@ -315,16 +315,32 @@ open class MediaHubActivity : AppCompatActivity() {
     private var activeBottomSheetTag: String? = null
     private var lastBottomSheetOpenTimestamp = 0L
 
+    fun clearTrackedBottomSheet(dialog: android.content.DialogInterface?) {
+        if (dialog == null || activeBottomSheetDialog === dialog) {
+            activeBottomSheetDialog = null
+            activeBottomSheetTag = null
+        }
+    }
+
     fun shouldOpenBottomSheet(tag: String): Boolean {
         if (isFinishing || isDestroyed) return false
         val now = android.os.SystemClock.uptimeMillis()
         val current = activeBottomSheetDialog
-        val isSameSheetStillShowing = current != null && current.isShowing && activeBottomSheetTag == tag
+        if (current != null && !current.isShowing) {
+            activeBottomSheetDialog = null
+            activeBottomSheetTag = null
+        }
+        val activeCurrent = activeBottomSheetDialog
+        val isSameSheetStillShowing = activeCurrent != null && activeCurrent.isShowing && activeBottomSheetTag == tag
         // Only block rapid duplicate taps while the same sheet is actively showing
-        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 400L) return false
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
         lastBottomSheetOpenTimestamp = now
-        if (current != null && current.isShowing) {
-            try { current.dismiss() } catch (_: Exception) {}
+        if (activeCurrent != null && activeCurrent.isShowing) {
+            try { activeCurrent.dismiss() } catch (_: Exception) {}
+        }
+        if (tag == "menu" && activeAiSummarySheetDialog?.isShowing == true) {
+            try { activeAiSummarySheetDialog?.dismiss() } catch (_: Exception) {}
+            activeAiSummarySheetDialog = null
         }
         activeBottomSheetDialog = null
         activeBottomSheetTag = tag
@@ -4399,7 +4415,7 @@ open class MediaHubActivity : AppCompatActivity() {
         webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
-                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+                webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             }
         }
         webView.setBackgroundColor(
@@ -4695,9 +4711,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 tabs[tabIndex] = replacement
                 val replacementWebView = replacement.webView ?: return true
                 applyDesktopMode(replacementWebView, replacement.isDesktop)
-                if (wasActive) switchToTab(tabIndex) else {
-                    replacementWebView.visibility = View.GONE
-                    loadUrlInWebView(replacementWebView, crashedUrl)
+                if (wasActive && isActivityResumed) {
+                    switchToTab(tabIndex)
+                } else {
+                    replacement.shouldLoadOnSelect = true
+                    replacementWebView.visibility = if (wasActive) View.VISIBLE else View.GONE
+                    if (!wasActive) loadUrlInWebView(replacementWebView, crashedUrl)
                 }
                 if (wasActive) {
                     Toast.makeText(
@@ -9517,7 +9536,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             })
-            dialog.setOnDismissListener { savedPagesSearchJob?.cancel() }
+            dialog.setOnDismissListener { d ->
+                savedPagesSearchJob?.cancel()
+                clearTrackedBottomSheet(d)
+            }
             dialog.show()
         } catch (e: Exception) {
             Toast.makeText(this, "Unable to load saved pages", Toast.LENGTH_SHORT).show()
@@ -11177,7 +11199,10 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         tickerHandler.postDelayed(tickerRunnable, 1000)
-        dialog.setOnDismissListener { tickerHandler.removeCallbacks(tickerRunnable) }
+        dialog.setOnDismissListener { d ->
+            tickerHandler.removeCallbacks(tickerRunnable)
+            clearTrackedBottomSheet(d)
+        }
 
         // Add 2FA Token
         b.btnAddTotpToken.setOnClickListener {
@@ -12079,7 +12104,10 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         vpnSheetRefreshCallback = { refreshUi() }
-        sheetDialog.setOnDismissListener { vpnSheetRefreshCallback = null }
+        sheetDialog.setOnDismissListener { d ->
+            vpnSheetRefreshCallback = null
+            clearTrackedBottomSheet(d)
+        }
 
         refreshUi()
 
@@ -15264,6 +15292,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeAiSummarySheetDialog = null
                     aiVoiceInputCallback = null
                 }
+                activeWebView?.requestFocus()
             }
 
             sheetBinding.viewAiDragHandle.setOnClickListener {
@@ -21686,6 +21715,15 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundMediaKeepAlive = null
         activeWebView?.onResume()
         activeWebView?.resumeTimers()
+        activeWebView?.invalidate()
+        activeWebView?.requestLayout()
+        activeTab?.let { curTab ->
+            val curWv = curTab.webView
+            if (curWv != null && (curTab.shouldLoadOnSelect || (curWv.url.isNullOrBlank() && curTab.url.isNotBlank()))) {
+                curTab.shouldLoadOnSelect = false
+                loadUrlInWebView(curWv, curTab.url)
+            }
+        }
         activeWebView?.evaluateJavascript(
             """(function() {
                 window.__fokk_is_background = false;
@@ -23334,11 +23372,12 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!shouldOpenBottomSheet("live_sports")) return
         val dialog = BottomSheetDialog(this)
         trackActiveBottomSheet("live_sports", dialog)
-        dialog.setOnDismissListener {
+        dialog.setOnDismissListener { d ->
             if (pendingSportsDialog === dialog) {
                 pendingSportsDialog = null
                 pendingSportsOriginalTabIndex = -1
             }
+            clearTrackedBottomSheet(d)
         }
         dialog.setOnShowListener {
             dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
