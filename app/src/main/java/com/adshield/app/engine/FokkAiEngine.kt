@@ -1032,6 +1032,9 @@ object FokkAiEngine {
                     val relevantPageContext = selectRelevantPageContext(cleanContext, userQuery, 8500)
                     append("\nPage Content:\n$relevantPageContext\n")
                 }
+                if (pageHost.contains("youtube.com", ignoreCase = true) || pageHost.contains("youtu.be", ignoreCase = true)) {
+                    append("\nVIDEO TAKEAWAYS: When summarizing or answering about this video, skip sponsor/filler fluff, give up to 5 crisp bullet takeaways, and include exact [MM:SS] timestamps inline whenever chapters or transcript timestamps appear in Page Content.\n")
+                }
             } else {
                 append("CONTEXT: The user is asking an open-domain web / knowledge question.\n\n")
             }
@@ -1058,6 +1061,7 @@ object FokkAiEngine {
             }
             append("\nOUTPUT STRUCTURE & CITATION RULES:\n")
             append("- Direct Natural Lead: Start immediately from the first word in clean, natural prose—NEVER start with robotic labels like 'Confirmed:', 'Verdict:', 'Status:', or 'Answer:'. Silently interpret obvious user typos naturally without defensive scare quotes, and never repeat the exact same breakdown both as a prose summary and again as a bullet list. For comparisons, give a concise natural takeaway + clean Markdown Table (`| Metric | A | B |`) + brief key differences.\n")
+            append("- Honest Buying / Product Reviews: When asked whether to buy something, for pros/cons, or 'is X worth it', give a straight no-hype 1-sentence bottom line followed by clean **Pros**, **Cons**, and **The Catch** (real-world complaints, battery/hardware issues, or hidden fees confirmed in LIVE WEB SOURCES) — never sound like a brochure.\n")
             append("- Lists & Recommendations: Pick 5–8 specific real items directly (never bare publisher headlines) organized by subheading as `- **Title (Year):** 1-2 crisp sentences` with verified cast/platform; full soundtracks list all official tracks when asked.\n")
             append("- Multi-Source Cross-Check: Carefully read and compare ALL LIVE WEB SOURCES and Page Content; resolve relative months accurately against `$fullDateTimeStr` (e.g. 'January' from Dec 2026 means upcoming Jan 2027); never echo internal headers like `Page Content`.\n")
             if (externalSources.isEmpty()) {

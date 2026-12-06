@@ -17613,6 +17613,36 @@ open class MediaHubActivity : AppCompatActivity() {
                             ssb.setSpan(clickableSpan, start, end, flags)
                         }
                     }
+                    // Turn [MM:SS] or [H:MM:SS] video timestamps into subtle clickable jump links when on a video page
+                    val activeHostLower = activeTab?.url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
+                    if (activeHostLower.contains("youtube.com") || activeHostLower.contains("youtu.be")) {
+                        val tsMatcher = Regex("""\[(\d{1,2}:)?(\d{1,2}):(\d{2})\]""").findAll(ssb.toString())
+                        for (m in tsMatcher) {
+                            val h = m.groupValues[1].trimEnd(':').toIntOrNull() ?: 0
+                            val min = m.groupValues[2].toIntOrNull() ?: 0
+                            val sec = m.groupValues[3].toIntOrNull() ?: 0
+                            if (min < 60 && sec < 60) {
+                                val totalSeconds = h * 3600 + min * 60 + sec
+                                val label = m.value
+                                val tsSpan = object : ClickableSpan() {
+                                    override fun onClick(widget: View) {
+                                        activeWebView?.evaluateJavascript(
+                                            "(function(){var v=document.querySelector('video');if(v){v.currentTime=$totalSeconds;v.play();}})();",
+                                            null
+                                        )
+                                        sheetDialog.dismiss()
+                                        Toast.makeText(this@MediaHubActivity, "Jumped to $label", Toast.LENGTH_SHORT).show()
+                                    }
+                                    override fun updateDrawState(ds: TextPaint) {
+                                        ds.color = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                                        ds.isUnderlineText = false
+                                        ds.isFakeBoldText = true
+                                    }
+                                }
+                                ssb.setSpan(tsSpan, m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            }
+                        }
+                    }
                     return ssb
                 }
 
