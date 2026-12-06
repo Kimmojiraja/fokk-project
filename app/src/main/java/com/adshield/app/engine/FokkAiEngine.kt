@@ -528,9 +528,23 @@ object FokkAiEngine {
     /**
      * Cleans chain-of-thought scratchpad notes and think blocks from LLM output.
      */
+    private val repetitionLoopRegex = Regex("""(\b[\w'-]{2,}(?:\s+[\w'-]{2,}){0,4})(?:\s+\1){5,}\s*$""", RegexOption.IGNORE_CASE)
+
+    private fun hasDegenerateRepetitionLoop(text: CharSequence): Boolean {
+        if (text.length < 48) return false
+        val tail = text.substring(maxOf(0, text.length - 320))
+        return repetitionLoopRegex.containsMatchIn(tail)
+    }
+
+    private fun stripDegenerateRepetitionLoop(text: String): String {
+        if (text.length < 48) return text
+        return text.replace(repetitionLoopRegex, "$1").trim()
+    }
+
     fun sanitizeLlmOutput(raw: String): String {
         if (raw.isBlank()) return ""
-        var s = raw.replace(Regex("(?s)<think>.*?</think>"), "")
+        var s = stripDegenerateRepetitionLoop(raw)
+        s = s.replace(Regex("(?s)<think>.*?</think>"), "")
         s = s.replace(Regex("(?is)^(\\*\\*)?thinking process:?(\\*\\*)?.*?\n\n"), "")
         s = s.replace(Regex("(?is)^(\\*\\*)?here('s| is) a thinking process:?(\\*\\*)?.*?\n\n"), "")
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
@@ -1624,6 +1638,8 @@ object FokkAiEngine {
                 put("model", model)
                 put("max_tokens", 4096)
                 put("temperature", 0.18)
+                put("frequency_penalty", 0.35)
+                put("presence_penalty", 0.2)
                 if (useStream) put("stream", true)
                 if (isOpenRouter && disableReasoning) {
                     put("reasoning", JSONObject().put("max_tokens", 0))
@@ -1672,6 +1688,12 @@ object FokkAiEngine {
                                 val piece = delta.optString("content", "")
                                 if (piece.isNotEmpty() && piece != "null") {
                                     acc.append(piece)
+                                    if (hasDegenerateRepetitionLoop(acc)) {
+                                        val cleaned = stripDegenerateRepetitionLoop(acc.toString())
+                                        acc.clear()
+                                        if (cleaned.length >= 40) acc.append(cleaned)
+                                        break
+                                    }
                                     emitStreamPreview(acc.toString(), onPartialText)
                                 }
                             }
