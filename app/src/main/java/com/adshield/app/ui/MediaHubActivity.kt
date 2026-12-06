@@ -22169,6 +22169,9 @@ open class MediaHubActivity : AppCompatActivity() {
         pendingLocationPermission?.let { it.callback.invoke(it.origin, false, false) }
         pendingLocationPermission = null
         mainHandler.removeCallbacks(filteredCountFlushRunnable)
+        mainHandler.removeCallbacksAndMessages(null)
+        videoControlsHandler.removeCallbacksAndMessages(null)
+        pinnedMatchHandler.removeCallbacksAndMessages(null)
         flushFilteredRequestCounts()
         runCatching { activeBottomSheetDialog?.dismiss() }
         activeBottomSheetDialog = null

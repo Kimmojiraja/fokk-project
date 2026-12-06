@@ -91,7 +91,7 @@ class FokkMediaPlaybackService : Service() {
             } catch (e: Exception) {}
         } else {
             try {
-                if (wakeLock?.isHeld == false) wakeLock?.acquire()
+                if (wakeLock?.isHeld == false) wakeLock?.acquire(2 * 60 * 60 * 1000L)
             } catch (e: Exception) {}
         }
 
