@@ -17639,7 +17639,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         ds.isFakeBoldText = true
                                     }
                                 }
-                                ssb.setSpan(tsSpan, m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                ssb.setSpan(tsSpan, m.range.first, m.range.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                             }
                         }
                     }
