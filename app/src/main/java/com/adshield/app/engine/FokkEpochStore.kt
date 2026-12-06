@@ -17,7 +17,8 @@ data class EpochSnapshot(
     val wordCount: Int,
     val contentHash: String,
     val capturedAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val imageUrls: String = ""
 )
 
 data class EpochMonitor(
@@ -59,7 +60,8 @@ class FokkEpochStore private constructor(context: Context) :
                 word_count INTEGER NOT NULL DEFAULT 0,
                 content_hash TEXT NOT NULL,
                 captured_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL
+                updated_at INTEGER NOT NULL,
+                image_urls TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -107,8 +109,16 @@ class FokkEpochStore private constructor(context: Context) :
         }
     }
 
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        runCatching {
+            db.execSQL("ALTER TABLE epoch_snapshots ADD COLUMN image_urls TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         onCreate(db)
+        onOpen(db)
     }
 
     fun saveSnapshot(
@@ -116,14 +126,20 @@ class FokkEpochStore private constructor(context: Context) :
         title: String,
         cleanText: String,
         isPrivateTab: Boolean,
-        isPro: Boolean
+        isPro: Boolean,
+        imageUrls: String = ""
     ): Boolean {
         if (isPrivateTab || !shouldIndexUrl(url, title)) return false
-        val normalizedText = cleanText.replace(Regex("\\s+"), " ").trim()
+        val normalizedText = cleanText
+            .replace("\r\n", "\n")
+            .replace(Regex("[ \\t]+"), " ")
+            .replace(Regex(" *\\n *"), "\n")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
         if (normalizedText.length < 120) return false
 
         val trimmedText = if (normalizedText.length > 40_000) normalizedText.substring(0, 40_000) else normalizedText
-        val wordCount = trimmedText.split(' ').count { it.isNotBlank() }
+        val wordCount = trimmedText.split(Regex("\\s+")).count { it.isNotBlank() }
         val domain = extractDomain(url)
         val safeTitle = title.trim().ifBlank { domain }
         val hash = sha256(trimmedText)
@@ -141,6 +157,7 @@ class FokkEpochStore private constructor(context: Context) :
                 put("word_count", wordCount)
                 put("content_hash", hash)
                 put("updated_at", now)
+                if (imageUrls.isNotBlank()) put("image_urls", imageUrls.take(1500))
             }
             val rowId: Long
             if (existingId != null) {
@@ -173,7 +190,7 @@ class FokkEpochStore private constructor(context: Context) :
         val db = readableDatabase
         val out = mutableListOf<EpochSnapshot>()
         db.rawQuery(
-            "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at FROM epoch_snapshots ORDER BY updated_at DESC LIMIT ?",
+            "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at, COALESCE(image_urls, '') FROM epoch_snapshots ORDER BY updated_at DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             while (c.moveToNext()) {
@@ -198,7 +215,7 @@ class FokkEpochStore private constructor(context: Context) :
                     val list = mutableListOf<EpochSnapshot>()
                     db.rawQuery(
                         """
-                        SELECT s.id, s.url, s.domain, s.title, s.clean_text, s.word_count, s.content_hash, s.captured_at, s.updated_at
+                        SELECT s.id, s.url, s.domain, s.title, s.clean_text, s.word_count, s.content_hash, s.captured_at, s.updated_at, COALESCE(s.image_urls, '')
                         FROM epoch_snapshots s
                         JOIN $ftsTableName f ON s.id = f.rowid
                         WHERE $ftsTableName MATCH ?
@@ -218,7 +235,7 @@ class FokkEpochStore private constructor(context: Context) :
         val like = "%$clean%"
         val out = mutableListOf<EpochSnapshot>()
         db.rawQuery(
-            "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at FROM epoch_snapshots WHERE title LIKE ? OR domain LIKE ? OR clean_text LIKE ? ORDER BY updated_at DESC LIMIT ?",
+            "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at, COALESCE(image_urls, '') FROM epoch_snapshots WHERE title LIKE ? OR domain LIKE ? OR clean_text LIKE ? ORDER BY updated_at DESC LIMIT ?",
             arrayOf(like, like, like, limit.toString())
         ).use { c ->
             while (c.moveToNext()) out.add(readSnapshotCursor(c))
@@ -366,7 +383,8 @@ class FokkEpochStore private constructor(context: Context) :
         wordCount = c.getInt(5),
         contentHash = c.getString(6),
         capturedAt = c.getLong(7),
-        updatedAt = c.getLong(8)
+        updatedAt = c.getLong(8),
+        imageUrls = if (c.columnCount > 9) c.getString(9).orEmpty() else ""
     )
 
     private fun shouldIndexUrl(url: String, title: String): Boolean {

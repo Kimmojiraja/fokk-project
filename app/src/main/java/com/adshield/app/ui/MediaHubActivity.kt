@@ -13272,6 +13272,57 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
+    private val epochLogoCache = object : android.util.LruCache<String, Bitmap>(64) {}
+
+    private fun createEpochSourceLogoView(domain: String, sizeDp: Int = 22): ImageView {
+        val d = resources.displayMetrics.density
+        val px = (sizeDp * d).toInt()
+        val iv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                marginEnd = (8 * d).toInt()
+            }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isAppInLightMode()) "#E2E8F0" else "#1E293B"))
+            }
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+        }
+        val cleanDomain = domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        val cached = epochLogoCache.get(cleanDomain)
+        if (cached != null && !cached.isRecycled) {
+            iv.setImageBitmap(cached)
+            return iv
+        }
+        if (cleanDomain.isNotBlank() && cleanDomain != "web") {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bmp = runCatching {
+                    val iconUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(cleanDomain)}&sz=64"
+                    val conn = (java.net.URL(iconUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                    }
+                    val decoded = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                    conn.disconnect()
+                    decoded
+                }.getOrNull()
+                if (bmp != null && !bmp.isRecycled) {
+                    epochLogoCache.put(cleanDomain, bmp)
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) iv.setImageBitmap(bmp)
+                    }
+                }
+            }
+        }
+        return iv
+    }
+
     private fun scheduleEpochSnapshotCapture(view: WebView, pageUrl: String) {
         if (isHomePageUrl(pageUrl)) return
         val isPrivate = tabs.firstOrNull { it.webView == view }?.isPrivate == true
@@ -13299,15 +13350,51 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             }
-            view.evaluateJavascript(
-                "(function(){try{var a=document.querySelector('article,main,[role=main]')||document.body;return a?(a.innerText||'').slice(0,40000):'';}catch(e){return '';}})()"
-            ) { raw ->
-                val text = runCatching {
+            val extractJs = """
+                (function(){
+                    try {
+                        var root = document.querySelector('article, main, [role="main"]') || document.body;
+                        var blocks = [];
+                        if (root) {
+                            var nodes = root.querySelectorAll('h1, h2, h3, p, li, blockquote');
+                            for (var i = 0; i < nodes.length && blocks.length < 160; i++) {
+                                var n = nodes[i];
+                                if (n.closest && n.closest('nav, header, footer, aside, [role="navigation"]')) continue;
+                                var t = (n.innerText || '').replace(/\s+/g, ' ').trim();
+                                if (t.length < 18 && !/^h[1-3]$/i.test(n.tagName)) continue;
+                                if (blocks.length === 0 || blocks[blocks.length - 1] !== t) blocks.push(t);
+                            }
+                        }
+                        var txt = blocks.length >= 2 ? blocks.join('\n\n') : (root ? (root.innerText || '') : '');
+                        txt = txt.slice(0, 40000);
+                        var imgs = [];
+                        var og = document.querySelector('meta[property="og:image"], meta[name="twitter:image"]');
+                        var ogSrc = og ? (og.getAttribute('content') || '').trim() : '';
+                        if (ogSrc.indexOf('http') === 0 && !/\.svg(\?|$)/i.test(ogSrc)) imgs.push(ogSrc);
+                        if (root) {
+                            var imNodes = root.querySelectorAll('img');
+                            for (var j = 0; j < imNodes.length && imgs.length < 3; j++) {
+                                var im = imNodes[j];
+                                var s = (im.currentSrc || im.src || '').trim();
+                                if (s.indexOf('http') === 0 && !/\.svg(\?|$)|pixel|tracker|logo|icon/i.test(s) && (im.naturalWidth || 0) >= 220 && (im.naturalHeight || 0) >= 120 && imgs.indexOf(s) === -1) {
+                                    imgs.push(s);
+                                }
+                            }
+                        }
+                        return JSON.stringify({ text: txt, images: imgs.join('|') });
+                    } catch(e) { return ''; }
+                })()
+            """.trimIndent()
+            view.evaluateJavascript(extractJs) { raw ->
+                val jsonStr = runCatching {
                     if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
                 }.getOrDefault("")
+                val obj = runCatching { org.json.JSONObject(jsonStr) }.getOrNull()
+                val text = obj?.optString("text", "").orEmpty()
+                val images = obj?.optString("images", "").orEmpty()
                 if (text.length >= 120) {
                     lifecycleScope.launch(Dispatchers.IO) {
-                        store.saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro)
+                        store.saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro, imageUrls = images)
                     }
                 }
             }
@@ -13541,6 +13628,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = android.view.Gravity.CENTER_VERTICAL
                         }
+                        topRow.addView(createEpochSourceLogoView(mon.domain, 20))
                         topRow.addView(TextView(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             text = mon.title
@@ -13641,7 +13729,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 })
                             }
                         }
-                        row.addView(TextView(this).apply {
+                        val snapTop = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = android.view.Gravity.CENTER_VERTICAL
+                        }
+                        snapTop.addView(createEpochSourceLogoView(snap.domain, 20))
+                        snapTop.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             text = snap.title
                             setTextColor(titleCol)
                             textSize = 14f
@@ -13649,8 +13743,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         })
+                        row.addView(snapTop)
                         row.addView(TextView(this).apply {
-                            text = snap.cleanText.take(140)
+                            text = snap.cleanText.replace("\n", " ").take(140)
                             setTextColor(subCol)
                             textSize = 12f
                             maxLines = 2
@@ -13955,13 +14050,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun launchFokkAiWithEpochSnapshot(snap: com.adshield.app.engine.EpochSnapshot) {
         lastAiPageContext = "Saved Page: ${snap.title} (${snap.url})\n\n${snap.cleanText.take(12_000)}"
+        val firstImg = snap.imageUrls.split('|').firstOrNull { it.startsWith("http") }.orEmpty()
         val introJson = org.json.JSONObject().apply {
             put("title", snap.title)
+            put("url", snap.url)
             put("source", snap.domain)
             put("sourceHost", snap.domain)
             put("readingTime", "${kotlin.math.max(1, snap.wordCount / 200)} min read")
             put("wordCount", snap.wordCount)
-            put("executiveSummary", snap.cleanText.take(450))
+            put("extractedContext", snap.cleanText.take(12_000))
+            if (firstImg.isNotBlank()) put("leadImage", firstImg)
+            put("executiveSummary", snap.cleanText.replace("\n", " ").take(450))
             put("bullets", org.json.JSONArray())
             put("metrics", org.json.JSONArray())
             put("followUpQuestions", org.json.JSONArray().apply {
@@ -14001,9 +14100,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.TOP
+            gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(10))
         }
+        topRow.addView(createEpochSourceLogoView(snap.domain, 28))
         val titleBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -14047,16 +14147,84 @@ open class MediaHubActivity : AppCompatActivity() {
             setBackgroundColor(strokeCol)
         })
 
+        val contentBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val snapImgs = snap.imageUrls.split('|').map { it.trim() }.filter { it.startsWith("http") }.take(3)
+        if (snapImgs.isNotEmpty()) {
+            val imgRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, 0, dp(12))
+            }
+            val imgScroll = android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(imgRow)
+            }
+            contentBox.addView(imgScroll)
+            snapImgs.forEach { imgUrl ->
+                val iv = ImageView(this).apply {
+                    val w = if (snapImgs.size == 1) (resources.displayMetrics.widthPixels - dp(40)) else dp(220)
+                    val h = if (snapImgs.size == 1) dp(170) else dp(135)
+                    layoutParams = LinearLayout.LayoutParams(w, h).apply { marginEnd = dp(10) }
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(pillCol)
+                        cornerRadius = 12f * d
+                    }
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: View, outline: android.graphics.Outline) {
+                            outline.setRoundRect(0, 0, view.width, view.height, 12f * d)
+                        }
+                    }
+                }
+                imgRow.addView(iv)
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val bmp = runCatching {
+                        val c = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 3000; readTimeout = 3000
+                            setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                        }
+                        val b = c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                        c.disconnect()
+                        b
+                    }.getOrNull()
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed && bmp != null && !bmp.isRecycled) {
+                            iv.setImageBitmap(bmp)
+                        } else if (!isFinishing && !isDestroyed && bmp == null) {
+                            iv.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+        }
+        val paragraphs = snap.cleanText.take(15000)
+            .split(Regex("\\n{2,}|(?<=\\.)\\s+(?=[A-Z])"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val groupedParas = if (snap.cleanText.contains("\n\n")) {
+            snap.cleanText.take(15000).split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotBlank() }
+        } else {
+            paragraphs.chunked(3).map { it.joinToString(" ") }
+        }
+        groupedParas.forEach { para ->
+            val isHeading = para.length < 75 && !para.endsWith(".") && !para.endsWith("!") && !para.endsWith("?")
+            contentBox.addView(TextView(this@MediaHubActivity).apply {
+                text = para
+                setTextColor(if (isHeading) titleCol else bodyCol)
+                textSize = if (isHeading) 15.5f else 14.2f
+                if (isHeading) setTypeface(null, Typeface.BOLD)
+                setLineSpacing(5f * d, 1f)
+                setPadding(0, if (isHeading) dp(6) else 0, 0, dp(10))
+            })
+        }
+
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
                 bottomMargin = dp(12)
             }
-            addView(TextView(this@MediaHubActivity).apply {
-                text = snap.cleanText.take(15000)
-                setTextColor(bodyCol)
-                textSize = 14f
-                setLineSpacing(5f * d, 1f)
-            })
+            addView(contentBox)
         }
         root.addView(scroll)
 
