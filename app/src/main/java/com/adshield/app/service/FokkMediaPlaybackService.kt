@@ -70,6 +70,7 @@ class FokkMediaPlaybackService : Service() {
         super.onCreate()
         val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FokkShield:ForegroundMediaWakeLock")
+        wakeLock?.setReferenceCounted(false)
         try {
             wakeLock?.acquire(2 * 60 * 60 * 1000L)
         } catch (e: Exception) {}
@@ -91,7 +92,7 @@ class FokkMediaPlaybackService : Service() {
             } catch (e: Exception) {}
         } else {
             try {
-                if (wakeLock?.isHeld == false) wakeLock?.acquire(2 * 60 * 60 * 1000L)
+                wakeLock?.acquire(2 * 60 * 60 * 1000L)
             } catch (e: Exception) {}
         }
 

@@ -1292,6 +1292,9 @@
         setInterval(function() {
             if (!document.hidden) scrubYouTubeSponsored();
         }, 1200);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) scrubYouTubeSponsored();
+        }, { passive: true });
         window.addEventListener('yt-navigate-start', scrubYouTubeSponsored, { capture: true, passive: true });
         window.addEventListener('yt-navigate-finish', scrubYouTubeSponsored, { capture: true, passive: true });
         window.addEventListener('yt-page-data-updated', scrubYouTubeSponsored, { capture: true, passive: true });
@@ -2363,6 +2366,9 @@
 
         setInterval(scanVideos, 3000);
         setTimeout(scanVideos, 1200);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) scanVideos();
+        }, { passive: true });
     })();
 
     // =========================================================================
