@@ -1032,6 +1032,7 @@ object FokkSearchAggregator {
                                 ageHours in 0..24 -> 110   // BUG FIX: was -6..24, negative hours (future-dated articles) are not "fresh"
                                 ageHours <= 72 -> 75
                                 ageHours <= 24 * 7 -> 35
+                                (isNewsIntent || isLiveTodayIntent) && ageHours > 24 * 180 -> -180
                                 isNewsIntent && ageHours > 24 * 21 -> -60
                                 else -> 0
                             }
