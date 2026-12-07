@@ -108,7 +108,7 @@ object FokkSearchAggregator {
         "sportslens.com", "footballtransfers.com", "givemesport.com", "sportsmole.co.uk",
         "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",
         "dailycannon.com", "footballinsider247.com", "ghanasoccernet.com", "soccersouls.com",
-        "tribuna.com", "fabrizio-romano-fan.com",
+        "tribuna.com", "fabrizio-romano-fan.com", "esportport.com", "kickscore.com", "vitalfootball.co.uk",
         // Gossip & tabloid clickbait
         "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "dailymail.co.uk",
         "mirror.co.uk", "ok.co.uk", "heatworld.com", "tmz.com",
