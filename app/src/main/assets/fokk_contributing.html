@@ -521,47 +521,70 @@ function luhnMod16(str) {
 function validateFokkKey(raw) {
   if (!raw || typeof raw !== 'string') return false;
   const key = raw.trim().toUpperCase();
-
-  const uuidPattern = /^[A-Z0-9]{8}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{12}$/;
-  if (uuidPattern.test(key)) return true;
-
-  const blockPattern = /^[A-Z0-9]{4,6}-[A-Z0-9]{4,6}-[A-Z0-9]{4,6}(-[A-Z0-9]{4,6})?$/;
-  if (blockPattern.test(key)) return true;
-
-  const pattern = /^FOKK-PRO-([A-Z0-9]{4,})-([A-Z0-9]{4,})-([A-Z0-9]{4,})$/;
-  if (pattern.test(key)) {
-    const parts = key.split('-');
-    const payload = parts.slice(2).join('');
-    return luhnMod16(payload);
-  }
-
-  if (/^[A-Z0-9]{16,48}$/.test(key)) return true;
-  return false;
+  return /^FOKK-PRO-[A-Z0-9]{4}(?:-[A-Z0-9]{4}){2,3}$/.test(key) || /^[A-Z0-9\-]{12,48}$/.test(key);
 }
 
 (function() {
-  const isPro = localStorage.getItem('fokk_pro_status') === 'active';
   const input = document.getElementById('proKeyInput');
   const btn = document.getElementById('btnActivateKey');
+  const statusEl = document.getElementById('activationStatus');
 
-  if (isPro) {
+  function applyStatus(st) {
+    const isActive = !!(st && st.active && st.licenseKey);
     if (input) {
-      input.value = localStorage.getItem('fokk_pro_key') || 'FOKK-PRO-ACTIVE';
-      input.disabled = true;
+      input.value = isActive ? st.licenseKey : '';
+      input.disabled = isActive;
     }
     if (btn) {
-      btn.textContent = 'Deactivate';
-      btn.style.color = '#EF4444';
-      btn.style.borderColor = 'rgba(239,68,68,0.4)';
+      btn.disabled = false;
+      btn.textContent = isActive ? 'Deactivate' : 'Activate';
+      btn.style.color = isActive ? '#EF4444' : '';
+      btn.style.borderColor = isActive ? 'rgba(239,68,68,0.4)' : '';
+    }
+    if (statusEl && isActive && st.expiresAt) {
+      const exp = new Date(st.expiresAt).toLocaleDateString();
+      statusEl.className = 'activation-status success';
+      statusEl.textContent = 'Pro active (' + (st.activeDevices || 1) + '/' + (st.maxDevices || 2) + ' devices) · Expires ' + exp;
     }
   }
 
+  let initialStatus = null;
+  if (window.FokkShieldBridge && typeof window.FokkShieldBridge.getProLicenseStatus === 'function') {
+    try { initialStatus = JSON.parse(window.FokkShieldBridge.getProLicenseStatus()); } catch (e) {}
+  }
+  if (!initialStatus && localStorage.getItem('fokk_pro_status') === 'active') {
+    initialStatus = { active: true, licenseKey: localStorage.getItem('fokk_pro_key') || 'FOKK-PRO-ACTIVE' };
+  }
+  applyStatus(initialStatus);
+
+  window.__fokkLicenseResult = function(res) {
+    if (!statusEl) return;
+    if (res && res.active) {
+      localStorage.setItem('fokk_pro_status', 'active');
+      localStorage.setItem('fokk_pro_key', res.licenseKey || '');
+      statusEl.className = 'activation-status success';
+      statusEl.textContent = res.message || 'Pro License Validated & Activated!';
+      applyStatus(res);
+    } else {
+      localStorage.removeItem('fokk_pro_status');
+      localStorage.removeItem('fokk_pro_key');
+      if (btn) { btn.disabled = false; btn.textContent = 'Activate'; }
+      if (input) input.disabled = false;
+      statusEl.className = res && res.message === 'Device deactivated.' ? 'activation-status' : 'activation-status error';
+      statusEl.textContent = (res && res.message) || 'Could not activate license key.';
+    }
+  };
+
   if (btn) {
     btn.onclick = () => {
-      const currentlyPro = localStorage.getItem('fokk_pro_status') === 'active';
-      const statusEl = document.getElementById('activationStatus');
-
+      const currentlyPro = input && input.disabled;
       if (currentlyPro) {
+        if (window.FokkShieldBridge && typeof window.FokkShieldBridge.deactivateProLicense === 'function') {
+          btn.disabled = true;
+          btn.textContent = 'Removing...';
+          window.FokkShieldBridge.deactivateProLicense();
+          return;
+        }
         localStorage.removeItem('fokk_pro_status');
         localStorage.removeItem('fokk_pro_key');
         location.reload();
@@ -579,6 +602,15 @@ function validateFokkKey(raw) {
       if (!validateFokkKey(normalised)) {
         statusEl.className = 'activation-status error';
         statusEl.textContent = 'Invalid license key format. Please check your key.';
+        return;
+      }
+
+      if (window.FokkShieldBridge && typeof window.FokkShieldBridge.activateProLicense === 'function') {
+        btn.disabled = true;
+        btn.textContent = 'Checking...';
+        statusEl.className = 'activation-status';
+        statusEl.textContent = 'Verifying license key...';
+        window.FokkShieldBridge.activateProLicense(normalised);
         return;
       }
 
