@@ -2934,6 +2934,55 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun getProLicenseStatus(): String {
+            val st = com.adshield.app.engine.FokkLicenseManager.getStatus(activity)
+            return org.json.JSONObject().apply {
+                put("active", st.active)
+                put("licenseKey", st.licenseKey)
+                put("plan", st.plan)
+                put("expiresAt", st.expiresAt)
+                put("activeDevices", st.activeDevices)
+                put("maxDevices", st.maxDevices)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun activateProLicense(rawKey: String) {
+            activity.lifecycleScope.launch {
+                val res = com.adshield.app.engine.FokkLicenseManager.activateKey(activity, rawKey)
+                val payload = org.json.JSONObject().apply {
+                    put("active", res.active)
+                    put("licenseKey", res.licenseKey)
+                    put("plan", res.plan)
+                    put("expiresAt", res.expiresAt)
+                    put("activeDevices", res.activeDevices)
+                    put("maxDevices", res.maxDevices)
+                    put("message", res.message)
+                }.toString()
+                activity.activeWebView?.evaluateJavascript(
+                    "if (typeof window.__fokkLicenseResult === 'function') window.__fokkLicenseResult($payload);",
+                    null
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun deactivateProLicense() {
+            activity.lifecycleScope.launch {
+                val res = com.adshield.app.engine.FokkLicenseManager.deactivateCurrentDevice(activity)
+                val payload = org.json.JSONObject().apply {
+                    put("active", false)
+                    put("licenseKey", "")
+                    put("message", res.message)
+                }.toString()
+                activity.activeWebView?.evaluateJavascript(
+                    "if (typeof window.__fokkLicenseResult === 'function') window.__fokkLicenseResult($payload);",
+                    null
+                )
+            }
+        }
+
+        @JavascriptInterface
         fun startVoiceSearch() {
             activity.runOnUiThread {
                 activity.startVoiceSearch()
