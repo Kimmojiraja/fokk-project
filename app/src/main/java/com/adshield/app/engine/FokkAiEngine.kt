@@ -962,6 +962,25 @@ object FokkAiEngine {
         return selectedIndices.sorted().joinToString("\n\n") { chunks[it] }.take(maxChars)
     }
 
+    private val ADULT_HOST_KEYWORDS = listOf(
+        "pornhub", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "tube8",
+        "spankbang", "brazzers", "onlyfans", "chaturbate", "stripchat", "bongacams",
+        "livejasmin", "cam4", "myfreecams", "eporner", "tnaflix", "drtuber",
+        "beeg", "motherless", "rule34", "nhentai", "hentai", "javhd", "missav",
+        "porn", "xxx"
+    )
+
+    fun isAdultDomainOrUrl(host: String, url: String = ""): Boolean {
+        val h = host.trim().lowercase(Locale.ROOT)
+        val u = url.trim().lowercase(Locale.ROOT)
+        return ADULT_HOST_KEYWORDS.any { kw -> h.contains(kw) || u.contains("://$kw.") || u.contains(".$kw.") }
+    }
+
+    private fun isExplicitNsfwPrompt(query: String): Boolean {
+        return Regex("""\b(porn|nsfw|erotica|smut|hentai|sex\s+story|explicit\s+sex|nude\s+pic|nudes)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(query)
+    }
+
     private const val FREE_DAILY_AI_LIMIT = 20
     private const val PRO_DAILY_AI_LIMIT = 150
 
@@ -1063,7 +1082,7 @@ object FokkAiEngine {
             append("2. FACTUAL & EPISTEMIC GROUNDING:\n")
             append("   - Never fabricate or cross-contaminate dates, prices, statistics, penalties, scores, quotes, awards, filmographies, or URLs between different clubs, people, or seasons (e.g., never attach one entity's points deduction or prior-season stats to another), and NEVER merge or alter proper nouns/person/player names across sentences—use only exact full names confirmed in LIVE WEB SOURCES. Missing table cells use `—`.\n")
             append("   - Breaking news/rumors/accidents/deaths: NEVER assume an unconfirmed event happened unless LIVE WEB SOURCES confirm it; otherwise state upfront \"There are no verified news reports or official sources confirming this claim.\" Distinguish Confirmed Fact vs Reported Claim (with outlet + date) vs Rumour/Speculation (never convert rumours into confirmed facts). Never apply that breaking-news refusal to classic/established films, books, science, or history named in the query, page context, or memory.\n")
-            append("   - Sports & Live Data: Current European football/NBA season is $currentSeasonStr (based on $fullDateTimeStr). When asked about 'this season' or 'the current season', ALWAYS treat $currentSeasonStr as the active current season—never call a prior season current or contradict yourself. For cricket/IPL auctions, transfers, retentions, and franchise updates (e.g., IPL 2027), strictly separate the upcoming season/auction from prior completed seasons—lead with the latest retentions, player trades/transfers, released players, and remaining purse from LIVE WEB SOURCES, and NEVER invent or blend player names. Only cite numeric match scores literally present in `[FactDB]` or `[News]`. Compare every `[Published: ...]` date against `$fullDateTimeStr`; lead with the newest reporting and never treat a today-only scoreboard as proof no future fixture exists. Social posts alleging VAR/referee complaints do not establish unstated fouls/players/scores.\n")
+            append("   - Sports & Live Data: Current European football/NBA season is $currentSeasonStr (based on $fullDateTimeStr). When asked about 'this season' or 'the current season', ALWAYS treat $currentSeasonStr as the active current season—never call a prior season current or contradict yourself. STALE TRANSFER/ROSTER GUARD: Before listing any player as an upcoming transfer target or naming their current club/team, verify the source's `[Published: ...]` date against `$fullDateTimeStr`—NEVER copy outdated 2024/2025 club labels or old transfer rumours (e.g., claiming an already-transferred player is still at their former club or a future target). For cricket/IPL auctions, transfers, retentions, and franchise updates (e.g., IPL 2027), strictly separate the upcoming season/auction from prior completed seasons—lead with the latest retentions, player trades/transfers, released players, and remaining purse from LIVE WEB SOURCES, and NEVER invent or blend player names. Only cite numeric match scores literally present in `[FactDB]` or `[News]`. Compare every `[Published: ...]` date against `$fullDateTimeStr`; lead with the newest reporting and never treat a today-only scoreboard as proof no future fixture exists. Social posts alleging VAR/referee complaints do not establish unstated fouls/players/scores.\n")
             append("   - Lyrics, Quotes & Discographies (STRICT): NEVER invent, reconstruct, or fabricate song lyrics inside quotes (`\"...\"`), fake song acronyms, fake track titles, wrong featured artists, or wrong release years from memory—summarize song themes if verbatim lyrics aren't in context, and list ONLY verified real tracks by that exact artist.\n")
             append("   - Location Privacy: If asked 'my city/near me/here' with no named place, state you don't track location and ask which city to check.\n")
             append("3. ENTITY & CONTEXT DISAMBIGUATION:\n")
@@ -1124,6 +1143,12 @@ object FokkAiEngine {
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        if (isAdultDomainOrUrl(pageHost, pageUrl)) {
+            return@withContext Pair("Ask AI page analysis is unavailable on adult sites.", emptyList())
+        }
+        if (isExplicitNsfwPrompt(userQuery)) {
+            return@withContext Pair("Fokk AI cannot generate or summarize sexually explicit content.", emptyList())
+        }
         checkAndConsumeDailyAiQuota(context)?.let { limitMsg ->
             return@withContext Pair(limitMsg, emptyList())
         }
