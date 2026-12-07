@@ -12271,12 +12271,25 @@ open class MediaHubActivity : AppCompatActivity() {
             applyLightThemeToSheet(b.root, sheetDialog)
         }
 
+        val licStatus = com.adshield.app.engine.FokkLicenseManager.getStatus(this)
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         b.switchProActivation.isChecked = isPro
         b.textProStatusHeader.text = if (isPro) "Fokk Pro Active" else "Fokk Pro Inactive"
-        b.textProStatusSub.text = if (isPro) "Fokk Veil Pro active" else "Standard routing active"
+        b.textProStatusSub.text = when {
+            licStatus.active && licStatus.expiresAt > 0L -> {
+                val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
+                "Active (${licStatus.activeDevices}/${licStatus.maxDevices} devices) · Expires $exp"
+            }
+            isPro -> "Beta Pro active"
+            else -> "Standard free mode active"
+        }
 
         b.switchProActivation.setOnCheckedChangeListener { _, isChecked ->
+            if (com.adshield.app.engine.FokkLicenseManager.REQUIRE_PAID_PRO_LICENSE && isChecked && !licStatus.active) {
+                b.switchProActivation.isChecked = false
+                showLicenseActivationDialog(sheetDialog)
+                return@setOnCheckedChangeListener
+            }
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
             com.adshield.app.engine.FokkTunnelEngine.isProMode = isChecked
             if (!isChecked) {
@@ -12292,9 +12305,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             b.textProStatusHeader.text = if (isChecked) "Fokk Pro Active" else "Fokk Pro Inactive"
-            b.textProStatusSub.text = if (isChecked) "All Pro AI, Mesh & Media features active" else "Standard free mode active"
+            b.textProStatusSub.text = if (isChecked) "All Pro AI & Epoch features active" else "Standard free mode active"
             val msg = if (isChecked) "Fokk Pro Activated" else "Switched to Standard Free Mode"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+
+        b.textProStatusSub.setOnClickListener {
+            showLicenseActivationDialog(sheetDialog)
         }
 
         b.btnSelectProCountry.setOnClickListener {
@@ -12312,6 +12329,50 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnDoneProSheet.setOnClickListener { sheetDialog.dismiss() }
 
         sheetDialog.show()
+    }
+
+    private fun showLicenseActivationDialog(parentSheet: BottomSheetDialog? = null) {
+        val status = com.adshield.app.engine.FokkLicenseManager.getStatus(this)
+        val input = android.widget.EditText(this).apply {
+            hint = "FOKK-PRO-XXXX-XXXX-XXXX-XXXX"
+            setText(status.licenseKey)
+            setSingleLine(true)
+            setPadding(48, 32, 48, 32)
+        }
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Fokk Pro License Key")
+            .setMessage(
+                if (status.active && status.expiresAt > 0L) {
+                    val exp = android.text.format.DateFormat.format("MMM d, yyyy", status.expiresAt)
+                    "Active (${status.activeDevices}/${status.maxDevices} devices) · Expires $exp\nEach Pro key supports up to 2 devices."
+                } else {
+                    "Enter your FOKK-PRO key (supports up to 2 devices)."
+                }
+            )
+            .setView(input)
+            .setPositiveButton("Activate") { _, _ ->
+                val rawKey = input.text?.toString().orEmpty().trim()
+                lifecycleScope.launch {
+                    val res = com.adshield.app.engine.FokkLicenseManager.activateKey(this@MediaHubActivity, rawKey)
+                    Toast.makeText(this@MediaHubActivity, res.message, Toast.LENGTH_LONG).show()
+                    if (res.active) {
+                        parentSheet?.dismiss()
+                        showVpnProDialog()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+        if (status.licenseKey.isNotBlank()) {
+            builder.setNeutralButton("Deactivate Device") { _, _ ->
+                lifecycleScope.launch {
+                    val res = com.adshield.app.engine.FokkLicenseManager.deactivateCurrentDevice(this@MediaHubActivity)
+                    Toast.makeText(this@MediaHubActivity, res.message, Toast.LENGTH_SHORT).show()
+                    parentSheet?.dismiss()
+                    showVpnProDialog()
+                }
+            }
+        }
+        builder.show()
     }
 
     private fun getVpnRouteFingerprint(): String {
@@ -21863,6 +21924,9 @@ open class MediaHubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.adshield.app.engine.FokkLicenseManager.verifyIfDue(this@MediaHubActivity)
+        }
         updateMeshStatusNotification()
         updateGhostModeNotification()
         pinnedMatchRunnable?.let {

@@ -5,3 +5,7 @@ compatibility_flags = ["nodejs_compat"]
 
 [placement]
 mode = "smart"
+
+[[kv_namespaces]]
+binding = "FOKK_LICENSES"
+id = "006c5023622349f39a687468ffd4c0f1"
