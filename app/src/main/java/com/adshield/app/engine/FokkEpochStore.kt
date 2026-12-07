@@ -391,6 +391,7 @@ class FokkEpochStore private constructor(context: Context) :
         val lower = url.lowercase(Locale.ROOT)
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
         if (lower.contains("localhost") || lower.contains("127.0.0.1")) return false
+        if (FokkAiEngine.isAdultDomainOrUrl(extractDomain(url), url)) return false
         val sensitive = listOf("/login", "/signin", "/auth", "/checkout", "/payment", "/otp", "/banking")
         if (sensitive.any { lower.contains(it) }) return false
         if (title.lowercase(Locale.ROOT).contains("sign in")) return false

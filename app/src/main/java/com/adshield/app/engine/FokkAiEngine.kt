@@ -962,6 +962,25 @@ object FokkAiEngine {
         return selectedIndices.sorted().joinToString("\n\n") { chunks[it] }.take(maxChars)
     }
 
+    private val ADULT_HOST_KEYWORDS = listOf(
+        "pornhub", "xvideos", "xnxx", "xhamster", "redtube", "youporn", "tube8",
+        "spankbang", "brazzers", "onlyfans", "chaturbate", "stripchat", "bongacams",
+        "livejasmin", "cam4", "myfreecams", "eporner", "tnaflix", "drtuber",
+        "beeg", "motherless", "rule34", "nhentai", "hentai", "javhd", "missav",
+        "porn", "xxx"
+    )
+
+    fun isAdultDomainOrUrl(host: String, url: String = ""): Boolean {
+        val h = host.trim().lowercase(Locale.ROOT)
+        val u = url.trim().lowercase(Locale.ROOT)
+        return ADULT_HOST_KEYWORDS.any { kw -> h.contains(kw) || u.contains("://$kw.") || u.contains(".$kw.") }
+    }
+
+    private fun isExplicitNsfwPrompt(query: String): Boolean {
+        return Regex("""\b(porn|nsfw|erotica|smut|hentai|sex\s+story|explicit\s+sex|nude\s+pic|nudes)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(query)
+    }
+
     private const val FREE_DAILY_AI_LIMIT = 20
     private const val PRO_DAILY_AI_LIMIT = 150
 
@@ -1124,6 +1143,12 @@ object FokkAiEngine {
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        if (isAdultDomainOrUrl(pageHost, pageUrl)) {
+            return@withContext Pair("Ask AI page analysis is unavailable on adult sites.", emptyList())
+        }
+        if (isExplicitNsfwPrompt(userQuery)) {
+            return@withContext Pair("Fokk AI cannot generate or summarize sexually explicit content.", emptyList())
+        }
         checkAndConsumeDailyAiQuota(context)?.let { limitMsg ->
             return@withContext Pair(limitMsg, emptyList())
         }
