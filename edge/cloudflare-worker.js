@@ -198,8 +198,9 @@ async function handleLicenseRequest(request, url, env) {
     if (!env.ADMIN_SECRET || auth !== env.ADMIN_SECRET) {
       return jsonResp({ error: 'Unauthorized' }, 401);
     }
-    const plan = (body.plan || 'monthly').toLowerCase();
-    const durationDays = Number(body.durationDays) || (plan === 'yearly' ? 365 : plan === 'lifetime' ? 36500 : 30);
+    const rawPlan = String(body.plan || 'monthly').trim().toLowerCase();
+    const plan = (rawPlan === 'yearly' || rawPlan === 'annual') ? 'yearly' : 'monthly';
+    const durationDays = Number(body.durationDays) || (plan === 'yearly' ? 365 : 30);
     const maxDevices = Number(body.maxDevices) || 2;
     const key = (body.licenseKey || generateLicenseKey()).trim().toUpperCase();
     const now = Date.now();
