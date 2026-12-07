@@ -6,13 +6,6 @@ compatibility_flags = ["nodejs_compat"]
 [placement]
 mode = "smart"
 
-# To enable Pro license key storage (2-device lock + auto-expiration):
-# 1. Run: npx wrangler kv:namespace create FOKK_LICENSES
-# 2. Uncomment below and paste your KV namespace id:
-# [[kv_namespaces]]
-# binding = "FOKK_LICENSES"
-# id = "YOUR_KV_NAMESPACE_ID"
-#
-# 3. Set secrets via Wrangler:
-#    npx wrangler secret put ADMIN_SECRET
-#    npx wrangler secret put LICENSE_SIGNING_SECRET
+[[kv_namespaces]]
+binding = "FOKK_LICENSES"
+id = "006c5023622349f39a687468ffd4c0f1"
