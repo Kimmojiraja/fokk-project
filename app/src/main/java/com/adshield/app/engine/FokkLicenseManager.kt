@@ -21,7 +21,7 @@ object FokkLicenseManager {
     /**
      * Flip to `true` when exiting Beta and deploying your Cloudflare Worker `FOKK_LICENSES` KV.
      */
-    const val REQUIRE_PAID_PRO_LICENSE = false
+    const val REQUIRE_PAID_PRO_LICENSE = true
 
     private const val PREFS_LICENSE = "fokk_pro_license_prefs"
     private const val KEY_LICENSE = "license_key"
