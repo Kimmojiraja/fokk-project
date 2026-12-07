@@ -135,6 +135,158 @@ export default {
       }
     }
 
+    // 4. Fokk Pro License Management (2-Device Lock + Auto-Expiration)
+    if (url.pathname.startsWith('/license/')) {
+      return handleLicenseRequest(request, url, env);
+    }
+
     return new Response('Fokk Oblivious Edge Gateway Ready', { status: 200 });
   }
 };
+
+function jsonResp(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store'
+    }
+  });
+}
+
+async function signLicensePayload(secret, payload) {
+  if (!secret) return '';
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
+  return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function generateLicenseKey() {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+  return `FOKK-PRO-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+}
+
+async function handleLicenseRequest(request, url, env) {
+  if (request.method !== 'POST') {
+    return jsonResp({ error: 'Method not allowed' }, 405);
+  }
+  const kv = env.FOKK_LICENSES;
+  if (!kv) {
+    return jsonResp({ error: 'License store (FOKK_LICENSES KV) not configured' }, 503);
+  }
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch (_) {
+    return jsonResp({ error: 'Invalid JSON body' }, 400);
+  }
+
+  // Admin-only: issue or revoke a key (called by payment webhook or owner script)
+  if (url.pathname === '/license/issue') {
+    const auth = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!env.ADMIN_SECRET || auth !== env.ADMIN_SECRET) {
+      return jsonResp({ error: 'Unauthorized' }, 401);
+    }
+    const plan = (body.plan || 'monthly').toLowerCase();
+    const durationDays = Number(body.durationDays) || (plan === 'yearly' ? 365 : plan === 'lifetime' ? 36500 : 30);
+    const maxDevices = Number(body.maxDevices) || 2;
+    const key = (body.licenseKey || generateLicenseKey()).trim().toUpperCase();
+    const now = Date.now();
+    const record = {
+      key,
+      plan,
+      maxDevices,
+      devices: [],
+      revoked: false,
+      createdAt: now,
+      expiresAt: now + durationDays * 24 * 60 * 60 * 1000
+    };
+    await kv.put(`lic:${key}`, JSON.stringify(record));
+    return jsonResp({ ok: true, licenseKey: key, plan, maxDevices, expiresAt: record.expiresAt });
+  }
+
+  if (url.pathname === '/license/revoke') {
+    const auth = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!env.ADMIN_SECRET || auth !== env.ADMIN_SECRET) {
+      return jsonResp({ error: 'Unauthorized' }, 401);
+    }
+    const key = String(body.licenseKey || '').trim().toUpperCase();
+    if (!key) return jsonResp({ error: 'licenseKey required' }, 400);
+    const raw = await kv.get(`lic:${key}`);
+    if (!raw) return jsonResp({ error: 'Key not found' }, 404);
+    const rec = JSON.parse(raw);
+    rec.revoked = true;
+    await kv.put(`lic:${key}`, JSON.stringify(rec));
+    return jsonResp({ ok: true, revoked: true });
+  }
+
+  const key = String(body.licenseKey || '').trim().toUpperCase();
+  const deviceId = String(body.deviceId || '').trim();
+  if (!key || !deviceId) {
+    return jsonResp({ error: 'licenseKey and deviceId are required' }, 400);
+  }
+
+  const raw = await kv.get(`lic:${key}`);
+  if (!raw) {
+    return jsonResp({ active: false, error: 'Invalid license key' }, 404);
+  }
+
+  const rec = JSON.parse(raw);
+  const now = Date.now();
+  if (rec.revoked) {
+    return jsonResp({ active: false, error: 'License key has been revoked' }, 403);
+  }
+  if (rec.expiresAt && now > rec.expiresAt) {
+    return jsonResp({ active: false, expired: true, expiresAt: rec.expiresAt, error: 'License key has expired' }, 403);
+  }
+
+  const maxDevices = rec.maxDevices || 2;
+  const devices = Array.isArray(rec.devices) ? rec.devices : [];
+
+  if (url.pathname === '/license/deactivate') {
+    rec.devices = devices.filter(d => d !== deviceId);
+    await kv.put(`lic:${key}`, JSON.stringify(rec));
+    return jsonResp({ ok: true, active: false, activeDevices: rec.devices.length, maxDevices });
+  }
+
+  if (url.pathname === '/license/activate') {
+    if (!devices.includes(deviceId)) {
+      if (devices.length >= maxDevices) {
+        return jsonResp({
+          active: false,
+          error: `This Pro key is already active on ${maxDevices} devices. Deactivate an old device first.`
+        }, 403);
+      }
+      devices.push(deviceId);
+      rec.devices = devices;
+      await kv.put(`lic:${key}`, JSON.stringify(rec));
+    }
+  } else if (url.pathname === '/license/verify') {
+    if (!devices.includes(deviceId)) {
+      return jsonResp({ active: false, error: 'Device not bound to this license key' }, 403);
+    }
+  } else {
+    return jsonResp({ error: 'Unknown license endpoint' }, 404);
+  }
+
+  const signature = await signLicensePayload(env.LICENSE_SIGNING_SECRET, `${key}:${deviceId}:${rec.expiresAt}`);
+  return jsonResp({
+    active: true,
+    plan: rec.plan || 'monthly',
+    expiresAt: rec.expiresAt,
+    maxDevices,
+    activeDevices: devices.length,
+    signature
+  });
+}

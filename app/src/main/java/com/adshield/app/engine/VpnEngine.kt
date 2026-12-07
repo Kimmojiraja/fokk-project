@@ -251,9 +251,7 @@ object VpnEngine {
     }
 
     fun isProModeEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
-        // Default true during Beta so beta users can test all Fokk Pro features
-        return prefs.getBoolean(KEY_PRO_MODE, true)
+        return FokkLicenseManager.isProEnabled(context)
     }
 
     fun setProModeEnabled(context: Context, enabled: Boolean) {
