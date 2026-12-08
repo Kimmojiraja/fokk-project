@@ -1250,12 +1250,13 @@
     function scrubYouTubeSponsored() {
         if (!window.location.hostname.includes('youtube.com')) return;
 
-        // 1. Direct YouTube ad containers
+        // 1. Direct YouTube ad containers (cosmetic only)
         document.querySelectorAll(
             'ytd-ad-slot-renderer, ytm-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ' +
             'ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-web-renderer, ' +
-            'ytm-companion-ad-renderer, ytd-banner-promo-renderer, ytd-promoted-video-renderer, ' +
-            'ytd-statement-banner-renderer, ytd-primetime-promo-renderer'
+            'ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytd-banner-promo-renderer, ' +
+            'ytd-promoted-video-renderer, ytd-statement-banner-renderer, ytd-primetime-promo-renderer, ' +
+            'ytd-merch-shelf-renderer, .ytp-ad-overlay-container, .ytp-ad-text-overlay, .ytp-ad-image-overlay'
         ).forEach(function(el) {
             try {
                 const card = el.closest('ytd-rich-item-renderer, ytd-video-renderer, ytm-item-section-renderer, ytm-video-with-context-renderer, ytd-rich-section-renderer') || el;

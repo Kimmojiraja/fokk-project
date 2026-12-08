@@ -5016,14 +5016,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
                     return createBlockedResourceResponse(reqUrlLower)
                 }
-                if (com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
-                    com.adshield.app.engine.FokkEpochPulse.isBloatMediaUrl(reqUrlLower) &&
-                    pageHostLower != "youtube.com" && pageHostLower?.endsWith(".youtube.com") != true) {
-                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
-                    return createBlockedResourceResponse(reqUrlLower)
-                }
-                com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = false)
-
                 val isCrossSiteRequest = pageHost != null && !isSameSite(pageHost, host)
                 if (isCrossSiteRequest) recordThirdPartyRequest(view, host)
 
@@ -5050,16 +5042,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     urlStr.contains("/key=") ||
                     urlStr.contains("mime=video") ||
                     urlStr.contains("mime=audio") ||
+                    urlStr.contains("mime=") ||
                     mediaExtensions.any { ext ->
                         cleanUrlPath.endsWith(ext) || cleanUrlPath.contains("$ext/")
                     } ||
                     urlStr.contains(".m3u8") ||
                     urlStr.contains(".mpd") ||
                     urlStr.contains(".mp4") ||
+                    urlStr.contains(".webm") ||
                     urlStr.contains(".m4s") ||
                     urlStr.contains(".fmp4") ||
+                    urlStr.contains(".ts?") ||
                     cleanUrlPath.contains("/hls/") ||
-                    cleanUrlPath.contains("/dash/")
+                    cleanUrlPath.contains("/dash/") ||
+                    cleanUrlPath.contains("/manifest") ||
+                    cleanUrlPath.contains("/playlist") ||
+                    cleanUrlPath.contains("/chunk")
+
+                if (isCrossSiteRequest && !isMediaRequest &&
+                    com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
+                    com.adshield.app.engine.FokkEpochPulse.isBloatMediaUrl(reqUrlLower) &&
+                    pageHostLower != "youtube.com" && pageHostLower?.endsWith(".youtube.com") != true) {
+                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
+                    return createBlockedResourceResponse(reqUrlLower)
+                }
 
                 // Social apps are tightly coupled SPAs. Allow core social infrastructure & feeds,
                 // but block known third-party ad networks, telemetry trackers, and ad pixels.
@@ -5123,12 +5129,21 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isYouTubePage) {
                     val isYtAdUrl = urlStr.contains("/pagead/") ||
                         urlStr.contains("/api/stats/ads") ||
+                        urlStr.contains("/ptracking") ||
+                        urlStr.contains("/pcs/activeview") ||
+                        urlStr.contains("adcontext=") ||
+                        urlStr.contains("adformat=") ||
                         urlStr.contains("ad_break") ||
                         urlStr.contains("get_midroll_info") ||
                         urlStr.contains("doubleclick.net") ||
                         urlStr.contains("googlesyndication.com") ||
                         urlStr.contains("googleadservices.com") ||
-                        urlStr.contains("adservice.google.")
+                        urlStr.contains("adservice.google.") ||
+                        urlStr.contains("2mdn.net") ||
+                        urlStr.contains("innovid.com") ||
+                        urlStr.contains("moatads.com") ||
+                        urlStr.contains("fwmrm.net") ||
+                        urlStr.contains("freewheel.tv")
                     if (isYtAdUrl && !isMediaRequest) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
@@ -5157,16 +5172,27 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("chaturbate")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
                     hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
+                    hostLower == "phncdn.com" || hostLower.endsWith(".phncdn.com") ||
+                    hostLower == "xvideos-cdn.com" || hostLower.endsWith(".xvideos-cdn.com") ||
+                    hostLower == "xnxx-cdn.com" || hostLower.endsWith(".xnxx-cdn.com") ||
+                    hostLower == "sb-cd.com" || hostLower.endsWith(".sb-cd.com") ||
+                    hostLower == "vcdn.space" || hostLower.endsWith(".vcdn.space") ||
                     hostLower == "cdn77.org" || hostLower.endsWith(".cdn77.org") ||
                     hostLower == "b-cdn.net" || hostLower.endsWith(".b-cdn.net") ||
                     hostLower == "gcdn.co" || hostLower.endsWith(".gcdn.co") ||
                     hostLower == "hwcdn.net" || hostLower.endsWith(".hwcdn.net") ||
+                    hostLower == "fastly.net" || hostLower.endsWith(".fastly.net") ||
+                    hostLower == "akamaihd.net" || hostLower.endsWith(".akamaihd.net") ||
+                    hostLower == "cloudfront.net" || hostLower.endsWith(".cloudfront.net") ||
                     hostLower == "cloudflarestream.com" || hostLower.endsWith(".cloudflarestream.com") ||
                     hostLower == "videodelivery.net" || hostLower.endsWith(".videodelivery.net")
                 val isVideoCdnMedia = isKnownVideoCdnHost &&
-                    !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
+                    !cleanUrlPath.endsWith(".gif") &&
                     !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
+                    !urlStr.contains("popup") && !urlStr.contains("popunder") &&
                     !hostLower.startsWith("ip186269007.")
+                val isSameSitePlayerAsset = !isCrossSiteRequest && !isAdScript &&
+                    (urlStr.contains("/video") || urlStr.contains("/stream") || urlStr.contains("/hls") || urlStr.contains("/dash") || urlStr.contains("/api/") || urlStr.contains("/x-api"))
                 val isVastOrPrerollPath = urlStr.contains("/vast?") ||
                     urlStr.contains("/vast/") ||
                     urlStr.endsWith("/vast") ||
@@ -5181,7 +5207,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // Streaming media infrastructure & actual video/audio streams bypass:
-                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia) {
+                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia || isSameSitePlayerAsset) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -27249,9 +27275,9 @@ open class MediaHubActivity : AppCompatActivity() {
             "video.media.yql.yahoo.com", "yvp.yahoo.com", "sports.yahoo.com",
             "vidgyor.com", "playstream.media", "htmedia.in",
             "turner.com", "turner.io", "warnermediacdn.com", "warnermedia.com", "cdn.turner.com",
-            "fwmrm.net", "freewheel.tv", "cnn.com", "cnn.io", "bleacherreport.net",
-            "connatix.com", "cnevids.com", "anvato.net", "kaltura.com",
-            "sendtonews.com", "ex.co", "playwire.com", "brid.tv", "videoelephant.com"
+            "cnn.com", "cnn.io", "bleacherreport.net",
+            "cnevids.com", "anvato.net", "kaltura.com",
+            "sendtonews.com", "ex.co", "brid.tv", "videoelephant.com"
         )
         private val IPV4_ADDRESS_REGEX = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
         // Includes India suffixes from the Mozilla Public Suffix List snapshot dated 2026-10-28
