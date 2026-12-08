@@ -1399,10 +1399,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
-        }
         return results
     }
 
@@ -1458,10 +1454,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1608,10 +1600,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
-        }
         return results
     }
 
@@ -1651,10 +1639,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1733,10 +1717,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
-        }
         return results
     }
 
@@ -1800,10 +1780,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1971,10 +1947,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
-        }
         return results
     }
 
@@ -2063,10 +2035,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -2443,10 +2411,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
-        }
         return results
     }
 
@@ -2493,10 +2457,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -2609,10 +2569,6 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
-        }
-        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
-        if (freshOnly && results.size < 2) {
-            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
