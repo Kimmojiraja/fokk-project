@@ -713,10 +713,10 @@ object FokkSearchAggregator {
             .containsMatchIn(qLowerCheck)
         val isUpdateSeekingQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(qLowerCheck)
-        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|news|latest)\b""")
+        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
             .containsMatchIn(qLowerCheck)
         val isPopularOrEvergreenQuery = Regex("""\b(popular|famous|best|top|greatest|legend|history|meaning|lyrics|recommend|movies?|songs?)\b""")
-            .containsMatchIn(qLowerCheck) && !Regex("""\b(breaking|score|scores|match|weather|price|stock|news|latest)\b""").containsMatchIn(qLowerCheck)
+            .containsMatchIn(qLowerCheck) && !Regex("""\b(breaking|score|scores|match|weather|price|stock|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|2026|2027)\b""").containsMatchIn(qLowerCheck)
         // A current social post is a request for current context even when the user's short
         // follow-up does not repeat words such as "latest" or "today".
         val isCurrentSocialPost = isSocialDomain(pageHost) && Regex("""\b(?:today|yesterday|hour|hours|min|minutes|just now)\b""", RegexOption.IGNORE_CASE)
@@ -1040,6 +1040,16 @@ object FokkSearchAggregator {
                     }
                     if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
                         recencyBoost = 15
+                    }
+                }
+                if ((isNewsIntent || isLiveTodayIntent) && !isHistoricalQuery) {
+                    val mentionsOldYear = Regex("""\b202[0-5]\b""").containsMatchIn("$haystack $normUrl")
+                    val mentionsCurrentOrFutureYear = Regex("""\b202[6-9]\b""").containsMatchIn("$haystack $normUrl")
+                    if (mentionsOldYear && !mentionsCurrentOrFutureYear) {
+                        score -= 120
+                    }
+                    if (src.timestamp.isBlank() && src.sourceType != "FACT_DB") {
+                        score -= 35
                     }
                 }
                 score += recencyBoost

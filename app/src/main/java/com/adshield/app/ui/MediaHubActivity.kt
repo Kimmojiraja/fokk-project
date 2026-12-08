@@ -466,6 +466,88 @@ open class MediaHubActivity : AppCompatActivity() {
     private var backgroundMediaKeepAlive: Runnable? = null
     private var backgroundPlaybackArmed = false
     private var backgroundNoMediaTicks = 0
+    private var pausedByAudioFocusLoss = false
+    private var audioFocusSilentTicks = 0
+    private var audioFocusRequestObj: android.media.AudioFocusRequest? = null
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        mainHandler.post {
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_LOSS,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    if ((backgroundPlaybackArmed || isMediaPlaying) && !pausedByAudioFocusLoss) {
+                        pausedByAudioFocusLoss = true
+                        audioFocusSilentTicks = 0
+                        activeWebView?.evaluateJavascript(
+                            "if (typeof window.__fokk_pauseForFocusLoss === 'function') window.__fokk_pauseForFocusLoss();",
+                            null
+                        )
+                        updateMediaSessionPlaybackState(isPlaying = false)
+                        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+                        if (prefs.getBoolean("fokk_background_audio", true)) {
+                            com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
+                        }
+                    }
+                }
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (pausedByAudioFocusLoss) {
+                        resumeFromAudioFocusLoss()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun requestAppAudioFocus() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = audioFocusRequestObj ?: android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setOnAudioFocusChangeListener(audioFocusListener)
+                    .build().also { audioFocusRequestObj = it }
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            }
+        }
+    }
+
+    private fun abandonAppAudioFocus() {
+        runCatching {
+            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequestObj?.let { am.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(audioFocusListener)
+            }
+        }
+    }
+
+    private fun resumeFromAudioFocusLoss() {
+        if (!pausedByAudioFocusLoss || isDestroyed || isFinishing) return
+        pausedByAudioFocusLoss = false
+        audioFocusSilentTicks = 0
+        requestAppAudioFocus()
+        activeWebView?.evaluateJavascript(
+            "if (typeof window.__fokk_resumeFromFocusGain === 'function') window.__fokk_resumeFromFocusGain();",
+            null
+        )
+        updateMediaSessionPlaybackState(isPlaying = true)
+        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        if (prefs.getBoolean("fokk_background_audio", true)) {
+            com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
+        }
+    }
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var pendingWebPermission: PendingWebPermission? = null
     private var pendingLocationPermission: PendingLocationPermission? = null
@@ -5016,14 +5098,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
                     return createBlockedResourceResponse(reqUrlLower)
                 }
-                if (com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
-                    com.adshield.app.engine.FokkEpochPulse.isBloatMediaUrl(reqUrlLower) &&
-                    pageHostLower != "youtube.com" && pageHostLower?.endsWith(".youtube.com") != true) {
-                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
-                    return createBlockedResourceResponse(reqUrlLower)
-                }
-                com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = false)
-
                 val isCrossSiteRequest = pageHost != null && !isSameSite(pageHost, host)
                 if (isCrossSiteRequest) recordThirdPartyRequest(view, host)
 
@@ -5050,16 +5124,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     urlStr.contains("/key=") ||
                     urlStr.contains("mime=video") ||
                     urlStr.contains("mime=audio") ||
+                    urlStr.contains("mime=") ||
                     mediaExtensions.any { ext ->
                         cleanUrlPath.endsWith(ext) || cleanUrlPath.contains("$ext/")
                     } ||
                     urlStr.contains(".m3u8") ||
                     urlStr.contains(".mpd") ||
                     urlStr.contains(".mp4") ||
+                    urlStr.contains(".webm") ||
                     urlStr.contains(".m4s") ||
                     urlStr.contains(".fmp4") ||
+                    urlStr.contains(".ts?") ||
                     cleanUrlPath.contains("/hls/") ||
-                    cleanUrlPath.contains("/dash/")
+                    cleanUrlPath.contains("/dash/") ||
+                    cleanUrlPath.contains("/manifest") ||
+                    cleanUrlPath.contains("/playlist") ||
+                    cleanUrlPath.contains("/chunk")
+
+                if (isCrossSiteRequest && !isMediaRequest &&
+                    com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
+                    com.adshield.app.engine.FokkEpochPulse.isBloatMediaUrl(reqUrlLower) &&
+                    pageHostLower != "youtube.com" && pageHostLower?.endsWith(".youtube.com") != true) {
+                    com.adshield.app.engine.FokkEpochPulse.recordConnection(pageHostLower, hostLower, reqUrlLower, blocked = true)
+                    return createBlockedResourceResponse(reqUrlLower)
+                }
 
                 // Social apps are tightly coupled SPAs. Allow core social infrastructure & feeds,
                 // but block known third-party ad networks, telemetry trackers, and ad pixels.
@@ -5123,12 +5211,21 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isYouTubePage) {
                     val isYtAdUrl = urlStr.contains("/pagead/") ||
                         urlStr.contains("/api/stats/ads") ||
+                        urlStr.contains("/ptracking") ||
+                        urlStr.contains("/pcs/activeview") ||
+                        urlStr.contains("adcontext=") ||
+                        urlStr.contains("adformat=") ||
                         urlStr.contains("ad_break") ||
                         urlStr.contains("get_midroll_info") ||
                         urlStr.contains("doubleclick.net") ||
                         urlStr.contains("googlesyndication.com") ||
                         urlStr.contains("googleadservices.com") ||
-                        urlStr.contains("adservice.google.")
+                        urlStr.contains("adservice.google.") ||
+                        urlStr.contains("2mdn.net") ||
+                        urlStr.contains("innovid.com") ||
+                        urlStr.contains("moatads.com") ||
+                        urlStr.contains("fwmrm.net") ||
+                        urlStr.contains("freewheel.tv")
                     if (isYtAdUrl && !isMediaRequest) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
@@ -5157,16 +5254,27 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("chaturbate")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
                     hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
+                    hostLower == "phncdn.com" || hostLower.endsWith(".phncdn.com") ||
+                    hostLower == "xvideos-cdn.com" || hostLower.endsWith(".xvideos-cdn.com") ||
+                    hostLower == "xnxx-cdn.com" || hostLower.endsWith(".xnxx-cdn.com") ||
+                    hostLower == "sb-cd.com" || hostLower.endsWith(".sb-cd.com") ||
+                    hostLower == "vcdn.space" || hostLower.endsWith(".vcdn.space") ||
                     hostLower == "cdn77.org" || hostLower.endsWith(".cdn77.org") ||
                     hostLower == "b-cdn.net" || hostLower.endsWith(".b-cdn.net") ||
                     hostLower == "gcdn.co" || hostLower.endsWith(".gcdn.co") ||
                     hostLower == "hwcdn.net" || hostLower.endsWith(".hwcdn.net") ||
+                    hostLower == "fastly.net" || hostLower.endsWith(".fastly.net") ||
+                    hostLower == "akamaihd.net" || hostLower.endsWith(".akamaihd.net") ||
+                    hostLower == "cloudfront.net" || hostLower.endsWith(".cloudfront.net") ||
                     hostLower == "cloudflarestream.com" || hostLower.endsWith(".cloudflarestream.com") ||
                     hostLower == "videodelivery.net" || hostLower.endsWith(".videodelivery.net")
                 val isVideoCdnMedia = isKnownVideoCdnHost &&
-                    !cleanUrlPath.endsWith(".js") && !cleanUrlPath.endsWith(".gif") &&
+                    !cleanUrlPath.endsWith(".gif") &&
                     !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
+                    !urlStr.contains("popup") && !urlStr.contains("popunder") &&
                     !hostLower.startsWith("ip186269007.")
+                val isSameSitePlayerAsset = !isCrossSiteRequest && !isAdScript &&
+                    (urlStr.contains("/video") || urlStr.contains("/stream") || urlStr.contains("/hls") || urlStr.contains("/dash") || urlStr.contains("/api/") || urlStr.contains("/x-api"))
                 val isVastOrPrerollPath = urlStr.contains("/vast?") ||
                     urlStr.contains("/vast/") ||
                     urlStr.endsWith("/vast") ||
@@ -5181,7 +5289,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // Streaming media infrastructure & actual video/audio streams bypass:
-                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia) {
+                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia || isSameSitePlayerAsset) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -22083,14 +22191,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         backgroundPlaybackArmed = true
         backgroundNoMediaTicks = 0
+        pausedByAudioFocusLoss = false
+        audioFocusSilentTicks = 0
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
-        try {
-            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            @Suppress("DEPRECATION")
-            am?.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-        } catch (_: Exception) {}
+        requestAppAudioFocus()
         val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
         com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
         webView?.let { wv ->
@@ -22103,9 +22209,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else {
                         window.__fokk_is_background = true;
                     }
-                    if (typeof window.__fokk_prepareBackgroundPlayback === 'function') {
-                        window.__fokk_prepareBackgroundPlayback();
-                    }
                 })();""".trimIndent(),
                 null
             )
@@ -22117,13 +22220,26 @@ open class MediaHubActivity : AppCompatActivity() {
                         backgroundMediaKeepAlive = null
                         return
                     }
+                    if (pausedByAudioFocusLoss) {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        if (am?.isMusicActive == true) {
+                            audioFocusSilentTicks = 0
+                        } else {
+                            audioFocusSilentTicks += 1
+                            if (audioFocusSilentTicks >= 2) {
+                                resumeFromAudioFocusLoss()
+                            }
+                        }
+                        mainHandler.postDelayed(this, 1_500L)
+                        return
+                    }
                     activeWebView?.evaluateJavascript(
                         "typeof window.__fokk_prepareBackgroundPlayback === 'function' ? window.__fokk_prepareBackgroundPlayback() : true;"
                     ) { result ->
                         if (result == "false") {
                             backgroundNoMediaTicks += 1
                             // Allow ~12s grace period for playlist track transitions / buffering
-                            if (backgroundNoMediaTicks >= 8) {
+                            if (backgroundNoMediaTicks >= 4) {
                                 backgroundPlaybackArmed = false
                                 isMediaPlaying = false
                                 hasActiveVideo = false
@@ -22132,6 +22248,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback();",
                                     null
                                 )
+                                abandonAppAudioFocus()
                                 updateMediaSessionPlaybackState(isPlaying = false)
                                 com.adshield.app.service.FokkMediaPlaybackService.stop(this@MediaHubActivity)
                                 if (mediaWakeLock?.isHeld == true) runCatching { mediaWakeLock?.release() }
@@ -22140,15 +22257,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             backgroundNoMediaTicks = 0
                         }
                     }
-                    activeWebView?.let { wv ->
-                        wv.onResume()
-                        wv.resumeTimers()
-                    }
-                    mainHandler.postDelayed(this, 1_500L)
+                    // Avoid calling wv.onResume() every tick — repeated onResume() causes 0.3s-0.5s audio stutters
+                    mainHandler.postDelayed(this, 3_000L)
                 }
             }
             backgroundMediaKeepAlive = heartbeat
-            mainHandler.postDelayed(heartbeat, 1_500L)
+            mainHandler.postDelayed(heartbeat, 3_000L)
         }
     }
 
@@ -22214,17 +22328,13 @@ open class MediaHubActivity : AppCompatActivity() {
             activeWebView?.onResume()
             return
         }
-        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
+        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed) && !pausedByAudioFocusLoss) {
             activeWebView?.onResume()
             activeWebView?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
-            try {
-                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                @Suppress("DEPRECATION")
-                am?.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-            } catch (e: Exception) {}
+            requestAppAudioFocus()
         }
         CookieManager.getInstance().flush()
     }
@@ -22233,8 +22343,7 @@ open class MediaHubActivity : AppCompatActivity() {
         super.onStop()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
-        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed)) {
-            armWebMediaForBackground()
+        if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed) && !pausedByAudioFocusLoss) {
             activeWebView?.onResume()
             activeWebView?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
@@ -22556,6 +22665,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (mediaWakeLock?.isHeld == true) {
             try { mediaWakeLock?.release() } catch (e: Exception) {}
         }
+        abandonAppAudioFocus()
         try { mediaSession?.release() } catch (e: Exception) {}
         mediaSession = null
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
@@ -22944,7 +23054,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
             extractAndApplyMediaArtwork(host)
-        } else {
+        } else if (!pausedByAudioFocusLoss) {
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -23129,16 +23239,22 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun toggleMediaPlayPause(forcePlay: Boolean = false, forcePause: Boolean = false) {
         val shouldPlay = if (forcePlay) true else if (forcePause) false else !isMediaPlaying
         if (shouldPlay) {
+            pausedByAudioFocusLoss = false
+            audioFocusSilentTicks = 0
+            requestAppAudioFocus()
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video, audio'); if (v) v.play(); }", null
             )
         } else {
             // A deliberate pause from the media notification must remove the
             // background resume guard before the page's pause event is delivered.
+            pausedByAudioFocusLoss = false
+            audioFocusSilentTicks = 0
             backgroundPlaybackArmed = false
             backgroundNoMediaTicks = 0
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
+            abandonAppAudioFocus()
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback(); if (typeof window.__fokk_mediaPause === 'function') { window.__fokk_mediaPause(); } else { var v = document.querySelector('video'); if (v) v.pause(); }", null
             )
@@ -27249,9 +27365,9 @@ open class MediaHubActivity : AppCompatActivity() {
             "video.media.yql.yahoo.com", "yvp.yahoo.com", "sports.yahoo.com",
             "vidgyor.com", "playstream.media", "htmedia.in",
             "turner.com", "turner.io", "warnermediacdn.com", "warnermedia.com", "cdn.turner.com",
-            "fwmrm.net", "freewheel.tv", "cnn.com", "cnn.io", "bleacherreport.net",
-            "connatix.com", "cnevids.com", "anvato.net", "kaltura.com",
-            "sendtonews.com", "ex.co", "playwire.com", "brid.tv", "videoelephant.com"
+            "cnn.com", "cnn.io", "bleacherreport.net",
+            "cnevids.com", "anvato.net", "kaltura.com",
+            "sendtonews.com", "ex.co", "brid.tv", "videoelephant.com"
         )
         private val IPV4_ADDRESS_REGEX = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
         // Includes India suffixes from the Mozilla Public Suffix List snapshot dated 2026-10-28
