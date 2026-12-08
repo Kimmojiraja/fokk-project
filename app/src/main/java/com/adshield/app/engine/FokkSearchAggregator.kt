@@ -622,7 +622,7 @@ object FokkSearchAggregator {
         // 1. Cleaned natural question query (e.g. "who is the cm of tamil nadu")
         val cleanedOneLine = cleaned.replace(Regex("""\s+"""), " ").trim()
         if (cleanedOneLine.isNotBlank()) {
-            variants.add(cleanedOneLine.take(100))
+            variants.add(cleanedOneLine.take(240))
         }
 
         // 2. Acronym expansion variant (e.g. "Who are other GKs of Arsenal" -> "Who are other goalkeepers of Arsenal")
@@ -642,7 +642,7 @@ object FokkSearchAggregator {
             val expandedQuery = expandedWords.joinToString(" ").replace(Regex("""\s+"""), " ").trim()
             if (expandedQuery.isNotBlank() && !variants.contains(expandedQuery)) {
                 // Priority variant placed first for news/search lookups
-                variants.add(0, expandedQuery.take(100))
+                variants.add(0, expandedQuery.take(240))
             }
         }
 
@@ -851,34 +851,34 @@ object FokkSearchAggregator {
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
             val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
-                async { fetchGoogleNewsHeadlines(qLower, max = 8) }
+                async { fetchGoogleNewsHeadlines(qLower, max = 12) }
             } else null
-            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
-                async { fetchGoogleNews(q, max = 5) }
+            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+                async { fetchGoogleNews(q, max = 10) }
             }
-            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
-                async { fetchBingNews(q, max = 5) }
+            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+                async { fetchBingNews(q, max = 10) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList()) }
             val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
                 async { runCatching { fetchItunesCatalogSource(cleanQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
                     Regex("""\b(price|battery|camera|specs|benchmark|performance)\b""").containsMatchIn(qLower) -> "specs price review"
                     else -> "stats overview"
                 }
-                comparisonEntities.take(3).mapIndexed { idx, entity ->
+                comparisonEntities.take(4).mapIndexed { idx, entity ->
                     entity to async {
                         kotlinx.coroutines.delay((idx + 1) * 140L)
-                        fetchDuckDuckGoHtml("$entity $contextHint", max = 3, freshOnly = isLiveTodayIntent)
+                        fetchDuckDuckGoHtml("$entity $contextHint", max = 5, freshOnly = isLiveTodayIntent)
                     }
                 }
             } else emptyList()
-            val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
+            val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 5) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
             val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
@@ -1399,6 +1399,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -1454,6 +1458,10 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
+        }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1600,6 +1608,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -1630,7 +1642,7 @@ object FokkSearchAggregator {
                     val pubAt = a.optString("pubDate", "").take(10)
                     val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
                     if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
-                        results.add(CorroboratedSource(title, targetUrl, domain, desc.take(350), "NEWS", pubAt))
+                        results.add(CorroboratedSource(title, targetUrl, domain, desc.take(1200), "NEWS", pubAt))
                     }
                 }
             } else if (code == 401 || code == 403 || code == 429) {
@@ -1639,6 +1651,10 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
+        }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1717,6 +1733,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -1780,6 +1800,10 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
+        }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -1947,6 +1971,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -2036,6 +2064,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -2052,9 +2084,9 @@ object FokkSearchAggregator {
                 // For "today/live" intent use df=d (last day); for general fresh use df=w (last week)
                 if (freshOnly) {
                     val qL = query.lowercase(Locale.ROOT)
-                    val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate|score|scores)\b""").containsMatchIn(qL)
-                    // Avoid df=d on comparison/stats queries where recent tables may be indexed a few days ago
-                    val isStatsOrComparison = Regex("""\b(stats|goals|assists|compare|vs\.?|versus)\b""").containsMatchIn(qL)
+                    val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate)\b""").containsMatchIn(qL)
+                    // Avoid df=d on comparison/stats/match queries where recent reporting may be 2-5 days old
+                    val isStatsOrComparison = Regex("""\b(stats|goals|assists|compare|vs\.?|versus|recent|last|match)\b""").containsMatchIn(qL)
                     append(if (isTodayStrict && !isStatsOrComparison) "&df=d" else "&df=w")
                 }
             }
@@ -2125,6 +2157,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -2183,7 +2219,7 @@ object FokkSearchAggregator {
                     }
                 if (blocks.isNotEmpty()) {
                     val excerpt = if (blocks.size <= 12 || focusKeywords.isEmpty()) {
-                        blocks.take(12).joinToString(" | ").take(2200)
+                        blocks.take(24).joinToString(" | ").take(4500)
                     } else {
                         val bestIdx = blocks.indices.maxByOrNull { idx ->
                             val bLower = blocks[idx].lowercase(Locale.ROOT)
@@ -2191,7 +2227,7 @@ object FokkSearchAggregator {
                         } ?: 0
                         val startIdx = (bestIdx - 2).coerceAtLeast(0)
                         val endIdx = (startIdx + 11).coerceAtMost(blocks.lastIndex)
-                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(2200)
+                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(4500)
                     }
                     if (excerpt.length >= 80) return excerpt
                 }
@@ -2294,7 +2330,7 @@ object FokkSearchAggregator {
                 }
             }
 
-            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1500)
+            val combined = (parts + tableRows).distinct().joinToString(" | ").take(3500)
             if (combined.length < 55) "" else combined
         } catch (_: Exception) {
             ""
@@ -2407,6 +2443,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -2453,6 +2493,10 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
+        }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
@@ -2565,6 +2609,10 @@ object FokkSearchAggregator {
         } catch (_: Exception) {
         } finally {
             conn?.disconnect()
+        }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
         }
         return results
     }
