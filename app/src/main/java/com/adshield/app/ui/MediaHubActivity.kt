@@ -483,9 +483,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 mainHandler.post {
                     activeMediaPlaybackCount = mediaCount
                     if (!backgroundPlaybackArmed || isActivityResumed || isDestroyed) return@post
-                    if (mediaCount >= 2 && !pausedByAudioFocusLoss) {
-                        pauseForExternalAudio()
-                    } else if (pausedByAudioFocusLoss && mediaCount == 0) {
+                    // Never pause from AudioPlaybackCallback (muted feeds like Instagram Home open USAGE_MEDIA AudioTracks).
+                    // Only use it to detect when external audio stops so we can resume after real AudioFocus loss.
+                    if (pausedByAudioFocusLoss && mediaCount == 0) {
                         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (am?.isMusicActive != true && am?.mode == AudioManager.MODE_NORMAL) {
                             audioFocusSilentTicks += 1
@@ -3441,21 +3441,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun shouldYieldToExternalAudio(): Boolean {
-            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            val activeElsewhere = am != null && (
-                am.mode != AudioManager.MODE_NORMAL ||
-                    am.isMusicActive ||
-                    activity.activeMediaPlaybackCount >= 2
-                )
-            if (activeElsewhere) {
-                activity.runOnUiThread {
-                    if (activity.backgroundPlaybackArmed && !activity.pausedByAudioFocusLoss) {
-                        activity.pauseForExternalAudio()
-                    }
+        fun notifyFocusLossPaused() {
+            activity.runOnUiThread {
+                if (activity.backgroundPlaybackArmed && !activity.pausedByAudioFocusLoss) {
+                    activity.pauseForExternalAudio()
                 }
             }
-            return activeElsewhere
         }
     }
 
@@ -22309,11 +22300,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                     // Avoid calling wv.onResume() every tick — repeated onResume() causes 0.3s-0.5s audio stutters
-                    mainHandler.postDelayed(this, 3_000L)
+                    mainHandler.postDelayed(this, 5_000L)
                 }
             }
             backgroundMediaKeepAlive = heartbeat
-            mainHandler.postDelayed(heartbeat, 3_000L)
+            mainHandler.postDelayed(heartbeat, 5_000L)
         }
     }
 
@@ -23059,7 +23050,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     fun onMediaPlaybackUpdated(isPlaying: Boolean, hasActiveVideo: Boolean, title: String? = null) {
-        if (!isPlaying && backgroundPlaybackArmed) {
+        if (!isPlaying && backgroundPlaybackArmed && !pausedByAudioFocusLoss) {
             // A number of sites report a transient pause as soon as Android hides
             // their page. Keep the foreground media service alive while the
             // background playback guard resumes the media item that was active.

@@ -661,23 +661,27 @@
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
         } else if (!window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.isConnected) {
-            // Brief check lets external apps (e.g. Instagram) start their audio stream before deciding whether to yield or recover
-            setTimeout(function() {
-                if (!window.__fokk_is_background || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
-                    return;
-                }
+            const elapsedBgMs = Date.now() - (window.__fokk_bg_started_at || 0);
+            if (elapsedBgMs < 2000) {
+                // Instant 0ms recovery during initial Home/app-switch transition (eliminates audio glitches)
+                setTimeout(function() {
+                    if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
+                        try {
+                            const p = media.play();
+                            if (p && typeof p.catch === 'function') p.catch(function() {});
+                        } catch (e) {}
+                    }
+                }, 0);
+            } else {
+                // Once settled in background, a pause comes from Android AudioFocus loss (another app unmuted/started audio)
+                window.__fokk_paused_by_focus = true;
+                media._fokkFocusPaused = true;
                 try {
-                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.shouldYieldToExternalAudio === 'function' && window.FokkMediaBridge.shouldYieldToExternalAudio()) {
-                        window.__fokk_paused_by_focus = true;
-                        media._fokkFocusPaused = true;
-                        return;
+                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                        window.FokkMediaBridge.notifyFocusLossPaused();
                     }
                 } catch (e) {}
-                try {
-                    const p = media.play();
-                    if (p && typeof p.catch === 'function') p.catch(function() {});
-                } catch (e) {}
-            }, 150);
+            }
         }
     }, true);
 
@@ -719,6 +723,7 @@
 
     window.__fokk_beginBackgroundPlayback = function() {
         window.__fokk_paused_by_focus = false;
+        window.__fokk_bg_started_at = Date.now();
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
             if (!media.ended && !media._fokkUserPaused && (!media.paused || (media._fokkWasPlaying && media.currentTime > 0))) {
