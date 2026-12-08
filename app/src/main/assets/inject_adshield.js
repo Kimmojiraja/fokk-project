@@ -661,20 +661,36 @@
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
         } else if (!window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.isConnected) {
-            // Instant background recovery prevents 0.3s-0.5s micro-stutter on app switches
+            // Brief check lets external apps (e.g. Instagram) start their audio stream before deciding whether to yield or recover
             setTimeout(function() {
-                if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
-                    try {
-                        const p = media.play();
-                        if (p && typeof p.catch === 'function') p.catch(function() {});
-                    } catch (e) {}
+                if (!window.__fokk_is_background || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
+                    return;
                 }
-            }, 0);
+                try {
+                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.shouldYieldToExternalAudio === 'function' && window.FokkMediaBridge.shouldYieldToExternalAudio()) {
+                        window.__fokk_paused_by_focus = true;
+                        media._fokkFocusPaused = true;
+                        return;
+                    }
+                } catch (e) {}
+                try {
+                    const p = media.play();
+                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                } catch (e) {}
+            }, 150);
         }
     }, true);
 
     window.__fokk_pauseForFocusLoss = function() {
         window.__fokk_paused_by_focus = true;
+        fokkBackgroundMedia.forEach(function(media) {
+            if (!media.ended && !media._fokkUserPaused) {
+                media._fokkFocusPaused = true;
+                if (!media.paused) {
+                    try { media.pause(); } catch (e) {}
+                }
+            }
+        });
         document.querySelectorAll('audio, video').forEach(function(media) {
             if (!media.paused && !media.ended) {
                 media._fokkFocusPaused = true;
@@ -685,7 +701,10 @@
 
     window.__fokk_resumeFromFocusGain = function() {
         window.__fokk_paused_by_focus = false;
-        document.querySelectorAll('audio, video').forEach(function(media) {
+        const seen = new Set();
+        const tryResume = function(media) {
+            if (!media || seen.has(media)) return;
+            seen.add(media);
             if (media._fokkFocusPaused && !media._fokkUserPaused && !media.ended) {
                 media._fokkFocusPaused = false;
                 try {
@@ -693,7 +712,9 @@
                     if (p && typeof p.catch === 'function') p.catch(function() {});
                 } catch (e) {}
             }
-        });
+        };
+        fokkBackgroundMedia.forEach(tryResume);
+        document.querySelectorAll('audio, video').forEach(tryResume);
     };
 
     window.__fokk_beginBackgroundPlayback = function() {
