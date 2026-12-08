@@ -19664,7 +19664,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         "what", "who", "which", "where", "when", "why", "how", "is", "are", "was", "were",
                         "can", "could", "would", "should", "do", "does", "did", "tell", "give", "show",
                         "find", "list", "best", "top", "most", "all", "the", "about", "for", "and", "with",
-                        "from", "into", "right", "now", "today", "recent", "latest"
+                        "from", "into", "right", "now", "today", "recent", "latest",
+                        "check", "other", "another", "more", "sources", "source", "else", "well", "also",
+                        "too", "again", "search", "web", "online", "google", "news", "update", "updates",
+                        "articles", "reports", "details", "info"
                     )
                     val substantiveWords = qWords.filter { w ->
                         val wl = w.lowercase(Locale.ROOT).trim('?', '!', '.', ',', '"', '\'')
@@ -19676,6 +19679,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             qLower.startsWith("who else") ||
                             qLower.startsWith("what else") ||
                             (qLower.startsWith("what about") && substantiveWords.size <= 2) ||
+                            Regex("""\b(other|more|different|additional|external)\s+(?:sources?|reports?|sites?|outlets?|articles?)\b""").containsMatchIn(qLower) ||
                             Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
                     val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
                             qWords.size <= 7
@@ -19704,7 +19708,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 return "${activePageTopic.take(60)} $clean".take(120)
                             }
                         }
-                        return clean.take(120)
+                        return clean.replace(Regex("""(?i)^(?:what|how)\s+about\s+"""), "").trim().ifBlank { clean }.take(120)
                     }
 
                     // Anchor to recent user turns (up to last 2 if the latest turn was itself a short follow-up like "In usa")
@@ -19760,6 +19764,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     val strippedQuery = clean
                         .replace(Regex("(?i)^(?:what about|how about|i mean|actually i mean|tell me about)\\s*"), "")
+                        .replace(Regex("""(?i)\b(?:check|from|the|other|another|more|different|additional|external|sources?|reports?|articles?|as\s+well|about|also|too|again|please)\b"""), " ")
+                        .replace(Regex("""\s+"""), " ")
                         .trim()
 
                     // When user explicitly corrects ("I mean aarya 2 of allu arjun movie"), keep only the intent noun
@@ -19819,7 +19825,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         isExplicitCorrection -> strippedQuery.take(120)
                         effectiveAnchor.isNotBlank() && !strippedQuery.contains(effectiveAnchor, ignoreCase = true) -> {
-                            "$effectiveAnchor $strippedQuery".take(120)
+                            val dedupedSuffix = strippedQuery.split(Regex("""\s+"""))
+                                .filter { w -> w.isNotBlank() && !effectiveAnchor.split(Regex("""\s+""")).any { it.equals(w, ignoreCase = true) } }
+                                .joinToString(" ")
+                            if (dedupedSuffix.isNotBlank()) "$effectiveAnchor $dedupedSuffix".take(120) else effectiveAnchor.take(120)
                         }
                         effectiveAnchor.isNotBlank() -> {
                             val prevQ = history.lastOrNull()?.first.orEmpty()

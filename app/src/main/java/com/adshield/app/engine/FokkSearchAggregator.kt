@@ -473,18 +473,31 @@ object FokkSearchAggregator {
                 }
             }
 
+            val wantsMatchWindow = Regex("""\b(recent|last|latest|previous|next|upcoming|fixture|fixtures|schedule|match|matches|result|results)\b""").containsMatchIn(qLower)
+            val espnDateFmt = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val nowMsForWindow = System.currentTimeMillis()
+            val windowSuffix = if (wantsMatchWindow) {
+                val startStr = espnDateFmt.format(java.util.Date(nowMsForWindow - 10L * 86_400_000L))
+                val endStr = espnDateFmt.format(java.util.Date(nowMsForWindow + 7L * 86_400_000L))
+                "?dates=$startStr-$endStr"
+            } else ""
+
             val feeds = mutableListOf<Triple<String, String, String>>()
             if (Regex("""\b(premier league|epl|arsenal|chelsea|liverpool|man city|man united|tottenham|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
+                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
             }
             if (Regex("""\b(la liga|real madrid|barcelona|atletico|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
+                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
             }
             if (Regex("""\b(bundesliga|bayern|dortmund|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
+                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
             }
-            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
+            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower) ||
+                (wantsMatchWindow && Regex("""\b(arsenal|chelsea|liverpool|man city|man united|tottenham|real madrid|barcelona|bayern|dortmund|psg|inter)\b""").containsMatchIn(qLower))
+            ) {
+                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
             }
             if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
                 feeds.add(Triple("NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "https://www.espn.com/nba/scoreboard"))
@@ -496,6 +509,8 @@ object FokkSearchAggregator {
             val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }
+            val queriedClubs = listOf("arsenal", "chelsea", "liverpool", "man city", "manchester city", "man united", "manchester united", "tottenham", "real madrid", "barcelona", "bayern", "dortmund", "psg", "inter")
+                .filter { qLower.contains(it) }
             feeds.take(6).forEach { (leagueName, ep, webUrl) ->
                 runCatching {
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
@@ -506,14 +521,16 @@ object FokkSearchAggregator {
                     if (conn.responseCode == 200) {
                         val events = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
                         val lines = mutableListOf<String>()
+                        val clubMatchedLines = mutableListOf<String>()
                         if (events != null) {
-                            for (i in 0 until minOf(events.length(), 8)) {
+                            val maxScan = if (wantsMatchWindow) minOf(events.length(), 40) else minOf(events.length(), 8)
+                            for (i in 0 until maxScan) {
                                 val ev = events.optJSONObject(i) ?: continue
-                                // Guard against historical/archived ESPN tournaments (like old 2015 fixtures): skip events >7 days old
+                                // Guard against historical/archived ESPN tournaments: skip events >10 days old
                                 val evDateStr = ev.optString("date", "")
                                 if (evDateStr.length >= 16) {
                                     val evMs = runCatching { isoFmt.parse(evDateStr.take(16))?.time }.getOrNull()
-                                    if (evMs != null && (nowMs - evMs) > 7L * 86_400_000L) continue
+                                    if (evMs != null && (nowMs - evMs) > 10L * 86_400_000L) continue
                                 }
                                 val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
                                 val statusType = comp.optJSONObject("status")?.optJSONObject("type")
@@ -529,16 +546,23 @@ object FokkSearchAggregator {
                                     val s0 = c0.optString("score", "")
                                     val s1 = c1.optString("score", "")
                                     val scorePart = if (s0.isNotBlank() || s1.isNotBlank()) "$t0 $s0 - $s1 $t1" else "$t0 vs $t1"
-                                    lines.add(if (statusDesc.isNotBlank()) "$scorePart ($statusDesc)" else scorePart)
+                                    val datePrefix = if (evDateStr.length >= 10) "${evDateStr.take(10)} " else ""
+                                    val line = if (statusDesc.isNotBlank()) "$datePrefix$scorePart ($statusDesc)" else "$datePrefix$scorePart"
+                                    lines.add(line)
+                                    val teamsLower = "${t0.lowercase(Locale.ROOT)} ${t1.lowercase(Locale.ROOT)}"
+                                    if (queriedClubs.isNotEmpty() && queriedClubs.any { teamsLower.contains(it) }) {
+                                        clubMatchedLines.add(line)
+                                    }
                                 }
                             }
                         }
+                        val finalLines = if (queriedClubs.isNotEmpty() && clubMatchedLines.isNotEmpty()) clubMatchedLines else lines
                         // Always emit a FACT_DB entry so AI is not left in silence:
                         val isUpcomingFixtureQuery = Regex("""\b(next|upcoming|schedule|scheduled|fixture|fixtures|when\s+(?:is|does|will))\b""").containsMatchIn(qLower)
-                        if (lines.isNotEmpty() || !isUpcomingFixtureQuery) {
+                        if (finalLines.isNotEmpty() || !isUpcomingFixtureQuery) {
                             // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
-                            val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
-                            else "ESPN's today-only scoreboard has no $leagueName matches scheduled for today (future fixtures on upcoming dates are NOT shown here). Do NOT invent today's scores, and do NOT claim no future matches exist."
+                            val snippetText = if (finalLines.isNotEmpty()) finalLines.take(10).joinToString(" | ")
+                            else "ESPN's scoreboard has no $leagueName matches in this window. Do NOT invent scores, opponents, goalscorers, or fixture dates from memory."
                             out.add(
                                 CorroboratedSource(
                                     title = "ESPN Live $leagueName Scoreboard",
