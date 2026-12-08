@@ -575,8 +575,6 @@ object FokkAiEngine {
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
         // Normalize Unicode arrow separators (→) mixed into bullet lines without touching code snippets
         s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*"""), "$1: ")
-        // Normalize quoted lead-in labels like "Catch:" / "Risk:" -> **Catch:**
-        s = s.replace(Regex("""\"(Catch|The Catch|Risk|Downside|Pros|Cons|Verdict|Note):\""""), "**$1:**")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         // Strip redundant trailing "Source:" / "Sources:" / "References:" footer paragraphs (UI already renders source chips)
@@ -1137,9 +1135,9 @@ object FokkAiEngine {
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources attached—never invent `[1]` brackets.\n")
             } else {
-                append("- Citations: Attach inline `[1]`, `[2]` directly after EACH specific factual claim backed by that source (dates, credits, locations, stats, prices)—never drop just a single citation at the end, and never invent `https://` links or trailing `Sources:` footers.\n")
+                append("- Citations: Attach inline `[1]`, `[2]` only after claims actually supported by that source; never invent `https://` links or trailing `Sources:` footers.\n")
             }
-            append("- Formatting & Epistemic Polish: Start with a crisp 1–2 sentence takeaway; use consistent `###` / bold headings (never leave inline unformatted headings mid-paragraph, and never wrap labels in quotes like `\"Catch:\"`). For subjective meanings, unverified rumours, or open questions, close with a concise 1-line confidence note (e.g. noting interpretation vs confirmed facts). ZERO emojis.\n")
+            append("- Formatting & Epistemic Polish: Clean `###` headers and `- ` bullets, ZERO emojis, bold ONLY headings/short `Label:` lead-ins. For subjective meanings, unverified rumours, or open questions, close with a brief 1-line note separating confirmed facts from interpretation.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 2 sharp, specific, entity-named follow-up questions separated by `|` (focusing on missing credits, direct comparisons, or deeper context—never generic filler, zero `[brackets]`).")
         }
 
