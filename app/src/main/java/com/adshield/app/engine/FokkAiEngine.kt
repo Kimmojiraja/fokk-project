@@ -571,6 +571,10 @@ object FokkAiEngine {
         // Strip stale "The provided LIVE WEB SOURCES do not contain" mid-sentence variants missed by line-start anchors
         s = s.replace(Regex("""(?i)\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b"""), "the retrieved results")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
+        // Strip stray empty brackets like "[]" left by citations or placeholders
+        s = s.replace(Regex("""\[\s*]"""), "")
+        // Collapse stray spaces before punctuation (e.g. "seasons ." -> "seasons.")
+        s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
         s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
         // Normalize Unicode arrow separators (→) mixed into bullet lines without touching code snippets

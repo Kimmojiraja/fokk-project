@@ -468,68 +468,73 @@ open class MediaHubActivity : AppCompatActivity() {
     private var backgroundNoMediaTicks = 0
     private var pausedByAudioFocusLoss = false
     private var audioFocusSilentTicks = 0
-    private var audioFocusRequestObj: android.media.AudioFocusRequest? = null
+    private var activeMediaPlaybackCount = 0
+    private var audioPlaybackCallbackRegistered = false
 
-    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        mainHandler.post {
-            when (focusChange) {
-                AudioManager.AUDIOFOCUS_LOSS,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    if ((backgroundPlaybackArmed || isMediaPlaying) && !pausedByAudioFocusLoss) {
-                        pausedByAudioFocusLoss = true
-                        audioFocusSilentTicks = 0
-                        activeWebView?.evaluateJavascript(
-                            "if (typeof window.__fokk_pauseForFocusLoss === 'function') window.__fokk_pauseForFocusLoss();",
-                            null
-                        )
-                        updateMediaSessionPlaybackState(isPlaying = false)
-                        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
-                        if (prefs.getBoolean("fokk_background_audio", true)) {
-                            com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
+    private val audioPlaybackCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        object : AudioManager.AudioPlaybackCallback() {
+            override fun onPlaybackConfigChanged(configs: List<android.media.AudioPlaybackConfiguration>) {
+                val mediaCount = configs.count { cfg ->
+                    val usage = cfg.audioAttributes.usage
+                    usage == android.media.AudioAttributes.USAGE_MEDIA ||
+                        usage == android.media.AudioAttributes.USAGE_GAME ||
+                        usage == android.media.AudioAttributes.USAGE_UNKNOWN
+                }
+                mainHandler.post {
+                    activeMediaPlaybackCount = mediaCount
+                    if (!backgroundPlaybackArmed || isActivityResumed || isDestroyed) return@post
+                    if (mediaCount >= 2 && !pausedByAudioFocusLoss) {
+                        pauseForExternalAudio()
+                    } else if (pausedByAudioFocusLoss && mediaCount == 0) {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                        if (am?.isMusicActive != true && am?.mode == AudioManager.MODE_NORMAL) {
+                            audioFocusSilentTicks += 1
+                            if (audioFocusSilentTicks >= 2) {
+                                resumeFromAudioFocusLoss()
+                            }
                         }
                     }
                 }
-                AudioManager.AUDIOFOCUS_GAIN -> {
-                    if (pausedByAudioFocusLoss) {
-                        resumeFromAudioFocusLoss()
-                    }
-                }
+            }
+        }
+    } else null
+
+    private fun registerExternalAudioObserver() {
+        if (audioPlaybackCallbackRegistered) return
+        val cb = audioPlaybackCallback ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                am.registerAudioPlaybackCallback(cb, mainHandler)
+                audioPlaybackCallbackRegistered = true
             }
         }
     }
 
-    private fun requestAppAudioFocus() {
-        runCatching {
-            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = audioFocusRequestObj ?: android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        android.media.AudioAttributes.Builder()
-                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setAcceptsDelayedFocusGain(true)
-                    .setOnAudioFocusChangeListener(audioFocusListener)
-                    .build().also { audioFocusRequestObj = it }
-                am.requestAudioFocus(req)
-            } else {
-                @Suppress("DEPRECATION")
-                am.requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+    private fun unregisterExternalAudioObserver() {
+        if (!audioPlaybackCallbackRegistered) return
+        val cb = audioPlaybackCallback ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                am.unregisterAudioPlaybackCallback(cb)
+                audioPlaybackCallbackRegistered = false
             }
         }
     }
 
-    private fun abandonAppAudioFocus() {
-        runCatching {
-            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                audioFocusRequestObj?.let { am.abandonAudioFocusRequest(it) }
-            } else {
-                @Suppress("DEPRECATION")
-                am.abandonAudioFocus(audioFocusListener)
-            }
+    private fun pauseForExternalAudio() {
+        if (pausedByAudioFocusLoss || isDestroyed || isFinishing) return
+        pausedByAudioFocusLoss = true
+        audioFocusSilentTicks = 0
+        activeWebView?.evaluateJavascript(
+            "if (typeof window.__fokk_pauseForFocusLoss === 'function') window.__fokk_pauseForFocusLoss();",
+            null
+        )
+        updateMediaSessionPlaybackState(isPlaying = false)
+        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        if (prefs.getBoolean("fokk_background_audio", true)) {
+            com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
         }
     }
 
@@ -537,7 +542,8 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!pausedByAudioFocusLoss || isDestroyed || isFinishing) return
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
-        requestAppAudioFocus()
+        activeWebView?.onResume()
+        activeWebView?.resumeTimers()
         activeWebView?.evaluateJavascript(
             "if (typeof window.__fokk_resumeFromFocusGain === 'function') window.__fokk_resumeFromFocusGain();",
             null
@@ -3432,6 +3438,24 @@ open class MediaHubActivity : AppCompatActivity() {
             activity.runOnUiThread {
                 activity.onMediaPlaybackUpdated(isPlaying, hasActiveVideo, title)
             }
+        }
+
+        @JavascriptInterface
+        fun shouldYieldToExternalAudio(): Boolean {
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val activeElsewhere = am != null && (
+                am.mode != AudioManager.MODE_NORMAL ||
+                    am.isMusicActive ||
+                    activity.activeMediaPlaybackCount >= 2
+                )
+            if (activeElsewhere) {
+                activity.runOnUiThread {
+                    if (activity.backgroundPlaybackArmed && !activity.pausedByAudioFocusLoss) {
+                        activity.pauseForExternalAudio()
+                    }
+                }
+            }
+            return activeElsewhere
         }
     }
 
@@ -17969,7 +17993,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
                                 ).take(14)
-                                val pillDisplay = " $pubLabel "
+                                val pillDisplay = pubLabel
                                 ssb.replace(start, end, pillDisplay)
                                 val newEnd = start + pillDisplay.length
                                 val pillBg = Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E")
@@ -17977,12 +18001,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
-                                        return (p.measureText(t, s, e) + 10 * density).toInt()
+                                        return (p.measureText(t, s, e) + 16 * density).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
                                         val textW = p.measureText(t, s, e)
-                                        val padX = 4 * density
+                                        val padX = 6 * density
                                         val rectTop = y + p.ascent() - 2 * density
                                         val rectBottom = y + p.descent() + 2 * density
                                         val rect = RectF(x + 2 * density, rectTop, x + 2 * density + textW + padX * 2, rectBottom)
@@ -18004,6 +18028,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ssb.setSpan(clickableSpan, start, newEnd, flags)
                             } else {
                                 ssb.replace(start, end, "")
+                                if (start > 0 && ssb[start - 1] == ' ' &&
+                                    (start >= ssb.length || ssb[start] in charArrayOf('.', ',', ';', ':', '!', '?', ')', ']'))
+                                ) {
+                                    ssb.delete(start - 1, start)
+                                }
                             }
                         } else if (href.startsWith("http://") || href.startsWith("https://")) {
                             val clickableSpan = object : ClickableSpan() {
@@ -20959,7 +20988,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val lines = text.split("\n")
         val out = StringBuilder()
         var i = 0
-        val sepRegex = Regex("""^\s*\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
+        val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
+        val placeholderCellRegex = Regex("""^(?:\s*|—|–|-+|\.{2,}|…|N/?A)$""", RegexOption.IGNORE_CASE)
 
         fun parseRow(line: String): List<String> {
             var trimmed = line.trim()
@@ -20979,7 +21009,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val rowLine = lines[i]
                     if (!rowLine.contains("|") || rowLine.trim().isEmpty()) break
                     if (!sepRegex.matches(rowLine)) {
-                        rows.add(parseRow(rowLine))
+                        val parsed = parseRow(rowLine)
+                        if (parsed.any { !placeholderCellRegex.matches(it) }) {
+                            rows.add(parsed)
+                        }
                     }
                     i++
                 }
@@ -20993,11 +21026,16 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             val firstCell = row.firstOrNull().orEmpty()
                             val isNumericIdx = Regex("""^\d{1,3}[.)]?$""").matches(firstCell)
+                            val isPlaceholderIdx = placeholderCellRegex.matches(firstCell)
                             val startCol: Int
                             if (isNumericIdx && row.size >= 2 && row[1].isNotBlank()) {
                                 val cleanIdx = firstCell.trimEnd('.', ')')
                                 out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
                                     .append(cleanIdx).append(". ").append(row[1]).append("</font></b><br>")
+                                startCol = 2
+                            } else if (isPlaceholderIdx && row.size >= 2 && !placeholderCellRegex.matches(row[1])) {
+                                out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
+                                    .append(row[1]).append("</font></b><br>")
                                 startCol = 2
                             } else {
                                 if (firstCell.isNotEmpty()) {
@@ -21045,6 +21083,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val sanitized = markdown
             .replace(Regex("""(?i)<(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)\b[^>]*>"""), " ")
             .replace(Regex("""(?i)</(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)>"""), " ")
+            .replace(Regex("""\[\s*]"""), "")
 
         // Restrain bold overuse before HTML conversion:
         // Keep bold for headings, standalone bold subheaders, and short list lead-in labels ("- **Label:** ..."),
@@ -22100,6 +22139,9 @@ open class MediaHubActivity : AppCompatActivity() {
         lastVpnRouteFingerprint = routeFingerprint
         backgroundPlaybackArmed = false
         backgroundNoMediaTicks = 0
+        pausedByAudioFocusLoss = false
+        audioFocusSilentTicks = 0
+        unregisterExternalAudioObserver()
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null
         activeWebView?.onResume()
@@ -22196,7 +22238,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
-        requestAppAudioFocus()
+        registerExternalAudioObserver()
         val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
         com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
         webView?.let { wv ->
@@ -22222,7 +22264,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     if (pausedByAudioFocusLoss) {
                         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                        if (am?.isMusicActive == true) {
+                        if (am?.isMusicActive == true || am?.mode != AudioManager.MODE_NORMAL) {
                             audioFocusSilentTicks = 0
                         } else {
                             audioFocusSilentTicks += 1
@@ -22248,7 +22290,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback();",
                                     null
                                 )
-                                abandonAppAudioFocus()
+                                unregisterExternalAudioObserver()
                                 updateMediaSessionPlaybackState(isPlaying = false)
                                 com.adshield.app.service.FokkMediaPlaybackService.stop(this@MediaHubActivity)
                                 if (mediaWakeLock?.isHeld == true) runCatching { mediaWakeLock?.release() }
@@ -22334,7 +22376,6 @@ open class MediaHubActivity : AppCompatActivity() {
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
-            requestAppAudioFocus()
         }
         CookieManager.getInstance().flush()
     }
@@ -22665,7 +22706,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (mediaWakeLock?.isHeld == true) {
             try { mediaWakeLock?.release() } catch (e: Exception) {}
         }
-        abandonAppAudioFocus()
+        unregisterExternalAudioObserver()
         try { mediaSession?.release() } catch (e: Exception) {}
         mediaSession = null
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID_MEDIA_PLAYBACK)
@@ -23241,7 +23282,6 @@ open class MediaHubActivity : AppCompatActivity() {
         if (shouldPlay) {
             pausedByAudioFocusLoss = false
             audioFocusSilentTicks = 0
-            requestAppAudioFocus()
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video, audio'); if (v) v.play(); }", null
             )
@@ -23254,7 +23294,7 @@ open class MediaHubActivity : AppCompatActivity() {
             backgroundNoMediaTicks = 0
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
-            abandonAppAudioFocus()
+            unregisterExternalAudioObserver()
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback(); if (typeof window.__fokk_mediaPause === 'function') { window.__fokk_mediaPause(); } else { var v = document.querySelector('video'); if (v) v.pause(); }", null
             )
