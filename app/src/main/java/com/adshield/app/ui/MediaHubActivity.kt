@@ -699,7 +699,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val bytes = stream.readBytes()
                     val text = String(bytes, Charsets.UTF_8).trim()
                     if (text.isNotBlank()) {
-                        aiDocPickerCallback?.invoke(docName, text.take(12000))
+                        aiDocPickerCallback?.invoke(docName, text.take(32000))
                     }
                 }
             } catch (_: Exception) {}
@@ -19595,7 +19595,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(8500)}"
                     }
                     isInternalOrHomePage -> ""
-                    else -> lastAiPageContext.take(12000)
+                    else -> lastAiPageContext.take(32000)
                 }
                 val historySnapshot = chatHistory.toList()
 
@@ -19664,7 +19664,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         "what", "who", "which", "where", "when", "why", "how", "is", "are", "was", "were",
                         "can", "could", "would", "should", "do", "does", "did", "tell", "give", "show",
                         "find", "list", "best", "top", "most", "all", "the", "about", "for", "and", "with",
-                        "from", "into", "right", "now", "today", "recent", "latest"
+                        "from", "into", "right", "now", "today", "recent", "latest",
+                        "check", "other", "another", "more", "sources", "source", "else", "well", "also",
+                        "too", "again", "search", "web", "online", "google", "news", "update", "updates",
+                        "articles", "reports", "details", "info"
                     )
                     val substantiveWords = qWords.filter { w ->
                         val wl = w.lowercase(Locale.ROOT).trim('?', '!', '.', ',', '"', '\'')
@@ -19676,6 +19679,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             qLower.startsWith("who else") ||
                             qLower.startsWith("what else") ||
                             (qLower.startsWith("what about") && substantiveWords.size <= 2) ||
+                            Regex("""\b(other|more|different|additional|external)\s+(?:sources?|reports?|sites?|outlets?|articles?)\b""").containsMatchIn(qLower) ||
                             Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
                     val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
                             qWords.size <= 7
@@ -19701,10 +19705,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             // If the query mentions something that could overlap with the page topic,
                             // prepend the full page topic to disambiguate the web search
                             if (querySharesTopicWord && !clean.contains(activePageTopic.take(40), ignoreCase = true)) {
-                                return "${activePageTopic.take(60)} $clean".take(120)
+                                return "${activePageTopic.take(120)} $clean".take(320)
                             }
                         }
-                        return clean.take(120)
+                        return clean.replace(Regex("""(?i)^(?:what|how)\s+about\s+"""), "").trim().ifBlank { clean }.take(320)
                     }
 
                     // Anchor to recent user turns (up to last 2 if the latest turn was itself a short follow-up like "In usa")
@@ -19760,6 +19764,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     val strippedQuery = clean
                         .replace(Regex("(?i)^(?:what about|how about|i mean|actually i mean|tell me about)\\s*"), "")
+                        .replace(Regex("""(?i)\b(?:check|from|the|other|another|more|different|additional|external|sources?|reports?|articles?|as\s+well|about|also|too|again|please)\b"""), " ")
+                        .replace(Regex("""\s+"""), " ")
                         .trim()
 
                     // When user explicitly corrects ("I mean aarya 2 of allu arjun movie"), keep only the intent noun
@@ -19819,7 +19825,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         isExplicitCorrection -> strippedQuery.take(120)
                         effectiveAnchor.isNotBlank() && !strippedQuery.contains(effectiveAnchor, ignoreCase = true) -> {
-                            "$effectiveAnchor $strippedQuery".take(120)
+                            val dedupedSuffix = strippedQuery.split(Regex("""\s+"""))
+                                .filter { w -> w.isNotBlank() && !effectiveAnchor.split(Regex("""\s+""")).any { it.equals(w, ignoreCase = true) } }
+                                .joinToString(" ")
+                            if (dedupedSuffix.isNotBlank()) "$effectiveAnchor $dedupedSuffix".take(120) else effectiveAnchor.take(120)
                         }
                         effectiveAnchor.isNotBlank() -> {
                             val prevQ = history.lastOrNull()?.first.orEmpty()
@@ -19937,25 +19946,25 @@ open class MediaHubActivity : AppCompatActivity() {
                         rawClaimText.take(80)
                     }
                 } else ""
-                val (searchQuery, anchorTitle, anchorHost) = when {
-                    isInternalOrHomePage -> Triple(resolvedQuery.take(120), "", "")
+                    val (searchQuery, anchorTitle, anchorHost) = when {
+                    isInternalOrHomePage -> Triple(resolvedQuery.take(320), "", "")
                     isReferentialQuery -> {
                         val combinedTopic = when {
                             !isPureSummaryRequest && hasUserSuppliedEntities ->
-                                if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(120) else resolvedQuery.take(120)
+                                if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(320) else resolvedQuery.take(320)
                             (FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && extractedPageClaimQuery.isNotBlank() ->
-                                if (referentialAspectTerms.isNotBlank()) "${extractedPageClaimQuery.take(90)} $referentialAspectTerms".take(120) else extractedPageClaimQuery
+                                if (referentialAspectTerms.isNotBlank()) "${extractedPageClaimQuery.take(200)} $referentialAspectTerms".take(320) else extractedPageClaimQuery
                             searchTopic.isNotBlank() && !isGenericSocialTitle && Regex("""\b(worth\s+(?:of\s+)?watch(?:ing)?|good\s+(?:movie|film)|should\s+i\s+watch)\b""").containsMatchIn(qLower) ->
-                                "${searchTopic.take(75)} movie review rating".take(120)
+                                "${searchTopic.take(160)} movie review rating".take(320)
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
-                                "${searchTopic.take(70)} $referentialAspectTerms".take(120)
-                            searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(85)
-                            referentialAspectTerms.isNotBlank() -> referentialAspectTerms.take(120)
+                                "${searchTopic.take(160)} $referentialAspectTerms".take(320)
+                            searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(180)
+                            referentialAspectTerms.isNotBlank() -> referentialAspectTerms.take(320)
                             else -> ""
                         }
                         Triple(combinedTopic, if (isGenericSocialTitle || hasUserSuppliedEntities) "" else searchTopic, if (hasUserSuppliedEntities) "" else sourceHost)
                     }
-                    else -> Triple(resolvedQuery.take(120), "", "")
+                    else -> Triple(resolvedQuery.take(320), "", "")
                 }
 
                 val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean)\b""").containsMatchIn(qLower)
@@ -19977,7 +19986,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 lifecycleScope.launch(Dispatchers.IO) {
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|fact[\s-]?check|verify|real\s+or\s+fake)\b""").containsMatchIn(qLower)
-                    val maxSearchResults = if (isMultiComparison) 10 else 8
+                    val maxSearchResults = if (isMultiComparison) 20 else 16
                     val genericSearchNoise = setOf(
                         "check", "verify", "analyze", "analyse", "inspect", "describe", "explain", "read",
                         "this", "that", "these", "those", "image", "photo", "picture", "pic", "screenshot",

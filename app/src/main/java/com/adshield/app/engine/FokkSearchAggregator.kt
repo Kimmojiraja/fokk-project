@@ -473,18 +473,31 @@ object FokkSearchAggregator {
                 }
             }
 
+            val wantsMatchWindow = Regex("""\b(recent|last|latest|previous|next|upcoming|fixture|fixtures|schedule|match|matches|result|results)\b""").containsMatchIn(qLower)
+            val espnDateFmt = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }
+            val nowMsForWindow = System.currentTimeMillis()
+            val windowSuffix = if (wantsMatchWindow) {
+                val startStr = espnDateFmt.format(java.util.Date(nowMsForWindow - 10L * 86_400_000L))
+                val endStr = espnDateFmt.format(java.util.Date(nowMsForWindow + 7L * 86_400_000L))
+                "?dates=$startStr-$endStr"
+            } else ""
+
             val feeds = mutableListOf<Triple<String, String, String>>()
             if (Regex("""\b(premier league|epl|arsenal|chelsea|liverpool|man city|man united|tottenham|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
+                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
             }
             if (Regex("""\b(la liga|real madrid|barcelona|atletico|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
+                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
             }
             if (Regex("""\b(bundesliga|bayern|dortmund|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
+                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
             }
-            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
+            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower) ||
+                (wantsMatchWindow && Regex("""\b(arsenal|chelsea|liverpool|man city|man united|tottenham|real madrid|barcelona|bayern|dortmund|psg|inter)\b""").containsMatchIn(qLower))
+            ) {
+                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
             }
             if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
                 feeds.add(Triple("NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "https://www.espn.com/nba/scoreboard"))
@@ -496,6 +509,8 @@ object FokkSearchAggregator {
             val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }
+            val queriedClubs = listOf("arsenal", "chelsea", "liverpool", "man city", "manchester city", "man united", "manchester united", "tottenham", "real madrid", "barcelona", "bayern", "dortmund", "psg", "inter")
+                .filter { qLower.contains(it) }
             feeds.take(6).forEach { (leagueName, ep, webUrl) ->
                 runCatching {
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
@@ -506,14 +521,16 @@ object FokkSearchAggregator {
                     if (conn.responseCode == 200) {
                         val events = JSONObject(conn.inputStream.bufferedReader().use { it.readText() }).optJSONArray("events")
                         val lines = mutableListOf<String>()
+                        val clubMatchedLines = mutableListOf<String>()
                         if (events != null) {
-                            for (i in 0 until minOf(events.length(), 8)) {
+                            val maxScan = if (wantsMatchWindow) minOf(events.length(), 40) else minOf(events.length(), 8)
+                            for (i in 0 until maxScan) {
                                 val ev = events.optJSONObject(i) ?: continue
-                                // Guard against historical/archived ESPN tournaments (like old 2015 fixtures): skip events >7 days old
+                                // Guard against historical/archived ESPN tournaments: skip events >10 days old
                                 val evDateStr = ev.optString("date", "")
                                 if (evDateStr.length >= 16) {
                                     val evMs = runCatching { isoFmt.parse(evDateStr.take(16))?.time }.getOrNull()
-                                    if (evMs != null && (nowMs - evMs) > 7L * 86_400_000L) continue
+                                    if (evMs != null && (nowMs - evMs) > 10L * 86_400_000L) continue
                                 }
                                 val comp = ev.optJSONArray("competitions")?.optJSONObject(0) ?: continue
                                 val statusType = comp.optJSONObject("status")?.optJSONObject("type")
@@ -529,16 +546,23 @@ object FokkSearchAggregator {
                                     val s0 = c0.optString("score", "")
                                     val s1 = c1.optString("score", "")
                                     val scorePart = if (s0.isNotBlank() || s1.isNotBlank()) "$t0 $s0 - $s1 $t1" else "$t0 vs $t1"
-                                    lines.add(if (statusDesc.isNotBlank()) "$scorePart ($statusDesc)" else scorePart)
+                                    val datePrefix = if (evDateStr.length >= 10) "${evDateStr.take(10)} " else ""
+                                    val line = if (statusDesc.isNotBlank()) "$datePrefix$scorePart ($statusDesc)" else "$datePrefix$scorePart"
+                                    lines.add(line)
+                                    val teamsLower = "${t0.lowercase(Locale.ROOT)} ${t1.lowercase(Locale.ROOT)}"
+                                    if (queriedClubs.isNotEmpty() && queriedClubs.any { teamsLower.contains(it) }) {
+                                        clubMatchedLines.add(line)
+                                    }
                                 }
                             }
                         }
+                        val finalLines = if (queriedClubs.isNotEmpty() && clubMatchedLines.isNotEmpty()) clubMatchedLines else lines
                         // Always emit a FACT_DB entry so AI is not left in silence:
                         val isUpcomingFixtureQuery = Regex("""\b(next|upcoming|schedule|scheduled|fixture|fixtures|when\s+(?:is|does|will))\b""").containsMatchIn(qLower)
-                        if (lines.isNotEmpty() || !isUpcomingFixtureQuery) {
+                        if (finalLines.isNotEmpty() || !isUpcomingFixtureQuery) {
                             // If ESPN returns 0 current events, tell AI explicitly rather than letting it invent scores from memory.
-                            val snippetText = if (lines.isNotEmpty()) lines.joinToString(" | ")
-                            else "ESPN's today-only scoreboard has no $leagueName matches scheduled for today (future fixtures on upcoming dates are NOT shown here). Do NOT invent today's scores, and do NOT claim no future matches exist."
+                            val snippetText = if (finalLines.isNotEmpty()) finalLines.take(10).joinToString(" | ")
+                            else "ESPN's scoreboard has no $leagueName matches in this window. Do NOT invent scores, opponents, goalscorers, or fixture dates from memory."
                             out.add(
                                 CorroboratedSource(
                                     title = "ESPN Live $leagueName Scoreboard",
@@ -598,7 +622,7 @@ object FokkSearchAggregator {
         // 1. Cleaned natural question query (e.g. "who is the cm of tamil nadu")
         val cleanedOneLine = cleaned.replace(Regex("""\s+"""), " ").trim()
         if (cleanedOneLine.isNotBlank()) {
-            variants.add(cleanedOneLine.take(100))
+            variants.add(cleanedOneLine.take(240))
         }
 
         // 2. Acronym expansion variant (e.g. "Who are other GKs of Arsenal" -> "Who are other goalkeepers of Arsenal")
@@ -618,7 +642,7 @@ object FokkSearchAggregator {
             val expandedQuery = expandedWords.joinToString(" ").replace(Regex("""\s+"""), " ").trim()
             if (expandedQuery.isNotBlank() && !variants.contains(expandedQuery)) {
                 // Priority variant placed first for news/search lookups
-                variants.add(0, expandedQuery.take(100))
+                variants.add(0, expandedQuery.take(240))
             }
         }
 
@@ -827,34 +851,34 @@ object FokkSearchAggregator {
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
             val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
-                async { fetchGoogleNewsHeadlines(qLower, max = 8) }
+                async { fetchGoogleNewsHeadlines(qLower, max = 12) }
             } else null
-            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
-                async { fetchGoogleNews(q, max = 5) }
+            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+                async { fetchGoogleNews(q, max = 10) }
             }
-            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(1)).distinct().map { q ->
-                async { fetchBingNews(q, max = 5) }
+            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+                async { fetchBingNews(q, max = 10) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(cleanQuery) }.getOrDefault(emptyList()) }
             val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
                 async { runCatching { fetchItunesCatalogSource(cleanQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 6, freshOnly = isLiveTodayIntent) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
                     Regex("""\b(price|battery|camera|specs|benchmark|performance)\b""").containsMatchIn(qLower) -> "specs price review"
                     else -> "stats overview"
                 }
-                comparisonEntities.take(3).mapIndexed { idx, entity ->
+                comparisonEntities.take(4).mapIndexed { idx, entity ->
                     entity to async {
                         kotlinx.coroutines.delay((idx + 1) * 140L)
-                        fetchDuckDuckGoHtml("$entity $contextHint", max = 3, freshOnly = isLiveTodayIntent)
+                        fetchDuckDuckGoHtml("$entity $contextHint", max = 5, freshOnly = isLiveTodayIntent)
                     }
                 }
             } else emptyList()
-            val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 3) }
+            val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 5) }
             val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
 
             val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
@@ -1606,7 +1630,7 @@ object FokkSearchAggregator {
                     val pubAt = a.optString("pubDate", "").take(10)
                     val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
                     if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
-                        results.add(CorroboratedSource(title, targetUrl, domain, desc.take(350), "NEWS", pubAt))
+                        results.add(CorroboratedSource(title, targetUrl, domain, desc.take(1200), "NEWS", pubAt))
                     }
                 }
             } else if (code == 401 || code == 403 || code == 429) {
@@ -2028,9 +2052,9 @@ object FokkSearchAggregator {
                 // For "today/live" intent use df=d (last day); for general fresh use df=w (last week)
                 if (freshOnly) {
                     val qL = query.lowercase(Locale.ROOT)
-                    val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate|score|scores)\b""").containsMatchIn(qL)
-                    // Avoid df=d on comparison/stats queries where recent tables may be indexed a few days ago
-                    val isStatsOrComparison = Regex("""\b(stats|goals|assists|compare|vs\.?|versus)\b""").containsMatchIn(qL)
+                    val isTodayStrict = Regex("""\b(today|tonight|right now|live|breaking|current price|current rate)\b""").containsMatchIn(qL)
+                    // Avoid df=d on comparison/stats/match queries where recent reporting may be 2-5 days old
+                    val isStatsOrComparison = Regex("""\b(stats|goals|assists|compare|vs\.?|versus|recent|last|match)\b""").containsMatchIn(qL)
                     append(if (isTodayStrict && !isStatsOrComparison) "&df=d" else "&df=w")
                 }
             }
@@ -2101,6 +2125,10 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        // Fallback: if freshOnly (df=d / df=w) returned too few hits, retry without date filter
+        if (freshOnly && results.size < 2) {
+            return fetchDuckDuckGoHtml(query, max = max, freshOnly = false)
+        }
         return results
     }
 
@@ -2159,7 +2187,7 @@ object FokkSearchAggregator {
                     }
                 if (blocks.isNotEmpty()) {
                     val excerpt = if (blocks.size <= 12 || focusKeywords.isEmpty()) {
-                        blocks.take(12).joinToString(" | ").take(2200)
+                        blocks.take(24).joinToString(" | ").take(4500)
                     } else {
                         val bestIdx = blocks.indices.maxByOrNull { idx ->
                             val bLower = blocks[idx].lowercase(Locale.ROOT)
@@ -2167,7 +2195,7 @@ object FokkSearchAggregator {
                         } ?: 0
                         val startIdx = (bestIdx - 2).coerceAtLeast(0)
                         val endIdx = (startIdx + 11).coerceAtMost(blocks.lastIndex)
-                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(2200)
+                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(4500)
                     }
                     if (excerpt.length >= 80) return excerpt
                 }
@@ -2270,7 +2298,7 @@ object FokkSearchAggregator {
                 }
             }
 
-            val combined = (parts + tableRows).distinct().joinToString(" | ").take(1500)
+            val combined = (parts + tableRows).distinct().joinToString(" | ").take(3500)
             if (combined.length < 55) "" else combined
         } catch (_: Exception) {
             ""
