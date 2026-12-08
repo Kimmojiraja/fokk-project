@@ -655,14 +655,49 @@
     }, true);
     document.addEventListener('pause', function(event) {
         const media = event.target;
-        if (media instanceof HTMLMediaElement && !window.__fokk_is_background) {
+        if (!(media instanceof HTMLMediaElement)) return;
+        if (!window.__fokk_is_background) {
             media._fokkWasPlaying = false;
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
+        } else if (!window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.isConnected) {
+            // Instant background recovery prevents 0.3s-0.5s micro-stutter on app switches
+            setTimeout(function() {
+                if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
+                    try {
+                        const p = media.play();
+                        if (p && typeof p.catch === 'function') p.catch(function() {});
+                    } catch (e) {}
+                }
+            }, 0);
         }
     }, true);
 
+    window.__fokk_pauseForFocusLoss = function() {
+        window.__fokk_paused_by_focus = true;
+        document.querySelectorAll('audio, video').forEach(function(media) {
+            if (!media.paused && !media.ended) {
+                media._fokkFocusPaused = true;
+                try { media.pause(); } catch (e) {}
+            }
+        });
+    };
+
+    window.__fokk_resumeFromFocusGain = function() {
+        window.__fokk_paused_by_focus = false;
+        document.querySelectorAll('audio, video').forEach(function(media) {
+            if (media._fokkFocusPaused && !media._fokkUserPaused && !media.ended) {
+                media._fokkFocusPaused = false;
+                try {
+                    const p = media.play();
+                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                } catch (e) {}
+            }
+        });
+    };
+
     window.__fokk_beginBackgroundPlayback = function() {
+        window.__fokk_paused_by_focus = false;
         fokkBackgroundMedia.clear();
         document.querySelectorAll('audio, video').forEach(function(media) {
             if (!media.ended && !media._fokkUserPaused && (!media.paused || (media._fokkWasPlaying && media.currentTime > 0))) {
@@ -679,6 +714,7 @@
         return fokkBackgroundMedia.size > 0;
     };
     window.__fokk_prepareBackgroundPlayback = function() {
+        if (window.__fokk_paused_by_focus) return true;
         let hasLiveMedia = false;
         window.__fokk_is_background = true;
         Array.from(fokkBackgroundMedia).forEach(function(media) {
@@ -688,7 +724,7 @@
             }
             hasLiveMedia = true;
             if (!media.isConnected) return;
-            if (media.paused) {
+            if (media.paused && !media._fokkFocusPaused) {
                 try {
                     const p = media.play();
                     if (p && typeof p.catch === 'function') p.catch(function() {});
@@ -699,11 +735,14 @@
     };
     window.__fokk_returnToForeground = function() {
         window.__fokk_is_background = false;
+        window.__fokk_paused_by_focus = false;
     };
     window.__fokk_endBackgroundPlayback = function() {
+        window.__fokk_paused_by_focus = false;
         fokkBackgroundMedia.forEach(function(media) {
             media._fokkUserPaused = true;
             media._fokkWasPlaying = false;
+            media._fokkFocusPaused = false;
         });
         fokkBackgroundMedia.clear();
         window.__fokk_returnToForeground();
