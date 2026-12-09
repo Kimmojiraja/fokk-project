@@ -17979,7 +17979,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
                             val preText = ssb.subSequence(maxOf(0, start - 18), start).toString().lowercase(Locale.ROOT)
-                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:")
+                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:") ||
+                                Regex("""\b(?:the|per|source)\s*$""").containsMatchIn(preText)
                             if (citedSource != null && (urlSpan in firstCiteSpans || isExplicitSourceLabel)) {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
@@ -18190,6 +18191,32 @@ open class MediaHubActivity : AppCompatActivity() {
                     val searchUrl = currentSearchEngine.searchUrl + Uri.encode(question)
                     addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
                 })
+
+                fun makeQuickActionPill(label: String, promptToSend: String): TextView {
+                    return TextView(this@MediaHubActivity).apply {
+                        text = label
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#7DD3FC"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E293B"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = (8 * density).toInt() }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            askAiQuestionFunc?.invoke(promptToSend)
+                        }
+                    }
+                }
+                actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
+                actionRow.addView(makeQuickActionPill("Go Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
 
                 // 2.8 Adaptive Modern Rich Media Layouts (Vertical Playable Rows, Horizontal Visual Carousel, Side-by-Side Comparison)
                 val qMetaLower = question.lowercase(Locale.ROOT)
@@ -19182,8 +19209,19 @@ open class MediaHubActivity : AppCompatActivity() {
                             } catch (_: Exception) {}
                         }.start()
                     }
+                    val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                    val shortDate = s.timestamp.trim().let { ts ->
+                        when {
+                            ts.isBlank() -> ""
+                            Regex("""^\d+[mhd]\s+ago$""", RegexOption.IGNORE_CASE).matches(ts) || ts.equals("today", true) -> ts
+                            Regex("""\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b""", RegexOption.IGNORE_CASE).containsMatchIn(ts) ->
+                                Regex("""\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))\b""", RegexOption.IGNORE_CASE).find(ts)?.groupValues?.get(1).orEmpty()
+                            Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(ts) -> ts.take(10)
+                            else -> ""
+                        }
+                    }
                     val pillTv = TextView(this@MediaHubActivity).apply {
-                        text = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                        text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
                         setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
@@ -19206,7 +19244,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val effectiveFollowUps = followUps.ifEmpty {
                     FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
                 }
-                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(2)
+                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(4)
                 if (cleanFollowUps.isNotEmpty()) {
                     val followUpsLabel = TextView(this@MediaHubActivity).apply {
                         text = "Related"
@@ -21055,9 +21093,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (detailParts.isNotEmpty()) {
                                 out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
                             }
-                            if (rowIdx < rows.lastIndex) {
-                                out.append("<br>")
-                            }
                         }
                     }
                 }
@@ -21118,30 +21153,30 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             .replace(Regex("""(?m)^-{3,}\s*$"""), "")
             // Tag headings cleanly with sentinel tokens so we can apply crisp RelativeSizeSpan scales after Html.fromHtml
-            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^###\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^##\s+(.*?)$"""), "\n[[FOKK_H2]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^#\s+(.*?)$"""), "\n[[FOKK_H1]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<i><font color=\"$mutedColor\">$1</font></i>")
+            .replace(Regex("""(?m)^#{4,6}\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^###\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^##\s+(.*?)\r?\n?"""), "<br>[[FOKK_H2]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^#\s+(.*?)\r?\n?"""), "<br>[[FOKK_H1]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^&gt;\s+(.*?)\r?\n?"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace("**", "")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
+            // Strip stray unpaired footnote/markdown asterisks attached to words (e.g. "De Bruyne*" or "*figure")
+            .replace(Regex("""(?<=[\p{L}\p{N}\)\]])\*(?!\*)"""), "")
+            .replace(Regex("""(?m)(?<!\*)\*(?=[\p{L}\p{N}])"""), "")
             .replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
-            // Uniform clean neutral bullets & numbered lists (no loud blue numbers)
-            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)$"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
+            // Uniform clean neutral bullets & numbered lists (consume trailing newline to avoid double <br> vertical bloat)
+            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
-            // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into lists
-            .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br><br>[[FOKK_H$1]]")
-            .replace(Regex("""\[\[/FOKK_H]]\n+"""), "[[/FOKK_H]]<br>")
-            .replace(Regex("""(?<!<br>)\n(<font color="$mutedColor">&#8226;</font>|<font color="$bodyColor">\d+\.</font>)"""), "<br><br>$1")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
+            .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*(?:<br>)*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 
         val spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

@@ -788,6 +788,10 @@ object FokkSearchAggregator {
             "rule", "rules", "make", "makes", "made", "decision", "decisions", "specific",
             "target", "targets", "targeting", "issue", "issued", "statement", "activity",
             "potential", "identify", "identified", "replacement", "window",
+            "exact", "before", "after", "during", "until", "since", "prior", "previous",
+            "run", "streak", "record", "stat", "stats", "count", "total", "number",
+            "many", "much", "far", "long", "high", "low", "real", "actual", "full",
+            "complete", "compare", "comparison", "season", "campaign",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
@@ -865,6 +869,10 @@ object FokkSearchAggregator {
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
+            val secondaryDdgQuery = searchVariants.firstOrNull { !it.equals(effectivePrimaryQuery, ignoreCase = true) }
+            val ddgHtmlSecondaryDeferred = if (!secondaryDdgQuery.isNullOrBlank()) {
+                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = false) }
+            } else null
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
@@ -885,7 +893,8 @@ object FokkSearchAggregator {
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val bingNewsResults = bingNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val ddgInstantResults = runCatching { ddgInstantDeferred.await() }.getOrDefault(emptyList())
-            val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList())
+            val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList()) +
+                (ddgHtmlSecondaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
@@ -916,11 +925,11 @@ object FokkSearchAggregator {
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                // Update-seeking questions require dated, recent evidence. This is intentionally
-                // a filter rather than a ranking bonus: an old detailed article must not beat a
-                // sparse current report. Explicit historical questions bypass this rule.
-                // Allow undated live-search fallback results only if we still have < 3 candidates.
-                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && !(baseScore >= 68 && src.timestamp.isBlank() && candidates.size < 3)) return
+                // Prefer fresh dated reporting for update-seeking queries, but NEVER drop all
+                // undated DDG/Bing/Wiki or slightly older articles if we still have < 6 sources.
+                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && candidates.size >= 6) {
+                    if (src.timestamp.isNotBlank() || baseScore < 40) return
+                }
                 if (isSportsControversyQuery) {
                     if (src.sourceType == "SOCIAL" || isSocialDomain(normDomain)) return
                     // Sources about another match (or a generic VAR explainer) must not be used
@@ -955,7 +964,10 @@ object FokkSearchAggregator {
                 val coreHits = coreKeywords.count { kw ->
                     val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
                     val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
-                    Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                    val aliasMatch = (kw == "ucl" && haystack.contains("champions league")) ||
+                        (kw == "epl" && haystack.contains("premier league"))
+                    aliasMatch ||
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
                         (kw.length >= 5 && haystack.contains(kw)) ||
                         (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt)))) ||
                         (kwW.isNotBlank() && (Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack) || (kwW.length >= 4 && haystack.contains(kwW))))
@@ -1097,6 +1109,12 @@ object FokkSearchAggregator {
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = !isBroadNewsRoundup) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
+            }
+            // Multi-source safety net: if strict relevance left < 4 sources, relax to >= 1 keyword hit
+            if (candidates.size < 4) {
+                (googleNewsResults + bingNewsResults + ddgHtmlResults).forEach {
+                    if (candidates.size < 8) evaluateAndAdd(it, baseScore = 38, strictRelevance = false)
+                }
             }
             comparisonEntityResults.forEach { (_, list) ->
                 list.take(2).forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = false) }
@@ -1282,7 +1300,7 @@ object FokkSearchAggregator {
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
                 if (topRanked[idx].url.contains("news.google.com")) 1 else 0
-            }.take(3)
+            }.take(6)
 
             if (indicesToEnrich.isEmpty()) {
                 topRanked
@@ -1313,7 +1331,7 @@ object FokkSearchAggregator {
                         excerpt.isBlank() -> src
                         src.snippet.isBlank() -> src.copy(snippet = excerpt)
                         excerpt.contains(src.snippet.take(60), ignoreCase = true) -> src.copy(snippet = excerpt)
-                        excerpt.length > 80 -> src.copy(snippet = "${src.snippet.trim()} | $excerpt".take(1400))
+                        excerpt.length > 80 -> src.copy(snippet = "${src.snippet.trim()} | $excerpt".take(2800))
                         else -> src
                     }
                 }
@@ -2136,15 +2154,50 @@ object FokkSearchAggregator {
      * Lightweight page excerpt extractor: pulls clean headings/list items (for guides & recommendations)
      * and informative paragraphs from a top search result so the AI and fallback have concrete facts.
      */
+    private fun resolveGoogleNewsRedirectUrl(rssArticleUrl: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(rssArticleUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                instanceFollowRedirects = true
+                connectTimeout = 1800
+                readTimeout = 2000
+            }
+            val code = conn.responseCode
+            val finalUrl = conn.url?.toString().orEmpty()
+            if (finalUrl.startsWith("http") && !finalUrl.contains("news.google.com", ignoreCase = true)) {
+                return finalUrl
+            }
+            if (code == HttpURLConnection.HTTP_OK) {
+                val snippet = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use {
+                    val buf = CharArray(8192)
+                    val n = it.read(buf)
+                    if (n > 0) String(buf, 0, n) else ""
+                }
+                val match = Regex("""href=['"](https?://(?!news\.google\.com|policies\.google\.com|accounts\.google\.com)[^'"]+)['"]""", RegexOption.IGNORE_CASE).find(snippet)
+                if (match != null) return match.groupValues[1]
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     fun fetchReadableArticleExcerpt(
         url: String,
         preferListHeadings: Boolean = false,
         focusKeywords: List<String> = emptyList()
     ): String {
-        if (!url.startsWith("http") || url.contains("news.google.com/rss/", ignoreCase = true)) return ""
+        if (!url.startsWith("http")) return ""
+        val targetUrl = if (url.contains("news.google.com/rss/", ignoreCase = true)) {
+            resolveGoogleNewsRedirectUrl(url).ifBlank { return "" }
+        } else url
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
