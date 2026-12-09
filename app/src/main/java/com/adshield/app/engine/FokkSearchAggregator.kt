@@ -869,6 +869,10 @@ object FokkSearchAggregator {
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
+            val secondaryDdgQuery = searchVariants.firstOrNull { !it.equals(effectivePrimaryQuery, ignoreCase = true) }
+            val ddgHtmlSecondaryDeferred = if (!secondaryDdgQuery.isNullOrBlank()) {
+                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = false) }
+            } else null
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
@@ -889,7 +893,8 @@ object FokkSearchAggregator {
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val bingNewsResults = bingNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val ddgInstantResults = runCatching { ddgInstantDeferred.await() }.getOrDefault(emptyList())
-            val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList())
+            val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList()) +
+                (ddgHtmlSecondaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
@@ -1295,7 +1300,7 @@ object FokkSearchAggregator {
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
                 if (topRanked[idx].url.contains("news.google.com")) 1 else 0
-            }.take(3)
+            }.take(6)
 
             if (indicesToEnrich.isEmpty()) {
                 topRanked
@@ -1326,7 +1331,7 @@ object FokkSearchAggregator {
                         excerpt.isBlank() -> src
                         src.snippet.isBlank() -> src.copy(snippet = excerpt)
                         excerpt.contains(src.snippet.take(60), ignoreCase = true) -> src.copy(snippet = excerpt)
-                        excerpt.length > 80 -> src.copy(snippet = "${src.snippet.trim()} | $excerpt".take(1400))
+                        excerpt.length > 80 -> src.copy(snippet = "${src.snippet.trim()} | $excerpt".take(2800))
                         else -> src
                     }
                 }
