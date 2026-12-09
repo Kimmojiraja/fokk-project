@@ -6052,7 +6052,7 @@ open class MediaHubActivity : AppCompatActivity() {
             androidx.webkit.ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
                 object : androidx.webkit.ServiceWorkerClientCompat() {
                     override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
-                        if (!prefs.getBoolean(PREF_ADBLOCK_ENABLED, true)) return null
+                        if (!cachedGlobalShieldEnabled) return null
                         val reqUrl = request.url?.toString() ?: return null
                         val hostLower = request.url?.host?.lowercase(Locale.ROOT).orEmpty()
                         val urlLower = reqUrl.lowercase(Locale.ROOT)
