@@ -4594,6 +4594,7 @@ open class MediaHubActivity : AppCompatActivity() {
         )
         if (injectionScript.isEmpty() || defusersScript.isEmpty()) loadInjectionScript()
         syncDocumentStartScripts(webView, null)
+        ensureServiceWorkerAdBlocker()
         runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, isDarkMode)
@@ -5267,6 +5268,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (isYtAdUrl && !isMediaRequest) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
+                    }
+                    // Run adblock-rust on third-party ad/tracker domains loaded from YouTube pages
+                    // while keeping core YouTube/Google media & player hosts untouched.
+                    val isCoreYtHost = hostLower.endsWith("youtube.com") || hostLower.endsWith("youtu.be") ||
+                        hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
+                        hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
+                        hostLower == "accounts.google.com" || hostLower == "apis.google.com"
+                    if (!isMediaRequest && !isCoreYtHost) {
+                        val braveDecision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
+                            url = requestUrl ?: "",
+                            sourceUrl = pageUrl ?: "",
+                            mimeOrType = acceptHeader
+                        )
+                        if (braveDecision.matched) {
+                            recordFilteredRequest(view, host)
+                            val redirectUrl = braveDecision.redirect
+                            if (redirectUrl != null) {
+                                val redirectRes = createRedirectResponse(redirectUrl)
+                                if (redirectRes != null) return redirectRes
+                            }
+                            return createBlockedResourceResponse(urlStr)
+                        }
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
@@ -6013,6 +6036,68 @@ open class MediaHubActivity : AppCompatActivity() {
                     null
                 )
             }
+        }
+    }
+
+    @Volatile
+    private var serviceWorkerAdBlockerConfigured = false
+
+    private fun ensureServiceWorkerAdBlocker() {
+        if (serviceWorkerAdBlockerConfigured) return
+        serviceWorkerAdBlockerConfigured = true
+        runCatching {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE) ||
+                !WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)
+            ) return
+            androidx.webkit.ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
+                object : androidx.webkit.ServiceWorkerClientCompat() {
+                    override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
+                        if (!cachedGlobalShieldEnabled) return null
+                        val reqUrl = request.url?.toString() ?: return null
+                        val hostLower = request.url?.host?.lowercase(Locale.ROOT).orEmpty()
+                        val urlLower = reqUrl.lowercase(Locale.ROOT)
+                        val isMedia = urlLower.contains("videoplayback") ||
+                            urlLower.endsWith(".mp4") || urlLower.endsWith(".webm") ||
+                            urlLower.endsWith(".m3u8") || urlLower.endsWith(".mpd")
+                        if (isMedia) return null
+
+                        val isSwYtAd = urlLower.contains("/pagead/") ||
+                            urlLower.contains("/api/stats/ads") ||
+                            urlLower.contains("/ptracking") ||
+                            urlLower.contains("/pcs/activeview") ||
+                            urlLower.contains("adcontext=") ||
+                            urlLower.contains("adformat=") ||
+                            urlLower.contains("ad_cpn=") ||
+                            urlLower.contains("adunit=") ||
+                            urlLower.contains("&ad_type=") ||
+                            urlLower.contains("ad_break") ||
+                            urlLower.contains("get_midroll_info") ||
+                            urlLower.contains("imasdk.googleapis.com") ||
+                            urlLower.contains("doubleclick.net") ||
+                            urlLower.contains("googlesyndication.com") ||
+                            urlLower.contains("googleadservices.com") ||
+                            urlLower.contains("adservice.google.")
+                        if (isSwYtAd) {
+                            return createBlockedResourceResponse(reqUrl)
+                        }
+                        val isCoreYtHost = hostLower.endsWith("youtube.com") || hostLower.endsWith("youtu.be") ||
+                            hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
+                            hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
+                            hostLower == "accounts.google.com" || hostLower == "apis.google.com"
+                        if (!isCoreYtHost && hostLower.isNotBlank()) {
+                            val decision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
+                                url = reqUrl,
+                                sourceUrl = "",
+                                mimeOrType = request.requestHeaders["Accept"] ?: ""
+                            )
+                            if (decision.matched) {
+                                return createBlockedResourceResponse(reqUrl)
+                            }
+                        }
+                        return null
+                    }
+                }
+            )
         }
     }
 
