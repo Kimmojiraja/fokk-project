@@ -4372,19 +4372,30 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
-        if (isFullscreenCustomView && ev != null) {
-            val scaleHandled = videoScaleGestureDetector?.onTouchEvent(ev) == true
-            if (scaleHandled && videoScaleGestureDetector?.isInProgress == true) {
-                scheduleHideVideoControls()
-                return true
+        if (ev != null) {
+            val h = window.decorView.height.coerceAtLeast(1)
+            val inFullscreenSeekZone = isFullscreenCustomView && ev.y > h * 0.78f
+            if (isFullscreenCustomView && !inFullscreenSeekZone) {
+                val scaleHandled = videoScaleGestureDetector?.onTouchEvent(ev) == true
+                if (scaleHandled && videoScaleGestureDetector?.isInProgress == true) {
+                    scheduleHideVideoControls()
+                    return true
+                }
+                val doubleTapHandled = videoGestureDetector?.onTouchEvent(ev) == true
+                if (doubleTapHandled) {
+                    scheduleHideVideoControls()
+                    return true
+                }
             }
-            val doubleTapHandled = videoGestureDetector?.onTouchEvent(ev) == true
-            if (doubleTapHandled) {
-                scheduleHideVideoControls()
-                return true
-            }
-            if (ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_UP) {
+            if (isFullscreenCustomView && (ev.action == MotionEvent.ACTION_DOWN || ev.action == MotionEvent.ACTION_UP)) {
                 revealVideoControls()
+            }
+            // Prevent Pull-to-Refresh from fighting horizontal time-bar scrubbing on video players
+            if (!isFullscreenCustomView && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                val curUrl = activeTab?.url.orEmpty()
+                if (curUrl.contains("youtube.com", ignoreCase = true) && ev.y < h * 0.45f) {
+                    binding.swipeRefreshLayout.requestDisallowInterceptTouchEvent(true)
+                }
             }
         }
         return super.dispatchTouchEvent(ev)
@@ -21178,9 +21189,9 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?<=[\p{L}\p{N}\)\]])\*(?!\*)"""), "")
             .replace(Regex("""(?m)(?<!\*)\*(?=[\p{L}\p{N}])"""), "")
             .replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
-            // Uniform clean neutral bullets & numbered lists (consume trailing newline to avoid double <br> vertical bloat)
-            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
+            // Uniform clean neutral bullets & numbered lists (horizontal spaces only so blank bullets never orphan • above text)
+            .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")

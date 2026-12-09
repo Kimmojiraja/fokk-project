@@ -2520,6 +2520,9 @@
         document.addEventListener('touchmove', function(e) {
             if (!activeGestureVideo || !e.touches || e.touches.length !== 1) return;
             const t = e.touches[0];
+            const rect = activeGestureVideo.getBoundingClientRect();
+            // Leave bottom 24% of player untouched so time-bar / scrubber dragging is completely smooth
+            if (t.clientY > rect.top + rect.height * 0.76) return;
             const dy = touchStartY - t.clientY;
             const dx = t.clientX - touchStartX;
 

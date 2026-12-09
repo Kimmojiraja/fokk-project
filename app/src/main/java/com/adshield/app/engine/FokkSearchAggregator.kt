@@ -612,7 +612,7 @@ object FokkSearchAggregator {
 
         // 1. Strip conversational preamble/fillers
         val conversationalPrefix = Regex(
-            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
+            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+is\s+(?:that|this)|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
             RegexOption.IGNORE_CASE
         )
         val cleaned = q.replace(conversationalPrefix, "").trim()
@@ -850,7 +850,7 @@ object FokkSearchAggregator {
                     runCatching { java.text.SimpleDateFormat(format, Locale.US).parse(timestamp.take(if (format == "yyyy-MM-dd") 10 else timestamp.length))?.time }.getOrNull()
                 }.firstOrNull() ?: return false
                 val ageMs = System.currentTimeMillis() - publishedMs
-                return ageMs in 0..(7L * 86_400_000L)
+                return ageMs in (-43_200_000L)..(7L * 86_400_000L)
             }
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
@@ -2352,7 +2352,8 @@ object FokkSearchAggregator {
             }
 
             val combined = (parts + tableRows).distinct().joinToString(" | ").take(3500)
-            if (combined.length < 55) "" else combined
+            val junkPageRegex = Regex("""(?i)\b(?:your browser is out of date|browser is not supported|please update your browser|enable javascript|access denied|just a moment\.{0,3}|checking your browser|verify you are human|cloudflare ray id)\b""")
+            if (combined.length < 55 || junkPageRegex.containsMatchIn(combined)) "" else combined
         } catch (_: Exception) {
             ""
         } finally {
