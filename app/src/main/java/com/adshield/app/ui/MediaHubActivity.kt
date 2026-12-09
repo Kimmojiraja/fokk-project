@@ -5265,7 +5265,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         urlStr.contains("moatads.com") ||
                         urlStr.contains("fwmrm.net") ||
                         urlStr.contains("freewheel.tv")
-                    if (isYtAdUrl && !isMediaRequest) {
+                    if (isYtAdUrl) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
                     }
@@ -6056,11 +6056,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         val reqUrl = request.url?.toString() ?: return null
                         val hostLower = request.url?.host?.lowercase(Locale.ROOT).orEmpty()
                         val urlLower = reqUrl.lowercase(Locale.ROOT)
-                        val isMedia = urlLower.contains("videoplayback") ||
-                            urlLower.endsWith(".mp4") || urlLower.endsWith(".webm") ||
-                            urlLower.endsWith(".m3u8") || urlLower.endsWith(".mpd")
-                        if (isMedia) return null
-
                         val isSwYtAd = urlLower.contains("/pagead/") ||
                             urlLower.contains("/api/stats/ads") ||
                             urlLower.contains("/ptracking") ||
@@ -6080,6 +6075,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (isSwYtAd) {
                             return createBlockedResourceResponse(reqUrl)
                         }
+                        val isMedia = urlLower.contains("videoplayback") ||
+                            urlLower.endsWith(".mp4") || urlLower.endsWith(".webm") ||
+                            urlLower.endsWith(".m3u8") || urlLower.endsWith(".mpd")
+                        if (isMedia) return null
                         val isCoreYtHost = hostLower.endsWith("youtube.com") || hostLower.endsWith("youtu.be") ||
                             hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
                             hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
@@ -18101,7 +18100,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
-                                        return (p.measureText(t, s, e) + 16 * density).toInt()
+                                        return (p.measureText(t, s, e) + 14 * density).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
@@ -21199,7 +21198,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                             if (detailParts.isNotEmpty()) {
-                                out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
+                                out.append(detailParts.joinToString(" &nbsp;·&nbsp; ")).append("<br>")
                             }
                         }
                     }
@@ -21284,6 +21283,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
+            .replace(Regex("""(<font color="$mutedColor">&#8226;</font>&nbsp;)\s*(?:<br>)+"""), "$1")
             .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*(?:<br>)*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 

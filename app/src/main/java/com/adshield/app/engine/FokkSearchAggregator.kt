@@ -873,6 +873,12 @@ object FokkSearchAggregator {
             val ddgHtmlSecondaryDeferred = if (!secondaryDdgQuery.isNullOrBlank()) {
                 async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = false) }
             } else null
+            val tertiaryDdgQuery = searchVariants.getOrNull(2)?.takeIf {
+                it.isNotBlank() && !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.equals(secondaryDdgQuery, ignoreCase = true)
+            }
+            val ddgHtmlTertiaryDeferred = if (!tertiaryDdgQuery.isNullOrBlank()) {
+                async { fetchDuckDuckGoHtml(tertiaryDdgQuery, max = 8, freshOnly = false) }
+            } else null
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
@@ -894,7 +900,8 @@ object FokkSearchAggregator {
             val bingNewsResults = bingNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
             val ddgInstantResults = runCatching { ddgInstantDeferred.await() }.getOrDefault(emptyList())
             val ddgHtmlResults = runCatching { ddgHtmlDeferred.await() }.getOrDefault(emptyList()) +
-                (ddgHtmlSecondaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
+                (ddgHtmlSecondaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()) +
+                (ddgHtmlTertiaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
