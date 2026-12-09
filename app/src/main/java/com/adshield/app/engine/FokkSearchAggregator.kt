@@ -788,6 +788,10 @@ object FokkSearchAggregator {
             "rule", "rules", "make", "makes", "made", "decision", "decisions", "specific",
             "target", "targets", "targeting", "issue", "issued", "statement", "activity",
             "potential", "identify", "identified", "replacement", "window",
+            "exact", "before", "after", "during", "until", "since", "prior", "previous",
+            "run", "streak", "record", "stat", "stats", "count", "total", "number",
+            "many", "much", "far", "long", "high", "low", "real", "actual", "full",
+            "complete", "compare", "comparison", "season", "campaign",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
@@ -916,11 +920,11 @@ object FokkSearchAggregator {
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                // Update-seeking questions require dated, recent evidence. This is intentionally
-                // a filter rather than a ranking bonus: an old detailed article must not beat a
-                // sparse current report. Explicit historical questions bypass this rule.
-                // Allow undated live-search fallback results only if we still have < 3 candidates.
-                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && !(baseScore >= 68 && src.timestamp.isBlank() && candidates.size < 3)) return
+                // Prefer fresh dated reporting for update-seeking queries, but NEVER drop all
+                // undated DDG/Bing/Wiki or slightly older articles if we still have < 6 sources.
+                if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && candidates.size >= 6) {
+                    if (src.timestamp.isNotBlank() || baseScore < 40) return
+                }
                 if (isSportsControversyQuery) {
                     if (src.sourceType == "SOCIAL" || isSocialDomain(normDomain)) return
                     // Sources about another match (or a generic VAR explainer) must not be used
@@ -955,7 +959,10 @@ object FokkSearchAggregator {
                 val coreHits = coreKeywords.count { kw ->
                     val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
                     val kwW = if (kw.contains("v")) kw.replace("v", "w") else if (kw.contains("w")) kw.replace("w", "v") else ""
-                    Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                    val aliasMatch = (kw == "ucl" && haystack.contains("champions league")) ||
+                        (kw == "epl" && haystack.contains("premier league"))
+                    aliasMatch ||
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
                         (kw.length >= 5 && haystack.contains(kw)) ||
                         (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt)))) ||
                         (kwW.isNotBlank() && (Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack) || (kwW.length >= 4 && haystack.contains(kwW))))
@@ -1097,6 +1104,12 @@ object FokkSearchAggregator {
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = !isBroadNewsRoundup) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
+            }
+            // Multi-source safety net: if strict relevance left < 4 sources, relax to >= 1 keyword hit
+            if (candidates.size < 4) {
+                (googleNewsResults + bingNewsResults + ddgHtmlResults).forEach {
+                    if (candidates.size < 8) evaluateAndAdd(it, baseScore = 38, strictRelevance = false)
+                }
             }
             comparisonEntityResults.forEach { (_, list) ->
                 list.take(2).forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = false) }

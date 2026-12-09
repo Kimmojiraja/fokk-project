@@ -21056,9 +21056,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (detailParts.isNotEmpty()) {
                                 out.append("&nbsp;&nbsp;&nbsp;&nbsp;").append(detailParts.joinToString(" &nbsp;&#183;&nbsp; ")).append("<br>")
                             }
-                            if (rowIdx < rows.lastIndex) {
-                                out.append("<br>")
-                            }
                         }
                     }
                 }
@@ -21119,31 +21116,30 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             .replace(Regex("""(?m)^-{3,}\s*$"""), "")
             // Tag headings cleanly with sentinel tokens so we can apply crisp RelativeSizeSpan scales after Html.fromHtml
-            .replace(Regex("""(?m)^#{4,6}\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^###\s+(.*?)$"""), "\n[[FOKK_H3]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^##\s+(.*?)$"""), "\n[[FOKK_H2]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^#\s+(.*?)$"""), "\n[[FOKK_H1]]$1[[/FOKK_H]]")
-            .replace(Regex("""(?m)^&gt;\s+(.*?)$"""), "<i><font color=\"$mutedColor\">$1</font></i>")
+            .replace(Regex("""(?m)^#{4,6}\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^###\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^##\s+(.*?)\r?\n?"""), "<br>[[FOKK_H2]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^#\s+(.*?)\r?\n?"""), "<br>[[FOKK_H1]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^&gt;\s+(.*?)\r?\n?"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace("**", "")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
+            // Strip stray unpaired footnote/markdown asterisks attached to words (e.g. "De Bruyne*" or "*figure")
+            .replace(Regex("""(?<=[\p{L}\p{N}\)\]])\*(?!\*)"""), "")
+            .replace(Regex("""(?m)(?<!\*)\*(?=[\p{L}\p{N}])"""), "")
             .replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
-            // Uniform clean neutral bullets & numbered lists (no loud blue numbers)
-            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)$"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)$"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
+            // Uniform clean neutral bullets & numbered lists (consume trailing newline to avoid double <br> vertical bloat)
+            .replace(Regex("""(?m)^\s*[•*\-▸‣]\s+(.*?)\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
+            .replace(Regex("""(?m)^\s*(\d+)\.\s+(.*?)\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
-            // Give clean visual breathing room BEFORE headings and when transitioning from quotes/prose into lists
-            .replace(Regex("""\n+\[\[FOKK_H([123])]]"""), "<br><br>[[FOKK_H$1]]")
-            .replace(Regex("""\[\[/FOKK_H]]\n+"""), "[[/FOKK_H]]<br>")
-            .replace(Regex("""(?<!<br>)\n(<font color="$mutedColor">&#8226;</font>|<font color="$bodyColor">\d+\.</font>)"""), "<br><br>$1")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
-            .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*$"""), "")
+            .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*(?:<br>)*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 
         val spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
