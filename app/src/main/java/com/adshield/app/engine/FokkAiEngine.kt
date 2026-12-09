@@ -180,10 +180,17 @@ object FokkAiEngine {
             Regex("""(?i)\b(lyrics|verse\s*1|chorus)\b""").containsMatchIn("${it.title} ${it.snippet}") && it.snippet.length >= 220
         }) || Regex("""(?i)\b(verse\s*1|pre-chorus)\b""").containsMatchIn(pageContext)
 
+        val isNewsOrLiveQuery = Regex("""\b(news|latest|recent|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|transfer|transfers|update|updates|happening|current)\b""").containsMatchIn(qLower)
+
         if (externalSources.isEmpty()) {
-            return if (isLyricsOrMeaningQuery && !hasVerbatimLyricsInEvidence) {
-                "\nPRE-GENERATION VERIFICATION BRIEF:\n- VERBATIM LYRICS LOCK (CRITICAL): Exact song lyrics were NOT retrieved. NEVER quote or invent lyric lines inside quotation marks (\"\"). Discuss the verified themes, credits, and musical style clearly.\n"
-            } else ""
+            return buildString {
+                if (isLyricsOrMeaningQuery && !hasVerbatimLyricsInEvidence) {
+                    append("\nPRE-GENERATION VERIFICATION BRIEF:\n- VERBATIM LYRICS LOCK (CRITICAL): Exact song lyrics were NOT retrieved. NEVER quote or invent lyric lines inside quotation marks (\"\"). Discuss the verified themes, credits, and musical style clearly.\n")
+                }
+                if (isNewsOrLiveQuery) {
+                    append("\nPRE-GENERATION VERIFICATION BRIEF:\n- LIVE SEARCH GAP: No live web articles were retrieved for this query. Do NOT invent specific recent news stories, match scores, transfers, or financial figures from memory. State clearly that live search returned no current articles right now and suggest refining the query.\n")
+                }
+            }
         }
         val isRelationshipQuery = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|affair|romance)\b""").containsMatchIn(qLower)
         val isCurrentStatusQuery = isRelationshipQuery || Regex("""\b(current|currently|now|today|latest|recent|status|alive|age|net worth|team|club|ceo)\b""").containsMatchIn(qLower)
