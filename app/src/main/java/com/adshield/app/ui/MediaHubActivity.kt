@@ -18192,6 +18192,32 @@ open class MediaHubActivity : AppCompatActivity() {
                     addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
                 })
 
+                fun makeQuickActionPill(label: String, promptToSend: String): TextView {
+                    return TextView(this@MediaHubActivity).apply {
+                        text = label
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#7DD3FC"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E293B"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = (8 * density).toInt() }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            askAiQuestionFunc?.invoke(promptToSend)
+                        }
+                    }
+                }
+                actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
+                actionRow.addView(makeQuickActionPill("Go Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
+
                 // 2.8 Adaptive Modern Rich Media Layouts (Vertical Playable Rows, Horizontal Visual Carousel, Side-by-Side Comparison)
                 val qMetaLower = question.lowercase(Locale.ROOT)
                 val prevQMetaLower = (chatHistory.lastOrNull()?.first ?: "").lowercase(Locale.ROOT)
@@ -19183,8 +19209,19 @@ open class MediaHubActivity : AppCompatActivity() {
                             } catch (_: Exception) {}
                         }.start()
                     }
+                    val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                    val shortDate = src.timestamp.trim().let { ts ->
+                        when {
+                            ts.isBlank() -> ""
+                            Regex("""^\d+[mhd]\s+ago$""", RegexOption.IGNORE_CASE).matches(ts) || ts.equals("today", true) -> ts
+                            Regex("""\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b""", RegexOption.IGNORE_CASE).containsMatchIn(ts) ->
+                                Regex("""\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))\b""", RegexOption.IGNORE_CASE).find(ts)?.groupValues?.get(1).orEmpty()
+                            Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(ts) -> ts.take(10)
+                            else -> ""
+                        }
+                    }
                     val pillTv = TextView(this@MediaHubActivity).apply {
-                        text = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                        text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
                         setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
@@ -19207,7 +19244,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val effectiveFollowUps = followUps.ifEmpty {
                     FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
                 }
-                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(2)
+                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(4)
                 if (cleanFollowUps.isNotEmpty()) {
                     val followUpsLabel = TextView(this@MediaHubActivity).apply {
                         text = "Related"

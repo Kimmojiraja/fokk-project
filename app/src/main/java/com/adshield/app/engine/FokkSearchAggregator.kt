@@ -2154,15 +2154,50 @@ object FokkSearchAggregator {
      * Lightweight page excerpt extractor: pulls clean headings/list items (for guides & recommendations)
      * and informative paragraphs from a top search result so the AI and fallback have concrete facts.
      */
+    private fun resolveGoogleNewsRedirectUrl(rssArticleUrl: String): String {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL(rssArticleUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                instanceFollowRedirects = true
+                connectTimeout = 1800
+                readTimeout = 2000
+            }
+            val code = conn.responseCode
+            val finalUrl = conn.url?.toString().orEmpty()
+            if (finalUrl.startsWith("http") && !finalUrl.contains("news.google.com", ignoreCase = true)) {
+                return finalUrl
+            }
+            if (code == HttpURLConnection.HTTP_OK) {
+                val snippet = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use {
+                    val buf = CharArray(8192)
+                    val n = it.read(buf)
+                    if (n > 0) String(buf, 0, n) else ""
+                }
+                val match = Regex("""href=['"](https?://(?!news\.google\.com|policies\.google\.com|accounts\.google\.com)[^'"]+)['"]""", RegexOption.IGNORE_CASE).find(snippet)
+                if (match != null) return match.groupValues[1]
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     fun fetchReadableArticleExcerpt(
         url: String,
         preferListHeadings: Boolean = false,
         focusKeywords: List<String> = emptyList()
     ): String {
-        if (!url.startsWith("http") || url.contains("news.google.com/rss/", ignoreCase = true)) return ""
+        if (!url.startsWith("http")) return ""
+        val targetUrl = if (url.contains("news.google.com/rss/", ignoreCase = true)) {
+            resolveGoogleNewsRedirectUrl(url).ifBlank { return "" }
+        } else url
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
