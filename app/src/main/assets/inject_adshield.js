@@ -661,9 +661,11 @@
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
         } else if (!window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.isConnected) {
-            const elapsedBgMs = Date.now() - (window.__fokk_bg_started_at || 0);
-            if (elapsedBgMs < 2000) {
-                // Instant 0ms recovery during initial Home/app-switch transition (eliminates audio glitches)
+            const nowMs = Date.now();
+            const elapsedBgMs = nowMs - (window.__fokk_bg_started_at || 0);
+            const elapsedManualMs = nowMs - (window.__fokk_manual_play_at || 0);
+            if (elapsedBgMs < 2500 || elapsedManualMs < 6000) {
+                // Instant 0ms recovery during Home/app-switch transition or right after user tapped Play in notification
                 setTimeout(function() {
                     if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
                         try {
@@ -673,14 +675,32 @@
                     }
                 }, 0);
             } else {
-                // Once settled in background, a pause comes from Android AudioFocus loss (another app unmuted/started audio)
-                window.__fokk_paused_by_focus = true;
-                media._fokkFocusPaused = true;
-                try {
-                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
-                        window.FokkMediaBridge.notifyFocusLossPaused();
+                // Wait 200ms so our own paused audio stops before checking if another app is genuinely playing audio
+                setTimeout(function() {
+                    if (!window.__fokk_is_background || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
+                        return;
                     }
-                } catch (e) {}
+                    let otherAudioActive = false;
+                    try {
+                        if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
+                            otherAudioActive = window.FokkMediaBridge.isExternalAudioPlaying();
+                        }
+                    } catch (e) {}
+                    if (otherAudioActive) {
+                        window.__fokk_paused_by_focus = true;
+                        media._fokkFocusPaused = true;
+                        try {
+                            if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                                window.FokkMediaBridge.notifyFocusLossPaused();
+                            }
+                        } catch (e) {}
+                    } else {
+                        try {
+                            const p = media.play();
+                            if (p && typeof p.catch === 'function') p.catch(function() {});
+                        } catch (e) {}
+                    }
+                }, 200);
             }
         }
     }, true);
@@ -774,14 +794,27 @@
         window.__fokk_returnToForeground();
     };
     window.__fokk_mediaPlay = function() {
+        window.__fokk_paused_by_focus = false;
+        window.__fokk_manual_play_at = Date.now();
+        const tryPlayEl = function(m) {
+            if (!m) return false;
+            if (m.currentTime > 0 || m.readyState >= 1 || m._fokkWasPlaying) {
+                m._fokkUserPaused = false;
+                m._fokkFocusPaused = false;
+                if (window.__fokk_is_background) {
+                    fokkBackgroundMedia.add(m);
+                }
+                try { const p = m.play(); if (p && typeof p.catch === 'function') p.catch(function() {}); } catch (e) {}
+                return true;
+            }
+            return false;
+        };
+        for (const m of fokkBackgroundMedia) {
+            if (tryPlayEl(m)) return;
+        }
         const list = document.querySelectorAll('video, audio');
         for (let i = 0; i < list.length; i++) {
-            const m = list[i];
-            if (m.currentTime > 0 || m.readyState >= 1) {
-                m._fokkUserPaused = false;
-                try { const p = m.play(); if (p && typeof p.catch === 'function') p.catch(function() {}); } catch (e) {}
-                return;
-            }
+            if (tryPlayEl(list[i])) return;
         }
     };
     window.__fokk_mediaPause = function() {
@@ -922,13 +955,10 @@
         div[data-testid="banner-mobile-app"]:has(a[href*="play.google.com"]),
         div[data-testid="banner-mobile-app"],
 
-        /* YouTube Mobile Ad Overlays & Feed Inline Preview Defuser */
-        .ytm-player-ad-overlay,
-        ytm-player-ad-overlay,
-        .ytp-ad-player-overlay,
-        .ytp-ad-text,
-        .ytp-ad-preview-text,
-        div[class*="ad-showing"] .ytp-ad-text,
+        /* YouTube Mobile Banner/Text Ad Overlays (keep player skip/controls accessible if an ad renders) */
+        .ytp-ad-overlay-container,
+        .ytp-ad-text-overlay,
+        .ytp-ad-image-overlay,
 
         /* YouTube ad slot & sponsored shelf renderers (all form factors) */
         ytd-ad-slot-renderer,

@@ -470,6 +470,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var audioFocusSilentTicks = 0
     private var activeMediaPlaybackCount = 0
     private var audioPlaybackCallbackRegistered = false
+    private var lastManualBgPlayMs = 0L
 
     private val audioPlaybackCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         object : AudioManager.AudioPlaybackCallback() {
@@ -3441,6 +3442,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isExternalAudioPlaying(): Boolean {
+            if (System.currentTimeMillis() - activity.lastManualBgPlayMs < 6_000L) return false
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return am.mode != AudioManager.MODE_NORMAL || am.isMusicActive
+        }
+
+        @JavascriptInterface
         fun notifyFocusLossPaused() {
             activity.runOnUiThread {
                 if (activity.backgroundPlaybackArmed && !activity.pausedByAudioFocusLoss) {
@@ -5230,8 +5238,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         urlStr.contains("/pcs/activeview") ||
                         urlStr.contains("adcontext=") ||
                         urlStr.contains("adformat=") ||
+                        urlStr.contains("ad_cpn=") ||
+                        urlStr.contains("adunit=") ||
+                        urlStr.contains("&ad_type=") ||
                         urlStr.contains("ad_break") ||
                         urlStr.contains("get_midroll_info") ||
+                        urlStr.contains("imasdk.googleapis.com") ||
                         urlStr.contains("doubleclick.net") ||
                         urlStr.contains("googlesyndication.com") ||
                         urlStr.contains("googleadservices.com") ||
@@ -23315,8 +23327,16 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun toggleMediaPlayPause(forcePlay: Boolean = false, forcePause: Boolean = false) {
         val shouldPlay = if (forcePlay) true else if (forcePause) false else !isMediaPlaying
         if (shouldPlay) {
+            lastManualBgPlayMs = System.currentTimeMillis()
             pausedByAudioFocusLoss = false
             audioFocusSilentTicks = 0
+            if (!isActivityResumed && prefs.getBoolean("fokk_background_audio", true)) {
+                backgroundPlaybackArmed = true
+                activeWebView?.onResume()
+                activeWebView?.resumeTimers()
+                val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+                com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
+            }
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video, audio'); if (v) v.play(); }", null
             )
