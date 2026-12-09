@@ -17979,7 +17979,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
                             val preText = ssb.subSequence(maxOf(0, start - 18), start).toString().lowercase(Locale.ROOT)
-                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:")
+                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:") ||
+                                Regex("""\b(?:the|per|source)\s*$""").containsMatchIn(preText)
                             if (citedSource != null && (urlSpan in firstCiteSpans || isExplicitSourceLabel)) {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
@@ -21142,6 +21143,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
+            .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 
         val spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
