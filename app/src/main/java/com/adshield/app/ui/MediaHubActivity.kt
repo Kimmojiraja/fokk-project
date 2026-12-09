@@ -19210,7 +19210,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }.start()
                     }
                     val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
-                    val shortDate = src.timestamp.trim().let { ts ->
+                    val shortDate = s.timestamp.trim().let { ts ->
                         when {
                             ts.isBlank() -> ""
                             Regex("""^\d+[mhd]\s+ago$""", RegexOption.IGNORE_CASE).matches(ts) || ts.equals("today", true) -> ts
