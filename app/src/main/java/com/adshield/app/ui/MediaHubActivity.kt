@@ -319,6 +319,41 @@ open class MediaHubActivity : AppCompatActivity() {
         if (dialog == null || activeBottomSheetDialog === dialog) {
             activeBottomSheetDialog = null
             activeBottomSheetTag = null
+            lastBottomSheetOpenTimestamp = 0L
+        }
+        restoreActiveWebViewFocusAfterDialog()
+    }
+
+    private fun restoreActiveWebViewFocusAfterDialog() {
+        val wv = activeWebView ?: return
+        if (isFinishing || isDestroyed) return
+        if (binding.urlInput.hasFocus() || binding.layoutFindInPage.visibility == View.VISIBLE) return
+        wv.isFocusable = true
+        wv.isFocusableInTouchMode = true
+        if (!wv.isFocused) wv.requestFocus()
+        mainHandler.post {
+            if (!isFinishing && !isDestroyed &&
+                activeBottomSheetDialog?.isShowing != true &&
+                activeAiSummarySheetDialog?.isShowing != true &&
+                !binding.urlInput.hasFocus() &&
+                binding.layoutFindInPage.visibility != View.VISIBLE
+            ) {
+                activeWebView?.let { pane ->
+                    pane.isFocusable = true
+                    pane.isFocusableInTouchMode = true
+                    if (!pane.isFocused) pane.requestFocus()
+                }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus &&
+            activeBottomSheetDialog?.isShowing != true &&
+            activeAiSummarySheetDialog?.isShowing != true
+        ) {
+            restoreActiveWebViewFocusAfterDialog()
         }
     }
 
@@ -351,28 +386,43 @@ open class MediaHubActivity : AppCompatActivity() {
         activeBottomSheetDialog = dialog
         activeBottomSheetTag = tag
         val compactTags = setOf("menu", "vpn_selector", "vpn_pro", "vpn_location", "tabs", "live_sports")
-        if (tag !in compactTags) {
+        val expandOnShow = tag !in compactTags
+        if (expandOnShow) {
             dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dialog.behavior.skipCollapsed = true
-            dialog.setOnShowListener { d ->
-                val bs = (d as? BottomSheetDialog)?.findViewById<FrameLayout>(
-                    com.google.android.material.R.id.design_bottom_sheet
-                ) ?: return@setOnShowListener
+        }
+        dialog.setOnShowListener { d ->
+            val bs = (d as? BottomSheetDialog)?.findViewById<FrameLayout>(
+                com.google.android.material.R.id.design_bottom_sheet
+            ) ?: return@setOnShowListener
+            val behavior = BottomSheetBehavior.from(bs)
+            if (expandOnShow) {
                 bs.layoutParams = bs.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
                 bs.setBackgroundColor(
                     if (isAppInLightMode()) Color.parseColor("#FAF9F6") else Color.parseColor("#0C0F14")
                 )
-                BottomSheetBehavior.from(bs).apply {
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                    skipCollapsed = true
+                behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
+            }
+            behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
+                override fun onStateChanged(bottomSheet: View, newState: Int) {
+                    if (newState == BottomSheetBehavior.STATE_HIDDEN) {
+                        clearTrackedBottomSheet(dialog)
+                        if (dialog.isShowing) {
+                            runCatching { dialog.dismiss() }
+                        }
+                    }
                 }
-            }
+                override fun onSlide(bottomSheet: View, slideOffset: Float) {}
+            })
         }
-        dialog.setOnDismissListener {
-            if (activeBottomSheetDialog === dialog) {
-                activeBottomSheetDialog = null
-                activeBottomSheetTag = null
-            }
+        dialog.setOnCancelListener { d ->
+            runCatching { dialog.currentFocus?.clearFocus() }
+            clearTrackedBottomSheet(d)
+        }
+        dialog.setOnDismissListener { d ->
+            runCatching { dialog.currentFocus?.clearFocus() }
+            clearTrackedBottomSheet(d)
         }
     }
     private val aiChatSessions = LinkedHashMap<String, AiChatSession>()
@@ -10081,7 +10131,7 @@ open class MediaHubActivity : AppCompatActivity() {
         root.setBackgroundColor(colorBg)
 
         fun walk(v: android.view.View) {
-            if (v.id == R.id.btnMenuFokkEpoch) return
+            if (v.id == R.id.btnMenuFokkEpoch || v.id == R.id.btnMenuAskAi) return
             when (v) {
                 is android.widget.EditText -> {
                     v.setTextColor(colorText)
@@ -10239,6 +10289,8 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!shouldOpenBottomSheet("menu")) return
         flushFilteredRequestCounts()
         val dialog = BottomSheetDialog(this)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
         trackActiveBottomSheet("menu", dialog)
         val sheetBinding = SheetBrowserMenuBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
