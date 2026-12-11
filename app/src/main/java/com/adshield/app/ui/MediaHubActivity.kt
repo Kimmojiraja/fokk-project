@@ -236,7 +236,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     data class BrowserTab(
         val id: String = UUID.randomUUID().toString(),
-        var title: String = "Fokk",
+        var title: String = "ondwave",
         var url: String = "file:///android_asset/fokk_start.html",
         var filteredRequests: Int = 0,
         val filteredRequestHosts: MutableMap<String, Int> = mutableMapOf(),
@@ -2262,7 +2262,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.btnNavMenu.imageTintList = ColorStateList.valueOf(foreground)
         binding.btnNavFavorite.imageTintList = ColorStateList.valueOf(secondary)
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
-        binding.imgNavAiIcon.setImageResource(aiLogoRes)
+        binding.imgNavAiIcon.setImageResource(R.drawable.ic_nav_ai_wave)
         binding.imgNavAiIcon.imageTintList = null
         binding.btnAiSummary.setImageResource(aiLogoRes)
         binding.btnAiSummary.imageTintList = null
@@ -10246,7 +10246,7 @@ open class MediaHubActivity : AppCompatActivity() {
             applyLightThemeToSheet(sheetBinding.root, dialog)
         }
 
-        val userAlias = prefs.getString(PREF_USER_ALIAS, "Fokk User") ?: "Fokk User"
+        val userAlias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
         sheetBinding.textMenuProfileName.text = userAlias
         sheetBinding.imgMenuProfileAvatar.background = null
         if (!isAppInLightMode()) {
@@ -13785,7 +13785,7 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleColBox.addView(TextView(this).apply {
-            text = "Fokk Epoch"
+            text = "ondwave Epoch"
             setTextColor(titleCol)
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
@@ -16371,7 +16371,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     text = formatMarkdownToSpanned(bullet)
                     setTextColor(Color.parseColor(if (isLight) "#334155" else "#E2E8F0"))
                     textSize = 14f
-                    setLineSpacing(4 * density, 1f)
+                    setLineSpacing(5 * density, 1.08f)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
 
@@ -17510,7 +17510,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val aTv = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
                     textSize = 14.5f
-                    setLineSpacing(4 * density, 1f)
+                    setLineSpacing(5 * density, 1.08f)
                     setTextIsSelectable(true)
                     movementMethod = LinkMovementMethod.getInstance()
                     highlightColor = Color.TRANSPARENT
@@ -17522,7 +17522,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val aTvBottom = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
                     textSize = 14.5f
-                    setLineSpacing(4 * density, 1f)
+                    setLineSpacing(5 * density, 1.08f)
                     setTextIsSelectable(true)
                     movementMethod = LinkMovementMethod.getInstance()
                     highlightColor = Color.TRANSPARENT
@@ -21312,9 +21312,9 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?<=[\p{L}\p{N}\)\]])\*(?!\*)"""), "")
             .replace(Regex("""(?m)(?<!\*)\*(?=[\p{L}\p{N}])"""), "")
             .replace(Regex("""(?<!")""([^"\n]{1,180}?)""(?!")"""), "\"$1\"")
-            // Uniform clean neutral bullets & numbered lists (horizontal spaces only so blank bullets never orphan • above text)
-            .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>")
-            .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>")
+            // Uniform clean neutral bullets & numbered lists with crisp half-line breathing gap
+            .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>[[FOKK_SP]]")
+            .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>[[FOKK_SP]]")
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
@@ -21323,6 +21323,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
             .replace(Regex("""(<font color="$mutedColor">&#8226;</font>&nbsp;)\s*(?:<br>)+"""), "$1")
+            .replace(Regex("""\[\[FOKK_SP]](?:\s|<br>)*$"""), "")
             .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*(?:<br>)*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
 
@@ -21359,6 +21360,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     ssb.setSpan(android.text.style.ForegroundColorSpan(parsedHColor), startIdx, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
+        }
+        val spToken = "[[FOKK_SP]]"
+        while (true) {
+            val spIdx = ssb.indexOf(spToken)
+            if (spIdx < 0) break
+            ssb.replace(spIdx, spIdx + spToken.length, "\n")
+            ssb.setSpan(android.text.style.RelativeSizeSpan(0.45f), spIdx, spIdx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return ssb
     }
@@ -22965,7 +22973,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         fun refreshProfileHeader() {
-            val alias = prefs.getString(PREF_USER_ALIAS, "Fokk User") ?: "Fokk User"
+            val alias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
             sheetBinding.textAccountAlias.text = alias
             loadAvatarInto(sheetBinding.imgAccountAvatar)
         }
@@ -22998,7 +23006,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         sheetBinding.btnEditAlias.setOnClickListener {
-            val currentAlias = prefs.getString(PREF_USER_ALIAS, "Fokk User") ?: "Fokk User"
+            val currentAlias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
             val input = EditText(this).apply {
                 setText(currentAlias)
                 setSingleLine()
@@ -23126,7 +23134,7 @@ open class MediaHubActivity : AppCompatActivity() {
         try {
             val json = JSONObject().apply {
                 put("version", 1)
-                put("alias", prefs.getString(PREF_USER_ALIAS, "Fokk User"))
+                put("alias", prefs.getString(PREF_USER_ALIAS, "ondwave User"))
                 put("avatar", prefs.getString(PREF_USER_AVATAR, "falcon"))
                 put("searchEngine", prefs.getString(PREF_SEARCH_ENGINE, SearchEngine.BING.name))
                 put("history", localPrefs.getString(PREF_BROWSING_HISTORY, "[]"))
