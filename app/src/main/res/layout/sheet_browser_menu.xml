@@ -166,7 +166,7 @@
                 android:layout_gravity="end|center_vertical"
                 android:layout_marginEnd="10dp"
                 android:src="@drawable/ic_fokk_ai_logo"
-                android:alpha="0.26"
+                android:alpha="0.30"
                 android:scaleType="fitCenter"
                 android:contentDescription="" />
 

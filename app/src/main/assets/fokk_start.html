@@ -3685,13 +3685,13 @@
         body.light-theme .verge-badge, .verge-badge { background: #E91E63 !important; color: #FFFFFF !important; }
         body.light-theme .wired-badge, .wired-badge { background: #000000 !important; color: #FFFFFF !important; border: 0.8px solid #FFF !important; }
         body.light-theme:not(.incognito-stealth-mode) .brand-logo-disc {
-            background: #FFFFFF !important;
-            border: 1px solid #E2E8F0 !important;
-            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08) !important;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
         }
         body.light-theme:not(.incognito-stealth-mode) .brand-logo-img {
-            filter: invert(1);
-            mix-blend-mode: multiply;
+            filter: none;
+            mix-blend-mode: normal;
         }
         body.light-theme .pulse-news-footer .generic-brand-badge {
             background: #E2E8F0;
@@ -5061,6 +5061,7 @@
 
             var _lastMenuTriggerAt = 0;
             window.addEventListener('pageshow', function() { _lastMenuTriggerAt = 0; });
+            window.addEventListener('focus', function() { _lastMenuTriggerAt = 0; });
             document.addEventListener('visibilitychange', function() { if (!document.hidden) _lastMenuTriggerAt = 0; });
 
             window.__fokkDismissHomeActiveState = function() {
@@ -5103,39 +5104,51 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                if (now - _lastMenuTriggerAt < 350) return;
+                if (now - _lastMenuTriggerAt < 320) return;
                 _lastMenuTriggerAt = now;
                 _vibe(15);
                 var engPop = document.getElementById('engineDropdownPopover');
                 if (engPop) engPop.classList.remove('active');
+                var menuPop = document.getElementById('commandMenuPopover');
+                if (menuPop) menuPop.classList.remove('active');
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
                     try { window.FokkShieldBridge.openMenu(); return; } catch(err) {}
                 }
                 _fokkAction('menu');
             };
 
-            // Reliable tap handler on 3-dots button (works even right after closing a BottomSheetDialog)
+            // Reliable tap handler for both 3-dots button and 3rd home-essential menu button (even right after closing a BottomSheetDialog)
             (function() {
-                var sx = 0, sy = 0, moved = false;
+                var sx = 0, sy = 0, trackingBtn = null;
+                function findMenuBtn(target) {
+                    if (!target || !target.closest) return null;
+                    return target.closest('#commandMenuBtn, #homeMenuEssentialBtn');
+                }
                 document.addEventListener('touchstart', function(e) {
-                    var btn = e.target && e.target.closest ? e.target.closest('#commandMenuBtn') : null;
+                    var btn = findMenuBtn(e.target);
                     if (btn && e.touches && e.touches[0]) {
-                        moved = false;
+                        trackingBtn = btn;
                         sx = e.touches[0].clientX;
                         sy = e.touches[0].clientY;
+                    } else {
+                        trackingBtn = null;
                     }
                 }, { passive: true, capture: true });
                 document.addEventListener('touchmove', function(e) {
-                    if (e.touches && e.touches[0]) {
-                        if (Math.abs(e.touches[0].clientX - sx) > 24 || Math.abs(e.touches[0].clientY - sy) > 24) {
-                            moved = true;
-                        }
+                    if (!trackingBtn || !e.touches || !e.touches[0]) return;
+                    if (Math.abs(e.touches[0].clientX - sx) > 28 || Math.abs(e.touches[0].clientY - sy) > 28) {
+                        trackingBtn = null;
                     }
                 }, { passive: true, capture: true });
+                document.addEventListener('touchcancel', function() {
+                    trackingBtn = null;
+                }, { passive: true, capture: true });
                 document.addEventListener('touchend', function(e) {
-                    if (moved) return;
-                    var btn = e.target && e.target.closest ? e.target.closest('#commandMenuBtn') : null;
-                    if (btn) {
+                    var btn = trackingBtn;
+                    trackingBtn = null;
+                    if (!btn) return;
+                    var endBtn = findMenuBtn(e.target) || btn;
+                    if (endBtn) {
                         if (e.cancelable) e.preventDefault();
                         window.toggleCommandMenu(e);
                     }
@@ -5227,10 +5240,26 @@
         <div class="brand-hero-center">
             <div class="brand-logo-disc">
                 <svg class="ondwave-svg-dark" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="ondwave logo">
-                    <path fill="#FFFFFF" fill-rule="evenodd" d="M12,1.5 A10.5,10.5 0 1,0 12,22.5 A10.5,10.5 0 1,0 12,1.5 Z M1.2,15.3 C5.6,13.6 8.2,6.2 14.0,6.2 C19.0,6.2 21.9,10.2 21.6,15.3 L22.8,15.4 L22.6,16.1 L21.2,16.1 C20.4,17.8 18.4,18.9 16.2,18.7 C13.7,18.5 12.6,16.2 13.5,13.8 C14.1,12.2 15.5,11.7 16.8,12.2 C15.8,10.7 14.1,10.2 12.2,10.6 C8.8,11.4 6.0,14.8 1.2,16.3 Z"/>
+                    <defs>
+                        <clipPath id="ondwaveDiscClipDark">
+                            <circle cx="12" cy="12" r="10.5"/>
+                        </clipPath>
+                    </defs>
+                    <circle cx="12" cy="12" r="10.5" fill="#090D14"/>
+                    <g clip-path="url(#ondwaveDiscClipDark)">
+                        <path fill="#FFFFFF" d="M0.8,15.7 C5.0,14.0 8.4,6.2 14.4,6.2 C19.6,6.2 22.6,10.6 22.8,15.8 L22.8,16.4 C22.2,16.0 19.8,18.8 16.4,18.8 C14.2,18.8 12.6,16.0 13.0,13.0 C13.4,12.2 15.4,12.2 18.0,12.6 C16.6,10.7 14.4,10.1 12.1,10.6 C8.6,11.4 5.5,15.0 0.8,16.5 Z"/>
+                    </g>
                 </svg>
                 <svg class="ondwave-svg-light" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="ondwave logo">
-                    <path fill="#0F172A" fill-rule="evenodd" d="M12,1.5 A10.5,10.5 0 1,0 12,22.5 A10.5,10.5 0 1,0 12,1.5 Z M1.2,15.3 C5.6,13.6 8.2,6.2 14.0,6.2 C19.0,6.2 21.9,10.2 21.6,15.3 L22.8,15.4 L22.6,16.1 L21.2,16.1 C20.4,17.8 18.4,18.9 16.2,18.7 C13.7,18.5 12.6,16.2 13.5,13.8 C14.1,12.2 15.5,11.7 16.8,12.2 C15.8,10.7 14.1,10.2 12.2,10.6 C8.8,11.4 6.0,14.8 1.2,16.3 Z"/>
+                    <defs>
+                        <clipPath id="ondwaveDiscClipLight">
+                            <circle cx="12" cy="12" r="10.5"/>
+                        </clipPath>
+                    </defs>
+                    <circle cx="12" cy="12" r="10.5" fill="#FFFFFF"/>
+                    <g clip-path="url(#ondwaveDiscClipLight)">
+                        <path fill="#090D14" d="M0.8,15.7 C5.0,14.0 8.4,6.2 14.4,6.2 C19.6,6.2 22.6,10.6 22.8,15.8 L22.8,16.4 C22.2,16.0 19.8,18.8 16.4,18.8 C14.2,18.8 12.6,16.0 13.0,13.0 C13.4,12.2 15.4,12.2 18.0,12.6 C16.6,10.7 14.4,10.1 12.1,10.6 C8.6,11.4 5.5,15.0 0.8,16.5 Z"/>
+                    </g>
                 </svg>
             </div>
             <div class="brand-title-group">
@@ -5422,7 +5451,7 @@
                     <path d="M9 12.2l2.2 2.3 4.3-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </button>
-            <button class="home-essential" onclick="openNativeMenuAction()" title="Browser Menu & Features" aria-label="Browser Menu">
+            <button class="home-essential" id="homeMenuEssentialBtn" onclick="openNativeMenuAction()" title="Browser Menu & Features" aria-label="Browser Menu">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
                     <circle cx="6" cy="6" r="2.2" fill="#FFFFFF"/>
                     <circle cx="12" cy="6" r="2.2" fill="#FFFFFF"/>
@@ -6280,6 +6309,10 @@
         }
 
         function openNativeMenuAction() {
+            if (typeof window.toggleCommandMenu === 'function') {
+                window.toggleCommandMenu();
+                return;
+            }
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
                 try { window.FokkShieldBridge.openMenu(); return; } catch(e) {}
             }
