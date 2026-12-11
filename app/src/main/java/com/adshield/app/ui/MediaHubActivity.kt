@@ -18706,8 +18706,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val term = when {
                                                 isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true) ->
                                                     "$cleanSearchTitle $itemHint"
-                                                singleYearDigits.isNotBlank() && isMovieListQuery ->
-                                                    "$cleanSearchTitle $singleYearDigits"
                                                 else -> cleanSearchTitle
                                             }
                                             var displayTitle = rawItem.replace("\"", "").trim()
@@ -18730,7 +18728,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             for (entType in entityCandidates) {
                                                 if (artUrl.isNotBlank()) break
                                                 runCatching {
-                                                    val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$entType&limit=5"
+                                                    val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$entType&country=US&limit=8"
                                                     val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
                                                         setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
                                                         connectTimeout = 2800; readTimeout = 3000
@@ -18813,7 +18811,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         isSongListQuery && itemHint.isNotBlank() -> "$cleanSearchTitle $itemHint song"
                                                         else -> cleanSearchTitle
                                                     }
-                                                    val sApi = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(searchTerm)}&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pithumbsize=540&format=json"
+                                                    val sApi = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(searchTerm)}&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
                                                     val sc = (java.net.URL(sApi).openConnection() as java.net.HttpURLConnection).apply {
                                                         setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
                                                         connectTimeout = 3000; readTimeout = 3200
@@ -18829,15 +18827,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         }
                                                         sortedPages.sortBy { it.optInt("index", 99) }
                                                         for (p in sortedPages) {
+                                                            val pTitle = p.optString("title", "").trim()
+                                                            val pTitleLow = pTitle.lowercase(Locale.ROOT)
                                                             val thumb = p.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
                                                             val desc = p.optString("description", "").trim()
                                                             val lt = thumb.lowercase(Locale.ROOT)
                                                             val descLow = desc.lowercase(Locale.ROOT)
-                                                            val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("logo") || descLow.contains("disambiguation")
-                                                            if (thumb.startsWith("http") && !badVisual) {
+                                                            val wrongMediaType = isMovieListQuery && (
+                                                                pTitleLow.contains("soundtrack") || pTitleLow.contains("list of") ||
+                                                                    descLow.contains("soundtrack") || descLow.contains("music album") ||
+                                                                    descLow.contains("video game")
+                                                            )
+                                                            val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("placeholder") || descLow.contains("disambiguation")
+                                                            if (thumb.startsWith("http") && !badVisual && !wrongMediaType) {
                                                                 artUrl = thumb
                                                                 if (subtitle.isBlank() && desc.isNotBlank()) subtitle = desc
-                                                                val pTitle = p.optString("title", "").trim()
                                                                 if (pTitle.isNotBlank()) {
                                                                     openUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(pTitle.replace(' ', '_'))
                                                                 }
