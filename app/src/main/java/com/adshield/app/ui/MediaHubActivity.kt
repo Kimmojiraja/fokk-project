@@ -17791,7 +17791,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                             .take(3)
                                             .toList()
                                     }
-                                val fallbackVisualTitle = if (!isInternalOrHomePage && title.isNotBlank()) title else question.take(80)
+                                val isHomeOrBrandTitle = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("ondwave", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || title.equals("Fokk", ignoreCase = true)
+                                val fallbackVisualTitle = if (!isHomeOrBrandTitle && title.isNotBlank()) title else question.take(80)
                                 val visuals = FokkSearchAggregator.fetchVisualEvidence(
                                     entities = visualEntities,
                                     fallbackTitle = fallbackVisualTitle,
