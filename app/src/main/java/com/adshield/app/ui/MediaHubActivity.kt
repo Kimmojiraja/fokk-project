@@ -2312,7 +2312,8 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.btnNavMenu.imageTintList = ColorStateList.valueOf(foreground)
         binding.btnNavFavorite.imageTintList = ColorStateList.valueOf(secondary)
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
-        binding.imgNavAiIcon.setImageResource(R.drawable.ic_nav_ai_wave)
+        binding.btnNavAi.setBackgroundResource(if (isLight) R.drawable.bg_nav_ai_pill_light else R.drawable.bg_nav_ai_pill)
+        binding.imgNavAiIcon.setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_nav_ai_wave)
         binding.imgNavAiIcon.imageTintList = null
         binding.btnAiSummary.setImageResource(aiLogoRes)
         binding.btnAiSummary.imageTintList = null
