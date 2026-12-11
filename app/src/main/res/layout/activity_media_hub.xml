@@ -327,7 +327,7 @@
                 android:src="@drawable/ic_fokk_ai_logo"
                 android:scaleType="fitCenter"
                 android:visibility="gone"
-                android:contentDescription="Fokk AI" />
+                android:contentDescription="TMB AI" />
 
             <ImageButton
                 android:id="@+id/btnClearUrl"
@@ -436,7 +436,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:visibility="gone"
-                android:contentDescription="Fokk Mesh">
+                android:contentDescription="ondwave Mesh">
 
                 <ImageView
                     android:id="@+id/imgNavVpnIcon"
@@ -463,15 +463,15 @@
                 android:layout_width="34dp"
                 android:layout_height="34dp"
                 android:layout_marginStart="1dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/bg_nav_ai_pill"
                 android:clickable="true"
                 android:focusable="true"
-                android:contentDescription="Fokk AI Assistant">
+                android:contentDescription="TMB AI Assistant">
 
                 <ImageView
                     android:id="@+id/imgNavAiIcon"
-                    android:layout_width="21dp"
-                    android:layout_height="21dp"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_fokk_ai_logo"
                     android:scaleType="fitCenter" />
@@ -528,7 +528,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:text="FOKKNOX"
+            android:text="ondwave"
             android:textColor="@color/text_primary"
             android:textSize="12sp"
             android:textStyle="bold"

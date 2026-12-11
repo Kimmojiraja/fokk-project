@@ -13,7 +13,7 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
 /**
- * Manages Fokk Pro license keys, 2-device binding, and automatic expiration.
+ * Manages ondwave Pro license keys, 2-device binding, and automatic expiration.
  * Works with the Cloudflare Worker `/license/` endpoints.
  */
 object FokkLicenseManager {

@@ -64,7 +64,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Privacy Vault · Rust Shield Edition"
+                    android:text="ondwave Privacy Vault · Rust Shield Edition"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -148,7 +148,7 @@
                 android:contentDescription="Downloads" />
         </LinearLayout>
 
-        <!-- FOKK AI HERO CARD — Matches reference image; clicking opens real AI sheet with real logo -->
+        <!-- TMB AI HERO CARD — Matches reference image; clicking opens real AI sheet with real logo -->
         <FrameLayout
             android:id="@+id/btnMenuAskAi"
             android:layout_width="match_parent"
@@ -177,7 +177,7 @@
                 android:layout_height="0dp"
                 android:visibility="gone"
                 android:src="@drawable/ic_fokk_ai_logo"
-                android:contentDescription="Fokk AI" />
+                android:contentDescription="TMB AI" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -189,7 +189,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="FOKK AI"
+                    android:text="TMB AI"
                     android:textColor="#DDD6FE"
                     android:textSize="10sp"
                     android:textStyle="bold"
@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Ask Fokk AI"
+                    android:text="Ask TMB AI"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:textStyle="bold"
@@ -285,7 +285,7 @@
             android:layout_marginBottom="8dp"
             android:orientation="horizontal">
 
-            <!-- Fokk Mesh VPN card -->
+            <!-- ondwave Mesh VPN card -->
             <LinearLayout
                 android:id="@+id/btnMenuQuickVpn"
                 android:layout_width="0dp"
@@ -311,7 +311,7 @@
                         android:layout_height="34dp"
                         android:src="@drawable/ic_fokk_veil_logo"
                         android:scaleType="fitCenter"
-                        android:contentDescription="Fokk Veil" />
+                        android:contentDescription="ondwave Veil" />
 
                     <View
                         android:layout_width="0dp"
@@ -338,7 +338,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Veil"
+                    android:text="ondwave Veil"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
@@ -1432,7 +1432,7 @@
                 android:textAllCaps="true"
                 android:letterSpacing="0.08" />
 
-            <!-- Fokk Pro standalone gold-accented card -->
+            <!-- ondwave Pro standalone gold-accented card -->
             <LinearLayout
                 android:id="@+id/rowNavFundraising"
                 android:layout_width="match_parent"
@@ -1462,7 +1462,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:layout_weight="1"
-                    android:text="Fokk Pro"
+                    android:text="ondwave Pro"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />

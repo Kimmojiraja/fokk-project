@@ -94,7 +94,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="We are actively fixing bugs, optimizing browser performance, expanding privacy infrastructure, and developing Fokk AI verification and user extensions. Direct community support keeps Fokk independent, free from telemetry, and accountable only to its users."
+                android:text="We are actively fixing bugs, optimizing browser performance, expanding privacy infrastructure, and developing TMB AI verification and user extensions. Direct community support keeps Fokk independent, free from telemetry, and accountable only to its users."
                 android:textColor="@color/text_secondary"
                 android:textSize="12.5sp"
                 android:lineSpacingExtra="3dp" />
@@ -108,7 +108,7 @@
             android:orientation="vertical"
             android:paddingHorizontal="4dp">
 
-            <!-- Fokk Pro Store Row -->
+            <!-- ondwave Pro Store Row -->
             <LinearLayout
                 android:id="@+id/cardSponsorGitHub"
                 android:layout_width="match_parent"
@@ -138,7 +138,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fokk Pro Subscription"
+                        android:text="ondwave Pro Subscription"
                         android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />

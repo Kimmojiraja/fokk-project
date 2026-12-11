@@ -400,7 +400,7 @@
 
         </LinearLayout>
 
-        <!-- Primary Hero: Fokk Browser & Media Engine -->
+        <!-- Primary Hero: ondwave & Media Engine -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -430,7 +430,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="FOKKNOX"
+                                android:text="ondwave"
                                 android:textColor="@color/text_primary"
                                 android:textSize="17sp"
                                 android:textStyle="bold" />
@@ -515,7 +515,7 @@
                     android:layout_height="46dp"
                     android:layout_marginTop="12dp"
                     android:backgroundTint="@color/fokk_blue"
-                    android:text="Launch FOKKNOX"
+                    android:text="Launch ondwave"
                     android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold"
@@ -636,7 +636,7 @@
                 app:tint="@color/text_secondary" />
         </LinearLayout>
 
-        <!-- Fokk Pro Subscription Plan -->
+        <!-- ondwave Pro Subscription Plan -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -661,7 +661,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
-                    android:text="Fokk Pro"
+                    android:text="ondwave Pro"
                     android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -692,7 +692,7 @@
                 android:layout_height="44dp"
                 android:layout_marginTop="12dp"
                 android:backgroundTint="@color/surface_elevated"
-                android:text="Upgrade to Fokk Pro"
+                android:text="Upgrade to ondwave Pro"
                 android:textColor="@color/fokk_cyan"
                 android:textSize="13sp"
                 app:cornerRadius="10dp"
