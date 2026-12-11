@@ -9,7 +9,10 @@
     <group>
         <clip-path android:pathData="M12,1.5 A10.5,10.5 0 1,0 12,22.5 A10.5,10.5 0 1,0 12,1.5 Z" />
         <path
-            android:fillColor="#090D14"
-            android:pathData="M0.8,15.7 C5.0,14.0 8.4,6.2 14.4,6.2 C19.6,6.2 22.6,10.6 22.8,15.8 L22.8,16.4 C22.2,16.0 19.8,18.8 16.4,18.8 C14.2,18.8 12.6,16.0 13.0,13.0 C13.4,12.2 15.4,12.2 18.0,12.6 C16.6,10.7 14.4,10.1 12.1,10.6 C8.6,11.4 5.5,15.0 0.8,16.5 Z" />
+            android:fillColor="#00000000"
+            android:strokeColor="#090D14"
+            android:strokeWidth="1.85"
+            android:strokeLineCap="round"
+            android:pathData="M0.8,16.8 C4.8,14.6 6.4,8.5 9.8,8.5 C13.2,8.5 15.8,15.2 23.2,14.7" />
     </group>
 </vector>

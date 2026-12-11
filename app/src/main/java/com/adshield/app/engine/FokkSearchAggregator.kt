@@ -707,6 +707,23 @@ object FokkSearchAggregator {
                     variants.add(communityTarget)
                 }
             }
+
+            // 8. Franchise / Media "parts / installments / sequels / order" normalization
+            val isPhysicalHardwarePartsQuery = Regex("""\b(car|bike|motorcycle|engine|auto|automotive|spare|replacement|repair|laptop|pc|gpu|cpu|printer|tractor|machine|bicycle)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(q)
+            val hasMediaPartsTerm = Regex("""\b(parts?|installments?|sequels?|prequels?|watch\s+order|timeline|franchise|trilogy|saga)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(q)
+            if (!isPhysicalHardwarePartsQuery && hasMediaPartsTerm && keywords.size >= 2) {
+                val strippedTitle = cleanedOneLine
+                    .replace(Regex("""\b(?:all\s+)?(?:parts?|installments?|sequels?|prequels?|watch\s+order|in\s+order|timeline|franchise|list)\b""", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                if (strippedTitle.length >= 3) {
+                    val franchiseVariant = "$strippedTitle movies franchise series"
+                    if (!variants.contains(franchiseVariant)) variants.add(0, franchiseVariant)
+                    if (!variants.contains(strippedTitle)) variants.add(strippedTitle)
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
@@ -816,8 +833,10 @@ object FokkSearchAggregator {
                 .containsMatchIn(qLower)
             val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
             val isSongOrAlbumQuery = !isComparisonQuery && Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography)\b""").containsMatchIn(qLower)
-            val isMovieCatalogQuery = !isComparisonQuery && !isSongOrAlbumQuery && Regex("""\b(movies?|films?|thrillers?|comedies|dramas?|horror|sci-fi|action)\b""").containsMatchIn(qLower)
-            val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison)\b""")
+            val isPhysicalPartsQuery = Regex("""\b(car|bike|motorcycle|engine|auto|automotive|spare|replacement|repair|laptop|pc|gpu|cpu|printer|tractor|machine|bicycle)\b""").containsMatchIn(qLower)
+            val isMovieCatalogQuery = !isComparisonQuery && !isSongOrAlbumQuery && !isPhysicalPartsQuery &&
+                Regex("""\b(movies?|films?|series|shows?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|thrillers?|comedies|dramas?|horror|sci-fi|action)\b""").containsMatchIn(qLower)
+            val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison|franchise|trilogy|parts)\b""")
                 .containsMatchIn(qLower)
 
             // A social post that says a club wants an explanation is not evidence of the
@@ -892,8 +911,11 @@ object FokkSearchAggregator {
                     }
                 }
             } else emptyList()
-            val wikiDeferred = async { fetchWikipedia(searchVariants.getOrNull(1) ?: primaryQuery, max = 5) }
-            val wikidataDeferred = async { fetchWikidata(searchVariants.getOrNull(1) ?: primaryQuery, max = 1) }
+            val wikiQueryTarget = (searchVariants.lastOrNull {
+                !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.startsWith("current ", ignoreCase = true)
+            } ?: searchVariants.getOrNull(1) ?: primaryQuery)
+            val wikiDeferred = async { fetchWikipedia(wikiQueryTarget, max = 5) }
+            val wikidataDeferred = async { fetchWikidata(wikiQueryTarget, max = 1) }
 
             val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
@@ -958,6 +980,7 @@ object FokkSearchAggregator {
                     haystack.contains("it department") ||
                     haystack.contains("engineering department") ||
                     normDomain.contains("libguides") ||
+                    (!isPhysicalPartsQuery && (normDomain.contains("parts") || haystack.contains("spare parts") || haystack.contains("replacement parts") || haystack.contains("auto parts") || haystack.contains("add to cart"))) ||
                     (normDomain.endsWith(".edu") && (haystack.contains("fake news") || haystack.contains("media literacy") || haystack.contains("evaluating sources")))
                 ) return
 
