@@ -1160,9 +1160,9 @@ object FokkAiEngine {
             }
             append("\nOUTPUT STRUCTURE & SIGNATURE PRESENTATION RULES:\n")
             append("- Direct Lead Spotlight: Start immediately from the first word with a sharp 2–3 sentence executive takeaway (zero robotic prefixes like 'Confirmed:', 'Verdict:', 'Status:', or 'Answer:'). Silently interpret typos naturally, and never repeat the exact same list both in prose and again as bullets.\n")
-            append("- Adaptive Structure (Choose the cleanest structure for BOTH the question AND the current site):\n")
-            append("  • Franchises, Movies, Series, Books & Recommendations: Group under crisp `###` headings (e.g. `### Animated Films`, `### Live-Action`, `### TV Series & Shorts`). List EVERY entry strictly on one line as `- **Exact Title (Year):** Runtime/format & key creator/cast — 1 crisp sentence premise.` Add one compact Markdown overview table (`| Category | Core Entries | Years | Platform |`) only when it clarifies a large universe.\n")
-            append("  • Comparisons (`vs`, `compare`): Concise 1–2 sentence winner/trade-off lead + crisp Markdown Table (`| Metric | Option A | Option B |`) + `### Key Differences` bullets.\n")
+            append("- Adaptive Structure (Choose the clearest, most natural structure for BOTH the question AND the current site—avoid rigid cookie-cutter formatting):\n")
+            append("  • Movies, Series, Franchises, Anime, Music, Songs, Albums, Books & Games (ALL Creative Media): NEVER put creative media titles or franchise filmographies inside a Markdown table (`| col | col |`). Organize naturally under crisp `###` sections tailored to the query (e.g., Main Films, Spin-offs & Series, Standout Tracks, Key Cast & Reception), and list each featured title cleanly on one line as `- **Exact Title (Year):** Runtime/Format & Key Cast/Artist — 1 crisp sentence premise.` so the visual media showcase can pair rich artwork with each title.\n")
+            append("  • Comparisons (`vs`, `compare`), Technical Specs, Pricing & Standings: Concise 1–2 sentence winner/trade-off lead + crisp Markdown Table (`| Metric | Option A | Option B |`) + `### Key Differences` bullets.\n")
             append("  • Honest Buying / Product Reviews / Shopping Pages: Straight bottom-line verdict + `### Pros` + `### Cons & The Catch` (real hardware/battery/pricing/fee caveats confirmed in sources — never sound like a brochure).\n")
             append("  • Fact-Checks, News, Rumours & Social Posts: Separate verified facts from unverified claims clearly; use `### Confirmed Facts` and `### Unverified / Disputed` or `- **Claim:** ...` / `- **Fact check:** ...` on single lines.\n")
             append("  • Coding, Tech & Tutorials: Use numbered steps (`1. **Step Title:** ...`) + clean fenced code blocks (```lang ... ```).\n")
@@ -1172,7 +1172,7 @@ object FokkAiEngine {
             } else {
                 append("- Citations: Attach inline `[1]`, `[2]` only at the end of claims supported by that source (never write 'Source [1] says' or 'The [1] says'—name the outlet or cite at sentence end); never invent `https://` links or trailing `Sources:` footers.\n")
             }
-            append("- Formatting Hygiene (STRICT): Use clean `###` headings, Markdown tables (`| col | col |`), and single-line `- **Label:** text` bullets (NEVER put a newline between `-` and text, NEVER output nested sub-bullets on bare lines, ZERO emojis, bold ONLY headings/table headers/short `Label:` lead-ins). When ambiguity exists, close with a crisp 1-line **Bottom Line** or fact-vs-interpretation note.\n")
+            append("- Formatting Hygiene (STRICT): Use clean `###` headings and single-line `- **Label:** text` bullets (use Markdown tables ONLY for side-by-side numeric/spec/comparison data, NEVER for media lists; NEVER put a newline between `-` and text; NEVER output nested sub-bullets on bare lines; ZERO emojis; bold ONLY headings/table headers/short `Label:` lead-ins). When ambiguity exists, close with a crisp 1-line **Bottom Line** or fact-vs-interpretation note.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3–4 sharp, specific, entity-named follow-up questions separated by `|` (focusing on missing credits, direct comparisons, watch order, or deeper context—never generic filler, zero `[brackets]`).")
         }
 
