@@ -1215,9 +1215,20 @@ object FokkAiEngine {
         }
 
         val followUpSplit = cleanAnswer.split(Regex("""(?im)^\s*\*{0,2}SUGGESTED[_ -]?FOLLOWUPS\*{0,2}\s*:?"""))
-        val rawBodyTextClean = followUpSplit[0]
+        var rawBodyBeforeFollowup = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
             .trim()
+        var implicitFollowUpRaw = ""
+        if (followUpSplit.size == 1) {
+            // Catch LLMs that emit pipe-separated follow-up questions without the "SUGGESTED_FOLLOWUPS:" prefix
+            val pipeQuestionsRegex = Regex("""(?s)(?:\n+|\s+)([A-Z][^|\n]{10,140}\?\s*(?:\|\s*[^|\n]{10,140}\?\s*){1,4})$""")
+            val pm = pipeQuestionsRegex.find(rawBodyBeforeFollowup)
+            if (pm != null) {
+                implicitFollowUpRaw = pm.groupValues[1].trim()
+                rawBodyBeforeFollowup = rawBodyBeforeFollowup.substring(0, pm.range.first).trim()
+            }
+        }
+        val rawBodyTextClean = rawBodyBeforeFollowup
         val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
             listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
             .filter { it.startsWith("http") }
@@ -1257,8 +1268,13 @@ object FokkAiEngine {
             sources = externalSources,
             pageContext = cleanContext
         )
-        val followUps = if (followUpSplit.size > 1) {
-            followUpSplit[1].trim().split(Regex("[|\n]"))
+        val rawFollowUpBlock = when {
+            followUpSplit.size > 1 -> followUpSplit[1]
+            implicitFollowUpRaw.isNotBlank() -> implicitFollowUpRaw
+            else -> ""
+        }
+        val followUps = if (rawFollowUpBlock.isNotBlank()) {
+            rawFollowUpBlock.trim().split(Regex("[|\n]"))
                 .map {
                     it.trim()
                         .replace(Regex("""^[-*•\d.)\s]+"""), "")

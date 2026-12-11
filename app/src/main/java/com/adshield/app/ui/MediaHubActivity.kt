@@ -17532,7 +17532,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val badgeTv = TextView(this@MediaHubActivity).apply {
                             text = "Verified: $cleanEntityName"
-                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                             textSize = 11.5f
                             setTypeface(null, Typeface.BOLD)
                         }
@@ -17616,40 +17616,19 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val qModeLower = question.lowercase(Locale.ROOT)
                 val ansHeadLower = answer.take(220).lowercase(Locale.ROOT)
-                val isProperTitleWithHowTo = Regex("""\bhow\s+to\s+(?:train\s+your|lose\s+a\s+guy|get\s+away|make\s+an\s+american|succeed\s+in|marry\s+a)\b""").containsMatchIn(qModeLower) ||
-                    Regex("""\b(movies?|films?|series|shows?|franchise|trilogy|saga|sequels?|prequels?|installments?|parts?|cast|actors?|director|seasons?|episodes?|books?|novels?|soundtrack|tracklist|lyrics?)\b""").containsMatchIn(qModeLower)
                 val isSiteYouTube = pageSourceHost.contains("youtube.com", true) || pageSourceHost.contains("youtu.be", true)
-                val isSiteShopping = Regex("""\b(amazon|flipkart|bestbuy|walmart|ebay|target|myntra|ajio)\b""").containsMatchIn(pageSourceHost.lowercase(Locale.ROOT))
+                // Only show a status badge for genuine verification / fact-check queries (subtle neutral monochrome/semantic)
                 val modePillSpec: Pair<String, String>? = when {
                     Regex("""\b(fact[\s-]?check|verify|is it true|real or fake|confirmed\?)\b""").containsMatchIn(qModeLower) -> {
                         when {
                             ansHeadLower.contains("haven't provided") || ansHeadLower.contains("cannot verify") || ansHeadLower.contains("can't fact-check") || ansHeadLower.contains("unable to verify") -> "Needs Context" to "#64748B"
-                            ansHeadLower.contains("partially confirmed") -> "Partially Confirmed" to "#F59E0B"
+                            ansHeadLower.contains("partially confirmed") -> "Partially Confirmed" to "#D97706"
                             ansHeadLower.contains("unverified") || ansHeadLower.contains("no verified") || ansHeadLower.contains("not confirmed") || ansHeadLower.contains("no official") -> "Unverified" to "#64748B"
-                            ansHeadLower.contains("refuted") || ansHeadLower.contains("false") || ansHeadLower.contains("debunked") -> "Refuted" to "#EF4444"
-                            Regex("""^(?:confirmed|yes,?\s+confirmed)\b|\b(?:is|has been|are|officially)\s+confirmed\b""").containsMatchIn(ansHeadLower) -> "Confirmed" to "#10B981"
-                            else -> "Fact Check" to "#0284C7"
+                            ansHeadLower.contains("refuted") || ansHeadLower.contains("false") || ansHeadLower.contains("debunked") -> "Refuted" to "#DC2626"
+                            Regex("""^(?:confirmed|yes,?\s+confirmed)\b|\b(?:is|has been|are|officially)\s+confirmed\b""").containsMatchIn(ansHeadLower) -> "Confirmed" to "#059669"
+                            else -> "Fact Check" to "#64748B"
                         }
                     }
-                    Regex("""\b(breaking|headlines?|daily\s+updates?|today'?s?\s+news|news\s+today)\b""").containsMatchIn(qModeLower) ->
-                        "Live Briefing" to "#0284C7"
-                    Regex("""\b(vs\.?|versus|compare|comparison)\b""").containsMatchIn(qModeLower) ->
-                        "Head-to-Head Comparison" to "#6366F1"
-                    Regex("""\b(worth\s+it|worth\s+buying|should\s+i\s+buy|pros\s+and\s+cons|review|reviews)\b""").containsMatchIn(qModeLower) || isSiteShopping ->
-                        "Buying & Catch Check" to "#10B981"
-                    Regex("""\b(franchise|trilogy|saga|parts?|installments?|sequels?|watch\s+order|timeline)\b""").containsMatchIn(qModeLower) &&
-                        !Regex("""\b(car|bike|engine|spare|auto|laptop|pc|repair)\b""").containsMatchIn(qModeLower) ->
-                        "Universe & Timeline" to "#7B6CF6"
-                    Regex("""\b(movies?|films?|series|shows?|watchlist|recommendations?|recommend)\b""").containsMatchIn(qModeLower) ->
-                        "Cinema & Media" to "#7B6CF6"
-                    Regex("""\b(songs?|tracks?|tracklist|soundtrack|album|lyrics)\b""").containsMatchIn(qModeLower) ->
-                        "Music & Credits" to "#8B5CF6"
-                    !isProperTitleWithHowTo && Regex("""\b(how\s+to|steps\s+to|step[\s-]by[\s-]step|tutorial)\b""").containsMatchIn(qModeLower) ->
-                        "Step-by-Step Guide" to "#0EA5E9"
-                    Regex("""\b(kotlin|python|java|javascript|typescript|sql|code|function|algorithm|bug|error|architecture)\b""").containsMatchIn(qModeLower) ->
-                        "Code & Architecture" to "#06B6D4"
-                    isSiteYouTube && pageHasDeixisInQ ->
-                        "Video Breakdown" to "#EF4444"
                     else -> null
                 }
                 if (modePillSpec != null) {
@@ -17662,8 +17641,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 999 * density
-                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#0F172A"))
-                            setStroke((1 * density).toInt(), Color.parseColor(pillHex))
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121722"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#CBD5E1" else "#232B3A"))
                         }
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -18221,8 +18200,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val pillDisplay = pubLabel
                                 ssb.replace(start, end, pillDisplay)
                                 val newEnd = start + pillDisplay.length
-                                val pillBg = Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E")
-                                val pillFg = Color.parseColor(if (isLight) "#0284C7" else "#7BA7D7")
+                                val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#161C28")
+                                val pillFg = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
@@ -18428,14 +18407,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 fun makeQuickActionPill(label: String, promptToSend: String): TextView {
                     return TextView(this@MediaHubActivity).apply {
                         text = label
-                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#7DD3FC"))
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
-                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 999f
-                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E293B"))
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141923"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#CBD5E1" else "#232B3A"))
                         }
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -18477,15 +18456,66 @@ open class MediaHubActivity : AppCompatActivity() {
                     val extractedPairs: List<Triple<String, String, String>> = if (isComparisonDisplay) {
                         FokkSearchAggregator.extractComparisonEntities(question).take(3).map { Triple(it, "", "") }
                     } else {
+                        val collected = mutableListOf<Triple<String, String, String>>()
+                        // A. Extract entries from Markdown tables (e.g. | 1 | The Fast and the Furious (2001) | Key Cast |)
+                        if (isMovieListQuery || isBookListQuery || isSongListQuery || isGeneralListQuery) {
+                            val tLines = cleanAnswerText.replace("\r\n", "\n").split("\n")
+                            val tSepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
+                            for (li in 0 until tLines.size - 1) {
+                                if (tLines[li].contains("|") && tSepRegex.matches(tLines[li + 1])) {
+                                    val headers = tLines[li].trim('|').split("|").map { it.trim().lowercase(Locale.ROOT) }
+                                    val titleColIdx = headers.indexOfFirst {
+                                        it.contains("title") || it.contains("movie") || it.contains("film") ||
+                                            it.contains("show") || it.contains("series") || it.contains("book") ||
+                                            it.contains("song") || it.contains("track") || it.contains("name") || it.contains("entry")
+                                    }.let { idxFound -> if (idxFound >= 0) idxFound else -1 }
+                                    var rIdx = li + 2
+                                    while (rIdx < tLines.size && tLines[rIdx].contains("|") && tLines[rIdx].trim().isNotEmpty()) {
+                                        val rowLine = tLines[rIdx]
+                                        if (!tSepRegex.matches(rowLine)) {
+                                            val cells = rowLine.trim().trim('|').split("|").map {
+                                                it.replace(Regex("""[*_`"]"""), "").replace(Regex("""\[\d+]"""), "").trim()
+                                            }
+                                            val pickIdx = when {
+                                                titleColIdx in cells.indices -> titleColIdx
+                                                cells.size >= 2 && Regex("""^\d{1,3}[.)]?$""").matches(cells[0]) -> 1
+                                                else -> 0
+                                            }
+                                            val cellTitle = cells.getOrNull(pickIdx).orEmpty()
+                                            if (cellTitle.length in 2..78 && !Regex("""^\d{1,4}$""").matches(cellTitle)) {
+                                                val restCells = cells.filterIndexed { ci, c ->
+                                                    ci != pickIdx && c.isNotBlank() && !Regex("""^\d{1,3}[.)]?$""").matches(c)
+                                                }.joinToString(" · ").take(120)
+                                                collected.add(Triple(cellTitle, "", restCells))
+                                            }
+                                        }
+                                        rIdx++
+                                    }
+                                }
+                            }
+                        }
+
+                        // B. Extract entries from bullet / numbered lines (while skipping metadata labels & character cast rows)
                         val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,80}?)\*\*|([^:\n—–-]{2,70}?))(?:\s*\((\d{4}(?:[–-](?:\d{4}|present))?)\))?\s*(?:[—–:-]\s*([^\n]*))?\s*$""")
-                        itemLineRegex.findAll(cleanAnswerText)
-                            .map { m ->
+                        val bulletExtracted = itemLineRegex.findAll(cleanAnswerText)
+                            .mapNotNull { m ->
+                                val fullLine = m.value.trim()
                                 val rawLead = (m.groupValues[1].ifBlank { m.groupValues[2] })
                                     .replace("\"", "")
                                     .replace("“", "")
                                     .replace("”", "")
                                     .trim()
                                     .trimEnd(':', '-', '—', '–', '.')
+                                val leadLower = rawLead.lowercase(Locale.ROOT)
+                                val hasExplicitYear = m.groupValues[3].isNotBlank() || Regex("""\(\d{4}(?:[–-](?:\d{4}|present))?\)""").containsMatchIn(rawLead)
+                                // Skip cast character bios ("Vin Diesel as Dominic...") or category meta bullets ("Origin:", "Scope:")
+                                val isCastRoleLine = Regex("""\bas\s+[A-Z]""").containsMatchIn(fullLine) && !hasExplicitYear
+                                val isMetaHeadingBullet = Regex("""(?i)^(?:origin|scope(?:\s*\(\d{4}\))?|ownership(?:\s*&\s*distribution)?|supporting\s+stalwarts|key\s+characters?|cast|box\s+office|cultural\s+impact|theme|legacy|rumou?r|fact\s+check|note|bottom\s+line|verdict|pros|cons|the\s+catch|core\s+focus|publisher|overview|summary)$""")
+                                    .matches(leadLower)
+                                if (isCastRoleLine || isMetaHeadingBullet) return@mapNotNull null
+                                if (collected.size >= 4 && isMovieListQuery && !hasExplicitYear && !fullLine.contains("film", true) && !fullLine.contains("series", true) && !fullLine.contains("spin-off", true)) {
+                                    return@mapNotNull null
+                                }
                                 val inlineYear = m.groupValues[3].ifBlank {
                                     Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawLead)?.groupValues?.get(1).orEmpty()
                                 }
@@ -18513,6 +18543,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     !t.startsWith("Note", ignoreCase = true) &&
                                     !t.startsWith("Key ", ignoreCase = true) &&
                                     !t.startsWith("Where ", ignoreCase = true) &&
+                                    !t.startsWith("Supporting ", ignoreCase = true) &&
                                     tl !in setOf(
                                         "genre", "thriller", "thrillers", "drama", "dramas", "crime drama",
                                         "action", "comedy", "horror", "romance", "themes", "awards", "legacy",
@@ -18523,9 +18554,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                         "rumour", "rumor", "claim", "fact check", "bottom line", "core focus", "publisher"
                                     )
                             }
-                            .distinctBy { it.first.lowercase(Locale.ROOT) }
-                            .take(15)
                             .toList()
+                        (collected + bulletExtracted)
+                            .distinctBy { it.first.lowercase(Locale.ROOT) }
+                            .take(14)
                     }
 
                     if (extractedPairs.size >= 2) {
@@ -18720,7 +18752,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     val wLower = wThumb.lowercase(Locale.ROOT)
                                                     val wDescLower = wDesc.lowercase(Locale.ROOT)
                                                     val badWikiVisual = wLower.endsWith(".svg") || wLower.contains("ambox") || wLower.contains("magnifying") || wLower.contains("question_book") || wLower.contains("disambig") || wDescLower.contains("disambiguation") || wDescLower.contains("wikimedia list") || wDescLower.endsWith(" genre")
-                                                    if (isMovieListQuery && wcTitle == cleanSearchTitle && !wDescLower.contains("film") && !wDescLower.contains("movie") && !wDescLower.contains("series") && !wDescLower.contains("special")) {
+                                                    if (isMovieListQuery && wcTitle == cleanSearchTitle && !wDescLower.contains("film") && !wDescLower.contains("movie") && !wDescLower.contains("series") && !wDescLower.contains("special") && !wDescLower.contains("franchise")) {
                                                         continue
                                                     }
                                                     if (wThumb.startsWith("http") && !badWikiVisual) {
@@ -18729,6 +18761,39 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
                                                     if (wPage.startsWith("http")) openUrl = wPage
                                                     if (artUrl.isNotBlank()) break
+                                                }
+                                                // Fallback: Wikipedia generator=search + pageimages when direct REST page title slug misses
+                                                if (artUrl.isBlank()) {
+                                                    val searchTerm = if (isMovieListQuery && singleYearDigits.isNotBlank()) {
+                                                        "$cleanSearchTitle $singleYearDigits film"
+                                                    } else if (isMovieListQuery) {
+                                                        "$cleanSearchTitle film"
+                                                    } else cleanSearchTitle
+                                                    val sApi = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(searchTerm)}&gsrlimit=2&prop=pageimages|description&piprop=thumbnail&pithumbsize=420&format=json"
+                                                    val sc = (java.net.URL(sApi).openConnection() as java.net.HttpURLConnection).apply {
+                                                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
+                                                        connectTimeout = 2200; readTimeout = 2200
+                                                    }
+                                                    val sBody = if (sc.responseCode == 200) sc.inputStream.bufferedReader().use { it.readText() } else ""
+                                                    sc.disconnect()
+                                                    if (sBody.isNotBlank()) {
+                                                        val pagesObj = JSONObject(sBody).optJSONObject("query")?.optJSONObject("pages")
+                                                        val keys = pagesObj?.keys()
+                                                        while (keys != null && keys.hasNext() && artUrl.isBlank()) {
+                                                            val p = pagesObj.optJSONObject(keys.next()) ?: continue
+                                                            val thumb = p.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                                            val desc = p.optString("description", "").trim()
+                                                            val lt = thumb.lowercase(Locale.ROOT)
+                                                            if (thumb.startsWith("http") && !lt.endsWith(".svg") && !lt.contains("disambig") && !lt.contains("ambox")) {
+                                                                artUrl = thumb
+                                                                if (subtitle.isBlank() && desc.isNotBlank()) subtitle = desc
+                                                                val pTitle = p.optString("title", "").trim()
+                                                                if (pTitle.isNotBlank()) {
+                                                                    openUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(pTitle.replace(' ', '_'))
+                                                                }
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -18911,32 +18976,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 ViewGroup.LayoutParams.WRAP_CONTENT
                                             ).apply { bottomMargin = (8 * density).toInt() }
                                         }
-                                        stageHeader.addView(View(this@MediaHubActivity).apply {
-                                            layoutParams = LinearLayout.LayoutParams((7 * density).toInt(), (7 * density).toInt()).apply {
-                                                marginEnd = (6 * density).toInt()
-                                            }
-                                            background = android.graphics.drawable.GradientDrawable().apply {
-                                                shape = android.graphics.drawable.GradientDrawable.OVAL
-                                                setColor(Color.parseColor("#7B6CF6"))
-                                            }
-                                        })
                                         stageHeader.addView(TextView(this@MediaHubActivity).apply {
-                                            text = if (isRankingOrTopQuery) "Spotlight Ranking" else "TMB Spotlight"
+                                            text = if (isRankingOrTopQuery) "Spotlight Ranking · ${displayRows.size}" else "Featured Titles · ${displayRows.size}"
                                             textSize = 11.5f
                                             setTypeface(null, Typeface.BOLD)
-                                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
+                                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
                                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                        })
-                                        stageHeader.addView(TextView(this@MediaHubActivity).apply {
-                                            text = "${displayRows.size} titles"
-                                            textSize = 10.5f
-                                            setTypeface(null, Typeface.BOLD)
-                                            setTextColor(Color.parseColor("#7B6CF6"))
-                                            setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
-                                            background = android.graphics.drawable.GradientDrawable().apply {
-                                                cornerRadius = 999f
-                                                setColor(Color.parseColor(if (isLight) "#EEF2FF" else "#171D33"))
-                                            }
                                         })
                                         mediaRowsContainer.addView(stageHeader)
 
@@ -18999,7 +19044,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             text = item.subtitle
                                                             textSize = 12f
                                                             setTypeface(null, Typeface.BOLD)
-                                                            setTextColor(Color.parseColor("#7B6CF6"))
+                                                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
                                                             setPadding(0, (4 * density).toInt(), 0, 0)
                                                         })
                                                     }
@@ -19027,11 +19072,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         text = "Ask TMB AI"
                                                         textSize = 12.5f
                                                         setTypeface(null, Typeface.BOLD)
-                                                        setTextColor(Color.WHITE)
+                                                        setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
                                                         setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
                                                         background = android.graphics.drawable.GradientDrawable().apply {
                                                             cornerRadius = 999f
-                                                            setColor(Color.parseColor("#7B6CF6"))
+                                                            setColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                                                         }
                                                         isClickable = true
                                                         isFocusable = true
@@ -19044,11 +19089,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         text = "${dom.ifBlank { "Source" }} ↗"
                                                         textSize = 12.5f
                                                         setTypeface(null, Typeface.BOLD)
-                                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                                                         setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
                                                         background = android.graphics.drawable.GradientDrawable().apply {
                                                             cornerRadius = 999f
-                                                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#151F2E"))
+                                                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161C28"))
                                                         }
                                                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                                             marginStart = (8 * density).toInt()
@@ -21767,57 +21812,29 @@ open class MediaHubActivity : AppCompatActivity() {
             proseBuffer.clear()
             if (blockText.isBlank()) return
 
-            // Highlight special callouts (Rumour/Fact check/Pros/Cons/The Catch/Bottom line/Confidence)
+            // Special callouts (Rumour/Fact check/Pros/Cons/The Catch/Bottom line/Confidence) — clean unboxed prose
             val calloutMatch = Regex("""^(?:[•*\-]\s+)?\*{0,2}(Pros|Cons|The Catch|Catch|Watch Out|Bottom [Ll]ine|Verdict|Rumou?r|Claim|Fact [Cc]heck|Note|Confidence)\*{0,2}\s*:\s*(.+)$""", setOf(RegexOption.DOT_MATCHES_ALL)).find(blockText)
             if (calloutMatch != null && !blockText.contains("\n•") && !blockText.contains("\n- ")) {
                 val labelRaw = calloutMatch.groupValues[1].trim()
                 val bodyPart = "**$labelRaw:** ${calloutMatch.groupValues[2].trim()}"
-                val accentHex = when (labelRaw.lowercase(Locale.ROOT)) {
-                    "pros", "fact check", "verdict" -> "#10B981"
-                    "cons", "the catch", "catch", "watch out", "rumor", "rumour", "claim" -> "#F59E0B"
-                    else -> "#7B6CF6"
-                }
-                val accentInt = Color.parseColor(accentHex)
-                val calloutCard = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 12 * density
-                        setColor(cardBgCol)
-                        setStroke((1 * density).toInt(), borderCol)
-                    }
-                    setPadding((10 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                val tv = makeStyledTv(renderSpanned(bodyPart), 14.8f).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = (4 * density).toInt()
+                        topMargin = (6 * density).toInt()
                         bottomMargin = (8 * density).toInt()
                     }
                 }
-                val rail = View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                        marginEnd = (10 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(accentInt)
-                    }
-                }
-                val tv = makeStyledTv(renderSpanned(bodyPart), 14.5f).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                calloutCard.addView(rail)
-                calloutCard.addView(tv)
-                target.addView(calloutCard)
+                target.addView(tv)
                 isFirstParagraphPending = false
                 return
             }
 
-            // Lead Spotlight Callout for the first opening paragraph before any heading
+            // Opening lead paragraph before any heading (clean prose without side rail)
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
-                val leadWrap = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
+                val tv = makeStyledTv(renderSpanned(blockText), 15.2f).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -21826,23 +21843,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         bottomMargin = (10 * density).toInt()
                     }
                 }
-                val rail = View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                        topMargin = (3 * density).toInt()
-                        bottomMargin = (3 * density).toInt()
-                        marginEnd = (10 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(Color.parseColor("#7B6CF6"))
-                    }
-                }
-                val tv = makeStyledTv(renderSpanned(blockText), 15.2f).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                }
-                leadWrap.addView(rail)
-                leadWrap.addView(tv)
-                target.addView(leadWrap)
+                target.addView(tv)
                 return
             }
 
@@ -22049,15 +22050,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         bottomMargin = (6 * density).toInt()
                     }
                 }
-                val accentDot = View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), (14 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(Color.parseColor("#7B6CF6"))
-                    }
-                }
                 val hTv = TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
@@ -22068,7 +22060,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(titleCol)
                 }
-                hRow.addView(accentDot)
                 hRow.addView(hTv)
                 target.addView(hRow)
                 idx++
@@ -22104,11 +22095,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         text = numPrefix
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.WHITE)
+                        setTextColor(titleCol)
                         gravity = Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(Color.parseColor("#7B6CF6"))
+                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
                         }
                         layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
                             topMargin = (2 * density).toInt()
@@ -22118,14 +22109,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     row.addView(badge)
                 } else {
                     val dot = View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((6 * density).toInt(), (6 * density).toInt()).apply {
-                            topMargin = (7.5f * density).toInt()
+                        layoutParams = LinearLayout.LayoutParams((5 * density).toInt(), (5 * density).toInt()).apply {
+                            topMargin = (8 * density).toInt()
                             marginStart = (4 * density).toInt()
                             marginEnd = (10 * density).toInt()
                         }
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(Color.parseColor("#7B6CF6"))
+                            setColor(mutedCol)
                         }
                     }
                     row.addView(dot)
