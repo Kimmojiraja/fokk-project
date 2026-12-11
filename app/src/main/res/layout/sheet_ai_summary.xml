@@ -51,14 +51,14 @@
                     android:layout_height="22dp"
                     android:src="@drawable/ic_fokk_ai_logo"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Fokk AI Logo" />
+                    android:contentDescription="TMB AI Logo" />
 
                 <TextView
                     android:id="@+id/textAiHeaderTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="Fokk AI"
+                    android:text="TMB AI"
                     android:textColor="#F8FAFC"
                     android:textSize="15.5sp"
                     android:textStyle="bold" />
@@ -154,7 +154,7 @@
                 android:layout_height="0dp"
                 android:visibility="gone"
                 android:src="@drawable/ic_clock"
-                android:contentDescription="Fokk AI History" />
+                android:contentDescription="TMB AI History" />
 
             <!-- New Chat (+) -->
             <ImageButton
@@ -323,7 +323,7 @@
             android:layout_height="15dp"
             android:src="@drawable/ic_fokk_ai_logo"
             android:scaleType="fitCenter"
-            android:contentDescription="Fokk AI" />
+            android:contentDescription="TMB AI" />
 
         <TextView
             android:id="@+id/textResumeChatTitle"
@@ -500,7 +500,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="Synthesizing with Fokk AI..."
+                        android:text="Synthesizing with TMB AI..."
                         android:textColor="#94A3B8"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -1462,13 +1462,13 @@
                             android:layout_height="40dp"
                             android:src="@drawable/ic_fokk_ai_logo"
                             android:scaleType="fitCenter"
-                            android:contentDescription="Fokk AI" />
+                            android:contentDescription="TMB AI" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Ask Fokk AI"
+                            android:text="Ask TMB AI"
                             android:textColor="#F8FAFC"
                             android:textSize="18sp"
                             android:textStyle="bold" />
@@ -1641,7 +1641,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:background="@null"
-                        android:hint="Ask Fokk AI anything..."
+                        android:hint="Ask TMB AI anything..."
                         android:textColor="#F8FAFC"
                         android:textColorHint="#64748B"
                         android:textSize="14sp"
@@ -1684,7 +1684,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="3dp"
                     android:gravity="center"
-                    android:text="Fokk AI can make mistakes. Verify important claims."
+                    android:text="TMB AI can make mistakes. Verify important claims."
                     android:textColor="#475569"
                     android:textSize="9.5sp" />
             </LinearLayout>

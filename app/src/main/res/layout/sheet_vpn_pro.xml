@@ -65,7 +65,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Fokk Pro"
+                            android:text="ondwave Pro"
                             android:textColor="#F8FAFC"
                             android:textSize="18sp"
                             android:textStyle="bold" />
@@ -128,7 +128,7 @@
                         android:id="@+id/textProStatusHeader"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fokk Pro Active"
+                        android:text="ondwave Pro Active"
                         android:textColor="#FFFFFF"
                         android:textSize="16sp"
                         android:textStyle="bold" />
@@ -165,7 +165,7 @@
             android:textStyle="bold"
             android:letterSpacing="0.08" />
 
-        <!-- Pillar 1: Fokk Mesh Pro -->
+        <!-- Pillar 1: ondwave Mesh Pro -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -178,7 +178,7 @@
                 android:layout_height="24dp"
                 android:src="@drawable/ic_fokk_relay"
                 app:tint="#38BDF8"
-                android:contentDescription="Fokk Mesh Pro" />
+                android:contentDescription="ondwave Mesh Pro" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -190,7 +190,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Mesh Pro — Fast Private Routing"
+                    android:text="ondwave Mesh Pro — Fast Private Routing"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -300,7 +300,7 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 4: Fokk AI Deep Forensics -->
+        <!-- Pillar 4: TMB AI Deep Forensics -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -313,7 +313,7 @@
                 android:layout_height="24dp"
                 android:src="@drawable/ic_shield_check"
                 app:tint="#A78BFA"
-                android:contentDescription="Fokk AI Deep Forensics" />
+                android:contentDescription="TMB AI Deep Forensics" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -325,7 +325,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk AI — Deep Fact-Check &amp; Audits"
+                    android:text="TMB AI — Deep Fact-Check &amp; Audits"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />

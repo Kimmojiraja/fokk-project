@@ -104,7 +104,7 @@
                     android:layout_marginTop="8dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="FOKKNOX Home"
+                    android:text="ondwave Home"
                     android:textColor="#F8FAFC"
                     android:textSize="12sp"
                     android:textStyle="bold" />

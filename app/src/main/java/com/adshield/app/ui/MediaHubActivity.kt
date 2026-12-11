@@ -533,7 +533,7 @@ open class MediaHubActivity : AppCompatActivity() {
             null
         )
         updateMediaSessionPlaybackState(isPlaying = false)
-        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
         if (prefs.getBoolean("fokk_background_audio", true)) {
             com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = false)
         }
@@ -550,7 +550,7 @@ open class MediaHubActivity : AppCompatActivity() {
             null
         )
         updateMediaSessionPlaybackState(isPlaying = true)
-        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
         if (prefs.getBoolean("fokk_background_audio", true)) {
             com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
         }
@@ -2128,7 +2128,7 @@ open class MediaHubActivity : AppCompatActivity() {
             ACTION_DISCONNECT_MESH -> {
                 com.adshield.app.engine.VpnEngine.applyVpnMode(this, com.adshield.app.engine.VpnEngine.VpnMode.OFF)
                 updateMeshStatusNotification()
-                Toast.makeText(this, "Fokk Veil disconnected", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "ondwave Veil disconnected", Toast.LENGTH_SHORT).show()
                 return
             }
             ACTION_MEDIA_TOGGLE -> {
@@ -4165,7 +4165,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val destination = uri.host ?: uri.scheme ?: "another app"
         MaterialAlertDialogBuilder(this)
             .setTitle("Open another app?")
-            .setMessage("This page wants to open $destination outside Fokk Browser. Continue only if you expected this.")
+            .setMessage("This page wants to open $destination outside ondwave. Continue only if you expected this.")
             .setNegativeButton("Stay in browser", null)
             .setPositiveButton("Open") { _, _ ->
                 try {
@@ -4741,7 +4741,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         view.evaluateJavascript(startUserscripts, null)
                     }
                 }
-                // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
+                // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while ondwave Mesh is active
                 val pageHostForShield = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                 if (view != null && !isVerificationOrAuthHost(pageHostForShield) && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
@@ -4945,7 +4945,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         view.evaluateJavascript(endUserscripts, null)
                     }
                 }
-                // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while Fokk Mesh is active
+                // WebRTC IP-Leak Shield: suppress STUN/host IP discovery while ondwave Mesh is active
                 val pageHostForShield = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                 if (view != null && !isVerificationOrAuthHost(pageHostForShield) && com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity) != com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                     view.evaluateJavascript(
@@ -5663,7 +5663,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        val initialTitle = if (url.contains("fokk_start.html")) "New Tab" else "FOKKNOX"
+        val initialTitle = if (url.contains("fokk_start.html")) "New Tab" else "ondwave"
         val tab = BrowserTab(id = tabId, title = initialTitle, url = url, isPrivate = isPrivate, webView = webView)
         binding.tabContainer.addView(webView)
         return tab
@@ -5788,7 +5788,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ?.takeIf(String::isNotBlank)
                         ?.let { addRequestHeader("Cookie", it) }
                 }
-                setDescription("Downloading via Fokk Browser...")
+                setDescription("Downloading via ondwave...")
                 setAllowedNetworkTypes(
                     if (wifiOnly) DownloadManager.Request.NETWORK_WIFI
                     else DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
@@ -7083,7 +7083,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.cardSuggestions.cardElevation = 16 * density
         binding.cardSuggestions.radius = 0f
 
-        // 1. Studio Command Header Row (Engine Pill + Ask Fokk AI Pill + Close)
+        // 1. Studio Command Header Row (Engine Pill + Ask TMB AI Pill + Close)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -7627,7 +7627,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     defaultBrowserLauncher.launch(roleIntent)
                     return
                 } else {
-                    Toast.makeText(this, "FOKKNOX is already your default browser", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "ondwave is already your default browser", Toast.LENGTH_SHORT).show()
                     return
                 }
             }
@@ -8268,7 +8268,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     aiChatSessions[key] = AiChatSession(
                         sessionKey = key,
                         url = sObj.optString("url", ""),
-                        title = sObj.optString("title", "Fokk AI"),
+                        title = sObj.optString("title", "TMB AI"),
                         summaryJson = sObj.optString("summaryJson", "{}"),
                         pageContext = sObj.optString("pageContext", ""),
                         turns = turns
@@ -8401,8 +8401,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnTabAiHistory.setTextColor(selTxt)
                 sheetBinding.btnTabBrowsingHistory.background = null
                 sheetBinding.btnTabBrowsingHistory.setTextColor(unselTxt)
-                sheetBinding.editHistorySearch.hint = "Search Fokk AI history..."
-                sheetBinding.textHistoryEmpty.text = "No Fokk AI history yet"
+                sheetBinding.editHistorySearch.hint = "Search TMB AI history..."
+                sheetBinding.textHistoryEmpty.text = "No TMB AI history yet"
             }
         }
 
@@ -8653,7 +8653,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setOnClickListener {
                                 confirmDestructiveAction(
                                     title = "Delete AI Analysis?",
-                                    message = "Remove \"$title\" from your Fokk AI history?",
+                                    message = "Remove \"$title\" from your TMB AI history?",
                                     positiveLabel = "Delete"
                                 ) {
                                     deleteAiHistoryItem(id)
@@ -8686,7 +8686,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         row.setOnLongClickListener {
                             confirmDestructiveAction(
                                 title = "Delete AI Analysis?",
-                                message = "Remove \"$title\" from your Fokk AI history?",
+                                message = "Remove \"$title\" from your TMB AI history?",
                                 positiveLabel = "Delete"
                             ) {
                                 deleteAiHistoryItem(id)
@@ -8750,13 +8750,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             } else {
                 confirmDestructiveAction(
-                    title = "Clear Fokk AI History?",
-                    message = "This will permanently delete all saved Fokk AI checks from your history.",
+                    title = "Clear TMB AI History?",
+                    message = "This will permanently delete all saved TMB AI checks from your history.",
                     positiveLabel = "Clear All"
                 ) {
                     localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
                     loadList()
-                    Toast.makeText(this, "Fokk AI history cleared", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "TMB AI history cleared", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -8934,7 +8934,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val displayTitle = when {
             lowerUrl.contains("fokk_start.html") -> "New Tab"
-            lowerUrl.contains("fokk_about.html") -> "About FOKKNOX"
+            lowerUrl.contains("fokk_about.html") -> "About ondwave"
             tab.title.isNotBlank() && !tab.title.startsWith("http://") && !tab.title.startsWith("https://") -> tab.title
             lowerUrl.contains("youtube.com") -> "YouTube"
             lowerUrl.contains("reddit.com") -> "Reddit"
@@ -8947,7 +8947,7 @@ open class MediaHubActivity : AppCompatActivity() {
             lowerUrl.contains("fokk_about.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_info)
                 cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
-                cardBinding.textTabDomain.text = "About FOKKNOX"
+                cardBinding.textTabDomain.text = "About ondwave"
                 cardBinding.textTabUrl.text = "fokk://about"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_shield_check)
                 cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
@@ -8956,7 +8956,7 @@ open class MediaHubActivity : AppCompatActivity() {
             lowerUrl.contains("fokk_start.html") -> {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_home)
                 cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
-                cardBinding.textTabDomain.text = "FOKKNOX Home"
+                cardBinding.textTabDomain.text = "ondwave Home"
                 cardBinding.textTabUrl.text = "fokk://home"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_home)
                 cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
@@ -9925,7 +9925,7 @@ open class MediaHubActivity : AppCompatActivity() {
         // Ask AI Hero Card (keep purple gradient & crisp white text in light mode)
         b.btnMenuAskAi.setBackgroundResource(R.drawable.bg_menu_ai_hero_light)
 
-        // Fokk Mesh & Shield cards
+        // ondwave Mesh & Shield cards
         b.btnMenuQuickVpn.setBackgroundResource(R.drawable.bg_menu_mesh_card_light)
         val isGlobalShieldOn = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true) && isShieldEnabledFor(activeWebView?.url)
         b.btnMenuQuickShield.setBackgroundResource(
@@ -10013,11 +10013,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Fokk Pro standalone card
+        // ondwave Pro standalone card
         b.rowNavFundraising.setBackgroundResource(R.drawable.bg_menu_hub_group_light)
         for (i in 0 until b.rowNavFundraising.childCount) {
             val child = b.rowNavFundraising.getChildAt(i)
-            if (child is TextView && child.text == "Fokk Pro") child.setTextColor(textPrimary)
+            if (child is TextView && child.text == "ondwave Pro") child.setTextColor(textPrimary)
             if (child is TextView && child.text == "PRO") {
                 child.setBackgroundResource(R.drawable.bg_badge_pill_light)
                 child.setTextColor(Color.parseColor("#B45309"))
@@ -10192,7 +10192,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             } else if (bg is android.graphics.drawable.GradientDrawable) {
                 if (v.id == R.id.cardProPrivacy) {
-                    // Keep the vibrant Fokk Pro gradient card intact in Light Mode
+                    // Keep the vibrant ondwave Pro gradient card intact in Light Mode
                 } else if (v.layoutParams?.height?.let { it in 1..6 } == true &&
                     v.layoutParams?.width?.let { it in 20..80 } == true) {
                     v.backgroundTintList = null
@@ -10607,8 +10607,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         sheetBinding.btnMenuVpnInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("About Fokk Veil")
-                .setMessage("Fokk Veil gives you simple, free privacy choices. Smart-Cloak protects your browser connection without changing your IP. Private Routes use a verified relay to route your browser traffic when available.\n\nUse Verify IP to confirm your browser route.")
+                .setTitle("About ondwave Veil")
+                .setMessage("ondwave Veil gives you simple, free privacy choices. Smart-Cloak protects your browser connection without changing your IP. Private Routes use a verified relay to route your browser traffic when available.\n\nUse Verify IP to confirm your browser route.")
                 .setPositiveButton("Got it", null)
                 .show()
         }
@@ -11864,7 +11864,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnSaveStreamToVault.setOnClickListener {
             if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
-                Toast.makeText(this, "Offline Stream Vault is a Fokk Pro feature", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Offline Stream Vault is a ondwave Pro feature", Toast.LENGTH_SHORT).show()
                 showVpnProDialog()
                 return@setOnClickListener
             }
@@ -12057,9 +12057,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnVpnInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("How Fokk Veil Works")
+                .setTitle("How ondwave Veil Works")
                 .setMessage(
-                    "Fokk Veil gives you clear privacy choices.\n\n" +
+                    "ondwave Veil gives you clear privacy choices.\n\n" +
                     "• Smart-Cloak (Free): Helps protect DNS and browser connections at full speed. Your public IP stays the same.\n\n" +
                     "• Veil Auto (Pro): Uses the best available verified private route to help hide your IP from websites.\n\n" +
                     "• Home-Base (Pro): On trusted home Wi-Fi, use your paired PC as your phone's private route.\n\n" +
@@ -12157,9 +12157,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     if (!prefs.getBoolean("fokk_vpn_disclosure_accepted", false)) {
                         AlertDialog.Builder(this)
-                            .setTitle("Fokk Veil Device Protection")
+                            .setTitle("ondwave Veil Device Protection")
                             .setMessage(
-                                "Fokk Browser uses Android's VPN permission for DNS tracker blocking and a protected proxy for apps that support Android's system proxy.\n\n" +
+                                "ondwave uses Android's VPN permission for DNS tracker blocking and a protected proxy for apps that support Android's system proxy.\n\n" +
                                 "You can turn this off anytime. It does not guarantee that every app's traffic is routed through Veil."
                             )
                             .setCancelable(false)
@@ -12319,7 +12319,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val validSiteHost = currentHost.isNotBlank() && !isHomePageUrl(activeWebView?.url)
             val isSiteBypassed = validSiteHost && com.adshield.app.engine.VpnEngine.isDomainBypassed(this, currentHost)
             b.textSiteBypassSub.text = if (validSiteHost) {
-                if (isSiteBypassed) "$currentHost always bypasses Fokk Veil" else "Always bypass Veil for $currentHost"
+                if (isSiteBypassed) "$currentHost always bypasses ondwave Veil" else "Always bypass Veil for $currentHost"
             } else {
                 "Open a website to save a per-site bypass"
             }
@@ -12342,7 +12342,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 refreshUi()
                 Toast.makeText(
                     this,
-                    if (isChecked) "$currentHost will bypass Fokk Veil" else "$currentHost will use Fokk Veil",
+                    if (isChecked) "$currentHost will bypass ondwave Veil" else "$currentHost will use ondwave Veil",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -12362,7 +12362,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     tab.bypassMeshForTab = isChecked
                     com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, tab.isPrivate, forceDirectTab = isChecked)
                     activeWebView?.reload()
-                    Toast.makeText(this, if (isChecked) "This tab now bypasses Fokk Veil" else "This tab now routes through Fokk Veil", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (isChecked) "This tab now bypasses ondwave Veil" else "This tab now routes through ondwave Veil", Toast.LENGTH_SHORT).show()
                 }
             }
 
@@ -12371,8 +12371,8 @@ open class MediaHubActivity : AppCompatActivity() {
             b.textVpnProtocol.text = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Direct"
                 com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Fokk Smart-Cloak (DoH + SNI)"
-                com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> "Fokk Veil ($locationLabel)"
-                else -> "Fokk Veil (Auto)"
+                com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> "ondwave Veil ($locationLabel)"
+                else -> "ondwave Veil (Auto)"
             }
 
             b.radioModeTor.isChecked = (activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.FAST || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.TOR || activeMode == com.adshield.app.engine.VpnEngine.VpnMode.RELAY)
@@ -12520,7 +12520,7 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnRotateCircuit.setOnClickListener {
             val mode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
             if (mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
-                Toast.makeText(this, "Connect Fokk Veil first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Connect ondwave Veil first", Toast.LENGTH_SHORT).show()
             } else {
                 com.adshield.app.engine.VpnEngine.rotateActiveCircuit(this) { _, msg ->
                     runOnUiThread {
@@ -12553,7 +12553,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val licStatus = com.adshield.app.engine.FokkLicenseManager.getStatus(this)
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         b.switchProActivation.isChecked = isPro
-        b.textProStatusHeader.text = if (isPro) "Fokk Pro Active" else "Fokk Pro Inactive"
+        b.textProStatusHeader.text = if (isPro) "ondwave Pro Active" else "ondwave Pro Inactive"
         b.textProStatusSub.text = when {
             licStatus.active && licStatus.expiresAt > 0L -> {
                 val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
@@ -12583,9 +12583,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = false)
                 }
             }
-            b.textProStatusHeader.text = if (isChecked) "Fokk Pro Active" else "Fokk Pro Inactive"
+            b.textProStatusHeader.text = if (isChecked) "ondwave Pro Active" else "ondwave Pro Inactive"
             b.textProStatusSub.text = if (isChecked) "All Pro AI & Epoch features active" else "Standard free mode active"
-            val msg = if (isChecked) "Fokk Pro Activated" else "Switched to Standard Free Mode"
+            val msg = if (isChecked) "ondwave Pro Activated" else "Switched to Standard Free Mode"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
 
@@ -12619,7 +12619,7 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding(48, 32, 48, 32)
         }
         val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Fokk Pro License Key")
+            .setTitle("ondwave Pro License Key")
             .setMessage(
                 if (status.active && status.expiresAt > 0L) {
                     val exp = android.text.format.DateFormat.format("MMM d, yyyy", status.expiresAt)
@@ -12749,16 +12749,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val comparison = when {
                         mode == com.adshield.app.engine.VpnEngine.VpnMode.OFF ->
-                            "Fokk Veil is disconnected. Your browser is using its direct public IP."
+                            "ondwave Veil is disconnected. Your browser is using its direct public IP."
                         directIp == null ->
                             "Protected IP verified ($ip), direct connection baseline was unreachable."
                         ip == directIp ->
                             "Matches direct IP. Browser traffic may not be masked."
                         else ->
-                            "Fokk Veil verified a different browser IP (${directIp} → ${ip})."
+                            "ondwave Veil verified a different browser IP (${directIp} → ${ip})."
                     }
                     AlertDialog.Builder(this)
-                        .setTitle("Fokk Veil IP Check")
+                        .setTitle("ondwave Veil IP Check")
                         .setMessage("Masked IP: $ip\nDirect IP: ${directIp ?: "Unavailable"}\nRouting: ${mode.title}\n\n$comparison")
                         .setPositiveButton("OK", null)
                         .show()
@@ -13433,7 +13433,7 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding(0, 0, 0, (4 * density).toInt())
         })
         root.addView(TextView(this).apply {
-            text = "Manage Ghost Mode, Fokk Mesh, Downloads, and Shield alerts"
+            text = "Manage Ghost Mode, ondwave Mesh, Downloads, and Shield alerts"
             setTextColor(subCol)
             textSize = 12.5f
             setPadding(0, 0, 0, (14 * density).toInt())
@@ -13512,7 +13512,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val items = listOf(
             Triple(PREF_NOTIF_GHOST_TABS, "Ghost Mode Tab Alert", "Persistent notification with one-tap Close & Wipe when private tabs are open."),
-            Triple(PREF_NOTIF_MESH_STATUS, "Fokk Mesh Active Indicator", "Show active Mesh status across other apps with quick Disconnect."),
+            Triple(PREF_NOTIF_MESH_STATUS, "ondwave Mesh Active Indicator", "Show active Mesh status across other apps with quick Disconnect."),
             Triple(PREF_NOTIF_DOWNLOADS, "Downloads & Transfers", "Progress and completion alerts for background file downloads."),
             Triple(PREF_NOTIF_MEDIA, "Background Media Controls", "Lockscreen and notification shade controls for audio & video."),
             Triple(PREF_NOTIF_SHIELD_DIGEST, "Shield Protection Digest", "Summary alert showing ads & trackers blocked during your session.")
@@ -13831,7 +13831,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     showVpnProDialog()
                     Toast.makeText(
                         this@MediaHubActivity,
-                        "Free includes up to 3 live monitors. Upgrade to Fokk Pro for unlimited.",
+                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for unlimited.",
                         Toast.LENGTH_LONG
                     ).show()
                     return@setOnClickListener
@@ -14575,7 +14575,7 @@ open class MediaHubActivity : AppCompatActivity() {
             setBackgroundColor(strokeCol)
         })
 
-        // Decent bottom bar: Delete & Open side-by-side on left, Fokk AI logo on right
+        // Decent bottom bar: Delete & Open side-by-side on left, TMB AI logo on right
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -14609,7 +14609,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val btnAskAiIcon = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setImageResource(R.drawable.ic_fokk_ai_logo)
-            contentDescription = "Ask Fokk AI"
+            contentDescription = "Ask TMB AI"
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -16762,7 +16762,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val hLower = sourceHost.lowercase(Locale.ROOT)
             val uLower = activeUrl.lowercase(Locale.ROOT)
             val tLower = title.lowercase(Locale.ROOT)
-            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
             val isMusicPage = hLower.contains("spotify") || hLower.contains("soundcloud") || hLower.contains("music.youtube") ||
                 ((hLower.contains("youtube") || hLower.contains("youtu.be")) && Regex("""\b(song|lyrics|official\s+video|music\s+video|audio|mv|ost|remix|cover|album|singer|featu?ring|ft\.?)\b""").containsMatchIn(tLower))
             val isVideoPage = hLower.contains("youtube") || hLower.contains("youtu.be") || hLower.contains("vimeo") || hLower.contains("twitch")
@@ -16889,7 +16889,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetBinding.btnCopySummary.setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Summary", buildReadableBriefText()))
+                clipboard.setPrimaryClip(ClipData.newPlainText("TMB AI Summary", buildReadableBriefText()))
                 Toast.makeText(this, "Summary copied", Toast.LENGTH_SHORT).show()
                 sheetBinding.btnCopySummary.text = "Copied!"
                 sheetBinding.btnCopySummary.setIconResource(R.drawable.ic_check)
@@ -16903,7 +16903,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val shareText = buildReadableBriefText()
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Fokk AI: $title")
+                    putExtra(Intent.EXTRA_SUBJECT, "TMB AI: $title")
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 startActivity(Intent.createChooser(sendIntent, "Share Intelligence Briefing"))
@@ -17285,7 +17285,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Clean, Uncluttered Ask AI Response Renderer (Logo + "Fokk AI" only, zero percentage/verdict spam)
+            // Clean, Uncluttered Ask AI Response Renderer (Logo + "TMB AI" only, zero percentage/verdict spam)
             fun renderChatAnswerCard(
                 container: LinearLayout,
                 question: String,
@@ -17304,7 +17304,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Compute combined sources early so interactive inline citations can reference them
                 val allSources = mutableListOf<BrowserSearchResult>()
                 val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
-                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val qRendLower = question.lowercase(Locale.ROOT)
                 val pageHasDeixisInQ = Regex("""\b(this|that|it|above|page|article|post|video|clip|song|track|guy|him|her|these|those|summarize|summary|takeaways?|lyrics?|who\s+is|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qRendLower)
                 val titleOverlapWords = title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
@@ -17317,7 +17317,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 allSources.addAll(searchSources.filter { it.url != pageSourceUrl && it.url.isNotBlank() })
 
-                // 1. Minimal Clean Header: Fokk AI logo + "Fokk AI" (no score, no verdict, no source count)
+                // 1. Minimal Clean Header: TMB AI logo + "TMB AI" (no score, no verdict, no source count)
                 val aiHeaderRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -17644,7 +17644,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     isShortYesNoOrOriginQuestion ||
                     answerLower.contains("could you clarify") ||
                     answerLower.startsWith("there are no verified") ||
-                    Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|lyrics?|calculate|solve|equation|code|python|kotlin|java|sql|json|meaning|define|definition|translate|grammar|worth\s+(?:of\s+)?watch(?:ing)?|should\s+i\s+watch|is\s+(?:this|it)\s+good|understand\s+the\s+character|summarize|summary|takeaways?|tldr|tl;dr|fixture|fixtures|schedule|score|scores|odds|price|prices|rate|rates)\b""").containsMatchIn(qModeLower)
+                    Regex("""\b(lyrics?|calculate|solve|equation|code|python|kotlin|java|sql|json|meaning|define|definition|translate|grammar|summarize|summary|takeaways?|tldr|tl;dr|fixture|fixtures|schedule|score|scores|odds|price|prices|rate|rates)\b""").containsMatchIn(qModeLower)
                 val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
                     .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
                     .toSet()
@@ -17778,7 +17778,43 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }.awaitAll().filterNotNull().toMutableList()
                         }
-                        // Copyright-free Wikimedia Commons photo fallback ONLY for explicit visual/place/landmark queries (never movies/songs/sports fixtures)
+                        // Visual Evidence fallback (posters/artwork/editorial photos) for movies, songs, artists, landmarks, and visual queries
+                        val isMovieOrSongVisual = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|artist|artists|singer|actor|actress|director|player)\b""").containsMatchIn(qModeLower)
+                        if (loadedCards.size < 2 && (isExplicitVisualStripQuery || isMovieOrSongVisual)) {
+                            runCatching {
+                                val visualEntities = FokkSearchAggregator.extractComparisonEntities(question)
+                                    .ifEmpty {
+                                        Regex("""\b[A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+[A-Z][a-zA-Z0-9'’\-]{2,}){0,3}\b""")
+                                            .findAll("$question ${answer.take(260)}")
+                                            .map { it.value }
+                                            .distinct()
+                                            .take(3)
+                                            .toList()
+                                    }
+                                val isHomeOrBrandTitle = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("ondwave", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || title.equals("Fokk", ignoreCase = true)
+                                val fallbackVisualTitle = if (!isHomeOrBrandTitle && title.isNotBlank()) title else question.take(80)
+                                val visuals = FokkSearchAggregator.fetchVisualEvidence(
+                                    entities = visualEntities,
+                                    fallbackTitle = fallbackVisualTitle,
+                                    max = 4
+                                )
+                                for (vItem in visuals) {
+                                    if (loadedCards.size >= 4) break
+                                    val imgUrl = vItem.imageUrl
+                                    if (!imgUrl.startsWith("http") || !chatSession.shownImageUrls.add(imgUrl)) continue
+                                    val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        setRequestProperty("User-Agent", "ondwaveBrowser/3.2")
+                                        connectTimeout = 2500; readTimeout = 2500
+                                    }
+                                    val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
+                                    ic.disconnect()
+                                    if (bmp != null && bmp.width >= 160 && bmp.height >= 120) {
+                                        loadedCards.add(Triple(bmp, vItem.title.take(18), vItem.sourceUrl.ifBlank { imgUrl }))
+                                    }
+                                }
+                            }
+                        }
+                        // Copyright-free Wikimedia Commons photo fallback for explicit place/landmark/nature queries
                         val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action|match|matches|fixture|fixtures|champions\s+league|premier\s+league|la\s+liga|ipl|auction|purse|retentions?|transfers?|franchise|squad|world\s+cup|scoreboard|arsenal|liverpool|barcelona|madrid|chelsea|united|city|sunrisers|srh|csk|rcb|kkr|mi|dc|pbks|rr|lsg|gt)\b""").containsMatchIn(question.lowercase(Locale.ROOT))
                         if (loadedCards.size < 2 && isExplicitVisualStripQuery && !isMovieOrSongQuery) {
                             runCatching {
@@ -18226,7 +18262,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Fokk AI Answer", cleanCopyAndSpeechText))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("TMB AI Answer", cleanCopyAndSpeechText))
                     Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                     iv.setImageResource(R.drawable.ic_check)
                     iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
@@ -18276,13 +18312,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 actionRow.addView(speedBadge)
 
                 actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
-                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "Fokk AI Research" }}"
+                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "TMB AI Research" }}"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Fokk AI: $question")
+                        putExtra(Intent.EXTRA_SUBJECT, "TMB AI: $question")
                         putExtra(Intent.EXTRA_TEXT, shareBody)
                     }
-                    startActivity(Intent.createChooser(sendIntent, "Share Fokk AI Answer"))
+                    startActivity(Intent.createChooser(sendIntent, "Share TMB AI Answer"))
                 })
 
                 actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
@@ -19653,7 +19689,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // General, structural page-referential intent routing (non-hardcoded)
-                val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
                 val isPureSummaryRequest = Regex(
                     """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract)\b"""
@@ -19688,10 +19724,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 val prevTurnWasPageAnchored = chatHistory.lastOrNull()?.first?.let { prevQ ->
                     Regex("""\b(?:this|that|it|summarize|summary|tldr|explain|post|page|article)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
                 } ?: false
+                val isShortFollowUpPattern = qTokens.size <= 5 && qContentTokens.size <= 1 &&
+                    Regex("""\b(?:who|when|why|where|cast|artists?|lyrics?|budget|rating|release|score|more|else|produced|directed)\b""").containsMatchIn(qLower)
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
-                    ((prevTurnWasPageAnchored && qTokens.size <= 12) || qContentTokens.size <= 2)
+                    (isShortFollowUpPattern || (prevTurnWasPageAnchored && qTokens.size <= 6 && qContentTokens.size <= 1))
                 val isDefinitePageQuery = !isInternalOrHomePage && (
                     isPureSummaryRequest ||
                     hasAnyPageDeixis ||
@@ -20306,7 +20344,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val attachedLabel = stagedAttachmentType
                 clearStagedAttachment()
 
-                val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true)
+                val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val wantsVisibleVisual = attachedBmp == null && !isInternalNow && Regex(
                     """\b(?:this|the|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme)\b""",
                     RegexOption.IGNORE_CASE
@@ -20396,7 +20434,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 try {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Fokk AI anything...")
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask TMB AI anything...")
                         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     }
                     aiVoiceRecognitionLauncher.launch(intent)
@@ -20543,7 +20581,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             // Context Scope Indicator (Item 3: This Page vs Universal Web)
-            val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Fokk AI", ignoreCase = true) || sourceHost.isBlank()
+            val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || sourceHost.isBlank()
             if (isInternalScope) {
                 sheetBinding.textChatScopeLabel.text = "Universal Web Search"
                 sheetBinding.dotChatScopeIndicator.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
@@ -20560,7 +20598,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Background Live Corroboration & Deep AI Synthesis
             val pageCtx = lastAiPageContext.take(9000)
-            val anchoredQuery = if (title.isNotBlank() && !title.equals("Fokk AI", ignoreCase = true)) {
+            val anchoredQuery = if (title.isNotBlank() && !title.equals("TMB AI", ignoreCase = true)) {
                 title.take(120)
             } else {
                 ""
@@ -20738,7 +20776,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             renderFollowUpSection(currentQuestions)
                         }
 
-                        // Cache and persist in Fokk AI History & active Chat Session
+                        // Cache and persist in TMB AI History & active Chat Session
                         cachedAiSummaryUrl = activeUrl
                         val updatedJson = JSONObject(summaryJson).apply {
                             put("url", activeUrl)
@@ -20826,8 +20864,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showAiQuotaExceededDialog() {
         AlertDialog.Builder(this)
-            .setTitle("Fokk AI Free Tier Limit")
-            .setMessage("You have reached your 5 free AI queries for today. Upgrade to Fokk Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own Google Gemini, Groq, or OpenRouter API key.")
+            .setTitle("TMB AI Free Tier Limit")
+            .setMessage("You have reached your 5 free AI queries for today. Upgrade to ondwave Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own Google Gemini, Groq, or OpenRouter API key.")
             .setPositiveButton("Upgrade to Pro") { _, _ ->
                 showVpnProDialog()
             }
@@ -20861,7 +20899,7 @@ open class MediaHubActivity : AppCompatActivity() {
         container.addView(input)
 
         AlertDialog.Builder(this)
-            .setTitle("Fokk AI Engine & API Key")
+            .setTitle("TMB AI Engine & API Key")
             .setView(container)
             .setPositiveButton("Save Key") { _, _ ->
                 val entered = input.text.toString().trim()
@@ -20871,7 +20909,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             .setNeutralButton("Reset Default") { _, _ ->
                 FokkAiEngine.saveCustomApiKey(this, "")
-                Toast.makeText(this, "Reset to built-in Fokk AI tier", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Reset to built-in TMB AI tier", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -21225,7 +21263,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val sanitized = markdown
             .replace(Regex("""(?i)<(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)\b[^>]*>"""), " ")
             .replace(Regex("""(?i)</(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)>"""), " ")
-            .replace(Regex("""\[\s*]"""), "")
+            .replace(Regex("""\[\s*]|\【\s*\】"""), "")
+            .replace(Regex("""(?m)^([ \t]*(?:\d+\.|[•*\-▸‣]))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
 
         // Restrain bold overuse before HTML conversion:
         // Keep bold for headings, standalone bold subheaders, and short list lead-in labels ("- **Label:** ..."),
@@ -21343,7 +21382,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val wv = activeWebView ?: return
         val url = wv.url.orEmpty()
         if (url.isBlank() || isHomePageUrl(url)) return
-        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Fokk AI")
+        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask TMB AI")
         aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
         aiItem?.setOnMenuItemClickListener {
             wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
@@ -21447,7 +21486,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 conn.setRequestProperty("Authorization", "Bearer $apiKey")
             }
             conn.setRequestProperty("HTTP-Referer", "https://fokk.app")
-            conn.setRequestProperty("X-Title", "Fokk Browser AI")
+            conn.setRequestProperty("X-Title", "ondwave AI")
             conn.connectTimeout = 7_000
             conn.readTimeout = 15_000
             conn.doOutput = true
@@ -21933,14 +21972,14 @@ open class MediaHubActivity : AppCompatActivity() {
         if (webView == null || url.isNullOrBlank() || url.contains("fokk_start.html")) {
             lastAiPageContext = ""
             val introJson = org.json.JSONObject().apply {
-                put("title", "Fokk AI")
-                put("source", "Fokk AI")
+                put("title", "TMB AI")
+                put("source", "TMB AI")
                 put("sourceHost", "fokk.ai")
                 put("readingTime", "1 min read")
                 put("wordCount", 120)
-                put("executiveSummary", "Fokk AI delivers private, zero-latency summaries of articles, news stories, and technical pages entirely on your device. Ask any question about the current page in real time.")
+                put("executiveSummary", "TMB AI delivers private, zero-latency summaries of articles, news stories, and technical pages entirely on your device. Ask any question about the current page in real time.")
                 put("bullets", org.json.JSONArray().apply {
-                    put("Open any webpage or article in Fokk Browser.")
+                    put("Open any webpage or article in ondwave.")
                     put("Tap the AI button to get an instant executive briefing.")
                     put("Ask follow-up questions in the Ask AI tab.")
                     put("Listen to summaries aloud or save them for offline research.")
@@ -21952,7 +21991,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     put("3-Layer :: Source & bias audit")
                 })
                 put("followUpQuestions", org.json.JSONArray().apply {
-                    put("How does Fokk AI verify claims across independent sources?")
+                    put("How does TMB AI verify claims across independent sources?")
                 })
             }
             showAiSummarySheet(introJson.toString(), initialTab)
@@ -22251,7 +22290,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun reportBrokenSite() {
         val url = activeWebView?.url ?: activeTab?.url ?: return
-        val details = "Fokk Browser broken-site report\nURL: $url\nShield: ${if (isShieldEnabledFor(url)) "on" else "off"}\nAndroid: ${Build.VERSION.RELEASE}\nApp: ${AppUpdateManager.getCurrentVersionName(this)}\n\nDescribe what did not work:"
+        val details = "ondwave broken-site report\nURL: $url\nShield: ${if (isShieldEnabledFor(url)) "on" else "off"}\nAndroid: ${Build.VERSION.RELEASE}\nApp: ${AppUpdateManager.getCurrentVersionName(this)}\n\nDescribe what did not work:"
         (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
             .setPrimaryClip(ClipData.newPlainText("Broken site report", details))
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
@@ -22382,7 +22421,7 @@ open class MediaHubActivity : AppCompatActivity() {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
         registerExternalAudioObserver()
-        val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+        val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
         com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
         webView?.let { wv ->
             wv.onResume()
@@ -22633,7 +22672,7 @@ open class MediaHubActivity : AppCompatActivity() {
         )
         val notif = NotificationCompat.Builder(this, AdShieldApp.CHANNEL_ID_VPN)
             .setSmallIcon(R.drawable.ic_mesh_shield)
-            .setContentTitle("Fokk Veil • $modeLabel")
+            .setContentTitle("ondwave Veil • $modeLabel")
             .setContentText("Browser privacy routing is active")
             .setContentIntent(openPi)
             .setOngoing(true)
@@ -23197,7 +23236,7 @@ open class MediaHubActivity : AppCompatActivity() {
             // A number of sites report a transient pause as soon as Android hides
             // their page. Keep the foreground media service alive while the
             // background playback guard resumes the media item that was active.
-            val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+            val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
             com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
             activeWebView?.evaluateJavascript(
                 "if (typeof window.__fokk_prepareBackgroundPlayback === 'function') window.__fokk_prepareBackgroundPlayback();",
@@ -23430,7 +23469,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 backgroundPlaybackArmed = true
                 activeWebView?.onResume()
                 activeWebView?.resumeTimers()
-                val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "Fokk Browser"
+                val host = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
                 com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
             }
             activeWebView?.evaluateJavascript(

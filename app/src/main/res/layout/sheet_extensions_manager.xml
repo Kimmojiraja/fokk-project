@@ -474,7 +474,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Fokk AI Fact-Checker"
+                                android:text="TMB AI Fact-Checker"
                                 android:textColor="#C084FC"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
