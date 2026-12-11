@@ -592,6 +592,9 @@ object FokkAiEngine {
         s = s.replace(Regex("""\[\s*]|【\s*】"""), "")
         // Strip trailing multi-line follow-up bullets ending in "|" if leaked outside SUGGESTED_FOLLOWUPS
         s = s.replace(Regex("""(?m)(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+$"""), "")
+        // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
+        s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
+        s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")
         // Collapse stray spaces before punctuation (e.g. "seasons ." -> "seasons.")
         s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
         // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
@@ -627,6 +630,8 @@ object FokkAiEngine {
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
         // Strip trailing horizontal rules
         cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
+        cleaned = cleaned.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
+        cleaned = cleaned.replace(Regex("""\n{3,}"""), "\n\n")
         // Apply overconfidence scrubber as final pass
         cleaned = stripOverconfidenceMarkers(cleaned)
         return cleaned
@@ -1153,18 +1158,22 @@ object FokkAiEngine {
                 val emptyBrief = buildPreGenerationVerificationBrief(userQuery, emptyList(), cleanContext)
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
-            append("\nOUTPUT STRUCTURE & CITATION RULES:\n")
-            append("- Direct Natural Lead: Start immediately from the first word in clean, natural prose—NEVER start with robotic labels like 'Confirmed:', 'Verdict:', 'Status:', or 'Answer:'. Silently interpret obvious user typos naturally without defensive scare quotes, and never repeat the exact same breakdown both as a prose summary and again as a bullet list. For comparisons, give a concise natural takeaway + clean Markdown Table (`| Metric | A | B |`) + brief key differences.\n")
-            append("- Honest Buying / Product Reviews: When asked whether to buy something, for pros/cons, or 'is X worth it', give a straight no-hype 1-sentence bottom line followed by clean **Pros**, **Cons**, and **The Catch** (real-world complaints, battery/hardware issues, or hidden fees confirmed in LIVE WEB SOURCES) — never sound like a brochure.\n")
-            append("- Lists & Recommendations: Pick 5–8 specific real items directly (never bare publisher headlines) organized by subheading as `- **Title (Year):** 1-2 crisp sentences` with verified cast/platform; full soundtracks list all official tracks when asked.\n")
-            append("- Multi-Source Cross-Check: Carefully read and compare ALL LIVE WEB SOURCES and Page Content; resolve relative months accurately against `$fullDateTimeStr` (e.g. 'January' from Dec 2026 means upcoming Jan 2027); never echo internal headers like `Page Content`.\n")
+            append("\nOUTPUT STRUCTURE & SIGNATURE PRESENTATION RULES:\n")
+            append("- Direct Lead Spotlight: Start immediately from the first word with a sharp 2–3 sentence executive takeaway (zero robotic prefixes like 'Confirmed:', 'Verdict:', 'Status:', or 'Answer:'). Silently interpret typos naturally, and never repeat the exact same list both in prose and again as bullets.\n")
+            append("- Adaptive Structure (Choose the cleanest structure for BOTH the question AND the current site):\n")
+            append("  • Franchises, Movies, Series, Books & Recommendations: Group under crisp `###` headings (e.g. `### Animated Films`, `### Live-Action`, `### TV Series & Shorts`). List EVERY entry strictly on one line as `- **Exact Title (Year):** Runtime/format & key creator/cast — 1 crisp sentence premise.` Add one compact Markdown overview table (`| Category | Core Entries | Years | Platform |`) only when it clarifies a large universe.\n")
+            append("  • Comparisons (`vs`, `compare`): Concise 1–2 sentence winner/trade-off lead + crisp Markdown Table (`| Metric | Option A | Option B |`) + `### Key Differences` bullets.\n")
+            append("  • Honest Buying / Product Reviews / Shopping Pages: Straight bottom-line verdict + `### Pros` + `### Cons & The Catch` (real hardware/battery/pricing/fee caveats confirmed in sources — never sound like a brochure).\n")
+            append("  • Fact-Checks, News, Rumours & Social Posts: Separate verified facts from unverified claims clearly; use `### Confirmed Facts` and `### Unverified / Disputed` or `- **Claim:** ...` / `- **Fact check:** ...` on single lines.\n")
+            append("  • Coding, Tech & Tutorials: Use numbered steps (`1. **Step Title:** ...`) + clean fenced code blocks (```lang ... ```).\n")
+            append("- Multi-Source Cross-Check: Carefully read and compare ALL retrieved web results and current page text; resolve relative months accurately against `$fullDateTimeStr` (e.g. 'January' from Dec 2026 means upcoming Jan 2027); verify exact release years up to $yrNow (never describe an already-released 2025/2026 movie or product as unconfirmed/in pre-development if sources or established release history contradict it); never echo internal headers like `Page Content`.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources attached—never invent `[1]` brackets.\n")
             } else {
                 append("- Citations: Attach inline `[1]`, `[2]` only at the end of claims supported by that source (never write 'Source [1] says' or 'The [1] says'—name the outlet or cite at sentence end); never invent `https://` links or trailing `Sources:` footers.\n")
             }
-            append("- Formatting & Epistemic Polish: Clean `###` headers and `- ` bullets, ZERO emojis, bold ONLY headings/short `Label:` lead-ins. For subjective meanings, unverified rumours, or open questions, close with a brief 1-line note separating confirmed facts from interpretation.\n")
-            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3–4 sharp, specific, entity-named follow-up questions separated by `|` (focusing on missing credits, direct comparisons, or deeper context—never generic filler, zero `[brackets]`).")
+            append("- Formatting Hygiene (STRICT): Use clean `###` headings, Markdown tables (`| col | col |`), and single-line `- **Label:** text` bullets (NEVER put a newline between `-` and text, NEVER output nested sub-bullets on bare lines, ZERO emojis, bold ONLY headings/table headers/short `Label:` lead-ins). When ambiguity exists, close with a crisp 1-line **Bottom Line** or fact-vs-interpretation note.\n")
+            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3–4 sharp, specific, entity-named follow-up questions separated by `|` (focusing on missing credits, direct comparisons, watch order, or deeper context—never generic filler, zero `[brackets]`).")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
