@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>About ondwave</title>
     <style>
         :root {
@@ -62,7 +62,7 @@
             background-color: var(--bg-color);
             color: var(--text-primary);
             min-height: 100vh;
-            padding: 24px 20px 60px 20px;
+            padding: calc(24px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 20px calc(60px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 20px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -778,6 +778,18 @@
             window.addEventListener('storage', syncTheme);
             if (window.matchMedia) {
                 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', syncTheme);
+            }
+            window.__fokkApplySafeInsets = function(topDp, bottomDp, imeDp) {
+                var r = document.documentElement;
+                if (!r || !r.style) return;
+                if (typeof topDp === 'number') r.style.setProperty('--fokk-safe-top', Math.max(0, topDp) + 'px');
+                if (typeof bottomDp === 'number') r.style.setProperty('--fokk-safe-bottom', Math.max(0, bottomDp) + 'px');
+                if (typeof imeDp === 'number') r.style.setProperty('--fokk-ime-bottom', Math.max(0, imeDp) + 'px');
+            };
+            if (window.FokkShieldBridge) {
+                var st = typeof window.FokkShieldBridge.getSafeTopDp === 'function' ? window.FokkShieldBridge.getSafeTopDp() : 0;
+                var sb = typeof window.FokkShieldBridge.getSafeBottomDp === 'function' ? window.FokkShieldBridge.getSafeBottomDp() : 0;
+                if (st > 0 || sb > 0) window.__fokkApplySafeInsets(st, sb, 0);
             }
         })();
     </script>

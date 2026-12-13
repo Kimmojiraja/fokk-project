@@ -256,7 +256,9 @@ open class MediaHubActivity : AppCompatActivity() {
         var groupName: String? = null,
         var groupColor: String? = null,
         var webView: WebView? = null,
-        var thumbnail: Bitmap? = null
+        var thumbnail: Bitmap? = null,
+        var statusBarColor: Int? = null,
+        var isLightStatusBar: Boolean? = null
     )
 
     private data class PendingWebPermission(
@@ -299,6 +301,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private var previousRequestedOrientation: Int? = null
     private var previousWindowWasFullscreen: Boolean? = null
     private var browserChromeHidden = false
+    private var systemTopInsetPx: Int = 0
+    private var systemBottomInsetPx: Int = 0
+    private var imeBottomInsetPx: Int = 0
+    private var currentStatusBarColor: Int? = null
+    private var currentLightStatusBar: Boolean? = null
     private var ignoreScrollUntilMs: Long = 0L
     private var defusersScript = ""
     private var injectionScript = ""
@@ -2098,8 +2105,10 @@ open class MediaHubActivity : AppCompatActivity() {
             wipeAllPrivateTabsAndSession()
             return
         }
+        enableEdgeToEdgeChrome()
         binding = ActivityMediaHubBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupEdgeToEdgeWindowInsets()
         refreshCachedShieldPrefs()
         prefs.registerOnSharedPreferenceChangeListener(shieldPrefListener)
 
@@ -2254,16 +2263,15 @@ open class MediaHubActivity : AppCompatActivity() {
         return prefs.getBoolean(PREF_LIGHT_THEME, false)
     }
 
-    fun applyAppTheme(isLight: Boolean, animated: Boolean = false) {
-        val isPrivateActive = activeTab?.isPrivate == true
+    private fun applyCommandBarThemeAndSurface(isLight: Boolean, isPrivateActive: Boolean) {
         val decor = window.decorView
         val insetsController = WindowCompat.getInsetsController(window, decor)
         val lightBars = isLight && !isPrivateActive
-        insetsController.isAppearanceLightStatusBars = lightBars
         insetsController.isAppearanceLightNavigationBars = lightBars
 
-        // Set system navigation bar color so the device bottom bar matches the theme
-        window.navigationBarColor = Color.parseColor(if (lightBars) "#FFFFFF" else "#090D14")
+        // Keep system bars permanently transparent so content renders truly edge-to-edge.
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
 
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
         val isTop = toolbarPos.equals("top", ignoreCase = true)
@@ -2283,14 +2291,22 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
             binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
         }
-        applyCommandBarControlTheme(isLight && !isPrivateActive)
+        applyCommandBarControlTheme(lightBars)
+    }
+
+    fun applyAppTheme(isLight: Boolean, animated: Boolean = false) {
+        val isPrivateActive = activeTab?.isPrivate == true
+        applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
         val webBg = if (isLight && !isPrivateActive) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
+        binding.root.setBackgroundColor(webBg)
         binding.mainContentLayout.setBackgroundColor(webBg)
         binding.dualDeckContainer.setBackgroundColor(webBg)
         binding.tabContainer.setBackgroundColor(webBg)
         activeWebView?.setBackgroundColor(webBg)
         tabs.forEach { it.webView?.setBackgroundColor(webBg) }
+        refreshEdgeToEdgeLayout()
+        syncPageStatusBarSurface(activeWebView, activeWebView?.url)
 
         val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
@@ -2807,6 +2823,18 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getCustomWallpaperData(): String {
             return activity.getCustomWallpaperDataUri()
+        }
+
+        @JavascriptInterface
+        fun getSafeTopDp(): Int {
+            val d = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+            return (activity.systemTopInsetPx / d + 0.5f).toInt()
+        }
+
+        @JavascriptInterface
+        fun getSafeBottomDp(): Int {
+            val d = activity.resources.displayMetrics.density.coerceAtLeast(1f)
+            return (activity.systemBottomInsetPx / d + 0.5f).toInt()
         }
 
         @JavascriptInterface
@@ -4507,6 +4535,275 @@ open class MediaHubActivity : AppCompatActivity() {
         previousRequestedOrientation = null
         previousWindowWasFullscreen = null
         callback?.onCustomViewHidden()
+        enableEdgeToEdgeChrome()
+        refreshEdgeToEdgeLayout()
+        syncPageStatusBarSurface(activeWebView, activeWebView?.url)
+        syncWebViewportInsets(activeWebView)
+    }
+
+    private fun isFullBleedAssetUrl(url: String?): Boolean {
+        if (isHomePageUrl(url)) return true
+        val safeUrl = url.orEmpty()
+        return safeUrl.contains("fokk_about.html") ||
+            safeUrl.contains("fokk_contributing.html") ||
+            safeUrl.contains("fokk_webtorrent.html")
+    }
+
+    private fun enableEdgeToEdgeChrome() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes.layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
+    private fun setupEdgeToEdgeWindowInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val changed = sysBars.top != systemTopInsetPx ||
+                sysBars.bottom != systemBottomInsetPx ||
+                ime.bottom != imeBottomInsetPx
+            systemTopInsetPx = sysBars.top
+            systemBottomInsetPx = sysBars.bottom
+            imeBottomInsetPx = ime.bottom
+            if (changed) {
+                refreshEdgeToEdgeLayout()
+                syncWebViewportInsets(activeWebView)
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
+    private fun applyStatusBarAppearance(color: Int, lightIcons: Boolean) {
+        if (currentStatusBarColor != color) {
+            currentStatusBarColor = color
+            binding.statusBarScrim.setBackgroundColor(color)
+        }
+        if (currentLightStatusBar != lightIcons) {
+            currentLightStatusBar = lightIcons
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightIcons
+        }
+    }
+
+    private fun syncWebViewportInsets(webView: WebView?) {
+        if (webView == null || isFinishing || isDestroyed) return
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        val topDp = (systemTopInsetPx / density + 0.5f).toInt()
+        val bottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
+        val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+        val url = webView.url
+        val isBottomDockVisible = !isHomePageUrl(url) && !isTop && !browserChromeHidden &&
+            binding.topBar.visibility == View.VISIBLE && customView == null && !isFullscreenCustomView
+        val barHeightDp = if (binding.topBar.height > 0) (binding.topBar.height / density + 0.5f).toInt() else 52
+        val dockOffsetDp = if (isBottomDockVisible) (barHeightDp + 12) else 0
+        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');r.style.setProperty('--fokk-dock-offset','${dockOffsetDp}px');r.classList.toggle('fokk-bottom-dock-on',${isBottomDockVisible});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});})();"
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun syncPageStatusBarSurface(webView: WebView?, pageUrl: String?) {
+        if (isFinishing || isDestroyed) return
+        val defaultLight = isAppInLightMode() && activeTab?.isPrivate != true
+        if (webView == null || isFullBleedAssetUrl(pageUrl)) {
+            val fallbackColor = Color.parseColor(if (defaultLight) "#FAF9F6" else "#090D14")
+            applyStatusBarAppearance(fallbackColor, defaultLight)
+            return
+        }
+        val tab = tabs.firstOrNull { it.webView === webView }
+        if (tab?.statusBarColor != null && tab.isLightStatusBar != null) {
+            applyStatusBarAppearance(tab.statusBarColor!!, tab.isLightStatusBar!!)
+        }
+        val probeJs = """
+            (function() {
+                try {
+                    function toHex(str) {
+                        if (!str) return '';
+                        var m = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+                        if (!m) {
+                            if (/^#([0-9a-f]{6})$/i.test(str.trim())) return str.trim();
+                            if (/^#([0-9a-f]{3})$/i.test(str.trim())) {
+                                var h = str.trim().slice(1);
+                                return '#' + h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+                            }
+                            return '';
+                        }
+                        var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                        if (a < 0.72) return '';
+                        var r = Math.min(255, parseInt(m[1], 10)).toString(16).padStart(2, '0');
+                        var g = Math.min(255, parseInt(m[2], 10)).toString(16).padStart(2, '0');
+                        var b = Math.min(255, parseInt(m[3], 10)).toString(16).padStart(2, '0');
+                        return '#' + r + g + b;
+                    }
+                    var els = [
+                        document.querySelector('ytm-mobile-topbar-renderer'),
+                        document.querySelector('#masthead-container'),
+                        document.querySelector('header'),
+                        document.querySelector('[role="banner"]')
+                    ];
+                    for (var i = 0; i < els.length; i++) {
+                        if (els[i]) {
+                            var c = toHex(getComputedStyle(els[i]).backgroundColor);
+                            if (c) return c;
+                        }
+                    }
+                    var meta = document.querySelector('meta[name="theme-color"]');
+                    if (meta && meta.content) {
+                        var mc = toHex(meta.content);
+                        if (mc) return mc;
+                    }
+                    if (document.body) {
+                        var bc = toHex(getComputedStyle(document.body).backgroundColor);
+                        if (bc) return bc;
+                    }
+                    if (document.documentElement) {
+                        var rc = toHex(getComputedStyle(document.documentElement).backgroundColor);
+                        if (rc) return rc;
+                    }
+                } catch (_) {}
+                return '';
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(probeJs) { raw ->
+            if (isFinishing || isDestroyed) return@evaluateJavascript
+            val cleaned = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
+            val colorInt = runCatching {
+                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
+                    Color.parseColor(cleaned)
+                } else {
+                    null
+                }
+            }.getOrNull() ?: Color.parseColor(if (defaultLight) "#FFFFFF" else "#090D14")
+            val lum = 0.299 * Color.red(colorInt) + 0.587 * Color.green(colorInt) + 0.114 * Color.blue(colorInt)
+            val isLightBg = lum > 155.0
+            tab?.statusBarColor = colorInt
+            tab?.isLightStatusBar = isLightBg
+            if (webView === activeWebView && !isFullBleedAssetUrl(webView.url)) {
+                applyStatusBarAppearance(colorInt, isLightBg)
+            }
+        }
+    }
+
+    private fun refreshEdgeToEdgeLayout(overrideUrl: String? = null) {
+        if (isFinishing || isDestroyed) return
+        val activeUrl = overrideUrl ?: activeWebView?.url
+        val isHome = isHomePageUrl(activeUrl)
+        val isFullBleed = isFullBleedAssetUrl(activeUrl)
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+        val density = resources.displayMetrics.density
+        val dockMarginH = (12 * density).toInt()
+        val dockGap = (8 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (52 * density).toInt()
+        val navBottom = systemBottomInsetPx
+        val bottomClearance = maxOf(navBottom, imeBottomInsetPx)
+
+        // Seamless status bar tint scrim above external sites; hidden on full-bleed Start & asset pages.
+        if (!isFullBleed && customView == null && !isFullscreenCustomView && systemTopInsetPx > 0) {
+            binding.statusBarScrim.visibility = View.VISIBLE
+            (binding.statusBarScrim.layoutParams as? RelativeLayout.LayoutParams)?.let { scrimLp ->
+                if (scrimLp.height != systemTopInsetPx) {
+                    scrimLp.height = systemTopInsetPx
+                    binding.statusBarScrim.layoutParams = scrimLp
+                }
+            }
+            val fallbackColor = Color.parseColor(if (isAppInLightMode() && activeTab?.isPrivate != true) "#FFFFFF" else "#090D14")
+            val tintColor = activeTab?.statusBarColor ?: fallbackColor
+            val lightIcons = activeTab?.isLightStatusBar ?: (isAppInLightMode() && activeTab?.isPrivate != true)
+            applyStatusBarAppearance(tintColor, lightIcons)
+        } else {
+            binding.statusBarScrim.visibility = View.GONE
+            val lightBars = isAppInLightMode() && activeTab?.isPrivate != true
+            currentLightStatusBar = lightBars
+            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightBars
+        }
+
+        // Keep topBar floating pill insets aligned above system navigation / IME or below status bar.
+        (binding.topBar.layoutParams as? RelativeLayout.LayoutParams)?.let { lp ->
+            val wantTopMargin = if (isTop) systemTopInsetPx + dockGap else 0
+            val wantBottomMargin = if (isTop) 0 else bottomClearance + dockGap
+            val changed = lp.marginStart != dockMarginH ||
+                lp.marginEnd != dockMarginH ||
+                lp.topMargin != wantTopMargin ||
+                lp.bottomMargin != wantBottomMargin
+            if (isTop) {
+                lp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+                lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            } else {
+                lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
+                lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            }
+            lp.marginStart = dockMarginH
+            lp.marginEnd = dockMarginH
+            lp.topMargin = wantTopMargin
+            lp.bottomMargin = wantBottomMargin
+            if (changed) binding.topBar.layoutParams = lp
+        }
+
+        (binding.layoutCollapsedBar.layoutParams as? RelativeLayout.LayoutParams)?.let { cLp ->
+            val wantTop = if (isTop) systemTopInsetPx + (10 * density).toInt() else 0
+            val wantBottom = if (isTop) 0 else navBottom + (10 * density).toInt()
+            if (cLp.topMargin != wantTop || cLp.bottomMargin != wantBottom) {
+                cLp.topMargin = wantTop
+                cLp.bottomMargin = wantBottom
+                binding.layoutCollapsedBar.layoutParams = cLp
+            }
+        }
+
+        val listPadH = (14 * density).toInt()
+        val listPadTop = if (isTop) (14 * density).toInt() else systemTopInsetPx + (14 * density).toInt()
+        val listPadBottom = (18 * density).toInt()
+        if (binding.layoutSuggestionsList.paddingTop != listPadTop) {
+            binding.layoutSuggestionsList.setPadding(listPadH, listPadTop, listPadH, listPadBottom)
+        }
+
+        (binding.cardSuggestions.layoutParams as? RelativeLayout.LayoutParams)?.let { cardLp ->
+            val wantTop = if (isTop) systemTopInsetPx + barHeight + dockGap * 2 else 0
+            val wantBottom = if (isTop) bottomClearance else bottomClearance + barHeight + dockGap * 2
+            if (isTop) {
+                cardLp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+                cardLp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
+            } else {
+                cardLp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
+                cardLp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            }
+            if (cardLp.topMargin != wantTop || cardLp.bottomMargin != wantBottom) {
+                cardLp.topMargin = wantTop
+                cardLp.bottomMargin = wantBottom
+                binding.cardSuggestions.layoutParams = cardLp
+            }
+        }
+
+        (binding.cardPinnedMatch.layoutParams as? RelativeLayout.LayoutParams)?.let { pinLp ->
+            val wantTop = systemTopInsetPx + (if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap * 2 else (10 * density).toInt())
+            if (pinLp.topMargin != wantTop) {
+                pinLp.topMargin = wantTop
+                binding.cardPinnedMatch.layoutParams = pinLp
+            }
+        }
+
+        (binding.layoutFindInPage.layoutParams as? FrameLayout.LayoutParams)?.let { findLp ->
+            val wantTop = (if (isFullBleed) systemTopInsetPx else 0) + (10 * density).toInt()
+            if (findLp.topMargin != wantTop) {
+                findLp.topMargin = wantTop
+                binding.layoutFindInPage.layoutParams = findLp
+            }
+        }
+
+        // Bottom toolbar keeps WebView full-bleed behind the floating glass pill and nav bar.
+        val webTopMargin = if (isFullBleed || customView != null || isFullscreenCustomView) {
+            0
+        } else {
+            systemTopInsetPx + if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap * 2 else 0
+        }
+        val webImeBottomMargin = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
+        updateContentMargins(webTopMargin, webImeBottomMargin, animated = false)
     }
 
     private var commandBarCollapsed = false
@@ -4600,12 +4897,18 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.layoutCollapsedBar.visibility = View.GONE
 
         val isHome = isHomePageUrl(activeWebView?.url)
+        val isFullBleed = isFullBleedAssetUrl(activeWebView?.url)
         if (isHome) {
             binding.topBar.visibility = View.GONE
             browserChromeHidden = false
-            updateContentMargins(0, 0, animated = false)
+            refreshEdgeToEdgeLayout()
+            syncWebViewportInsets(activeWebView)
             return
         }
+
+        val dockGap = (8 * density).toInt()
+        val webBaseTop = if (isFullBleed) 0 else systemTopInsetPx
+        val webImeBottom = if (!binding.urlInput.hasFocus() && imeBottomInsetPx > systemBottomInsetPx) imeBottomInsetPx else 0
 
         if (visible) {
             if (!browserChromeHidden) return
@@ -4621,15 +4924,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .start()
 
-            val targetTop = if (isTop) barHeightInt else 0
-            val targetBottom = if (isTop) 0 else barHeightInt
-            updateContentMargins(targetTop, targetBottom, animated = true)
+            if (isTop) {
+                updateContentMargins(webBaseTop + barHeightInt + dockGap * 2, webImeBottom, animated = true)
+            } else {
+                updateContentMargins(webBaseTop, webImeBottom, animated = false)
+            }
+            syncWebViewportInsets(activeWebView)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
             ignoreScrollUntilMs = System.currentTimeMillis() + 250L
 
-            val targetY = if (isTop) -slideDistance else slideDistance
+            val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
             binding.topBar.animate()
                 .alpha(0f)
@@ -4641,8 +4947,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 .start()
 
-            // Smoothly expand webpage to fill full space vacated by command card
-            updateContentMargins(0, 0, animated = true)
+            if (isTop) {
+                updateContentMargins(webBaseTop, webImeBottom, animated = true)
+            } else {
+                updateContentMargins(webBaseTop, webImeBottom, animated = false)
+            }
+            syncWebViewportInsets(activeWebView)
         }
     }
 
@@ -4848,6 +5158,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 loadingTab?.filteredRequestHosts?.clear()
                 loadingTab?.thirdPartyRequests = 0
                 loadingTab?.thirdPartyRequestHosts?.clear()
+                loadingTab?.statusBarColor = null
+                loadingTab?.isLightStatusBar = null
                 if (view == activeWebView) {
                     cachedAiSummaryUrl = null
                     cachedAiSummaryJson = null
@@ -4971,6 +5283,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).show()
                 }
                 return true
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (view === activeWebView) {
+                    syncWebViewportInsets(view)
+                    syncPageStatusBarSurface(view, url)
+                }
             }
 
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
@@ -5099,6 +5419,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTheme, $safeData, $isLight);",
                                 null
                             )
+                            if (view == activeWebView) {
+                                refreshEdgeToEdgeLayout()
+                                syncWebViewportInsets(view)
+                                syncPageStatusBarSurface(view, loadedUrl)
+                            }
                             if (loadedTab?.isPrivate != true) {
                                 pushHomeLiveSportsToWebView(view)
                             }
@@ -5108,8 +5433,18 @@ open class MediaHubActivity : AppCompatActivity() {
                                 "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('default', '', $isLight);",
                                 null
                             )
+                            if (view == activeWebView) {
+                                refreshEdgeToEdgeLayout()
+                                syncWebViewportInsets(view)
+                                syncPageStatusBarSurface(view, loadedUrl)
+                            }
                         } else if (loadedTab != null) {
                             recordHistory(view?.title ?: loadedUrl, loadedUrl, loadedTab.isPrivate)
+                            if (view == activeWebView) {
+                                refreshEdgeToEdgeLayout()
+                                syncWebViewportInsets(view)
+                                syncPageStatusBarSurface(view, loadedUrl)
+                            }
                         }
                     } else if (view == activeWebView) {
                         loadedTab?.let { updateUrlBar(it.url, it.title) }
@@ -5628,6 +5963,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
                 binding.fullscreenContainer.visibility = View.VISIBLE
                 binding.mainContentLayout.visibility = View.GONE
+                binding.statusBarScrim.visibility = View.GONE
                 binding.topBar.visibility = View.GONE
                 binding.layoutCollapsedBar.visibility = View.GONE
                 setupFullscreenVideoControls(view)
@@ -5701,8 +6037,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val density = resources.displayMetrics.density
-                val scrollThreshold = (32 * density).toInt().coerceAtLeast(70)
-                val minScrollToHide = (140 * density).toInt()
+                val scrollThreshold = (18 * density).toInt().coerceAtLeast(36)
+                val minScrollToHide = (64 * density).toInt()
 
                 // On Google Images, keep the bottom bar docked to avoid flickering while tapping or inspecting thumbnails
                 if (isGoogleImageSearch) {
@@ -6002,36 +6338,11 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.imgEngineIcon.imageTintList = null
         binding.imgEngineIcon.setImageResource(currentSearchEngine.iconRes)
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
-        val isTop = toolbarPos.equals("top", ignoreCase = true)
         val isLight = isAppInLightMode()
-        val decor = window.decorView
-        val insetsController = WindowCompat.getInsetsController(window, decor)
-        if (current.isPrivate) {
-            insetsController.isAppearanceLightStatusBars = false
-            insetsController.isAppearanceLightNavigationBars = false
-            window.navigationBarColor = Color.parseColor("#090D14")
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private)
-            binding.bottomNav.setBackgroundColor(Color.parseColor("#120A1C"))
-            binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
-            binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
-        } else if (isLight) {
-            insetsController.isAppearanceLightStatusBars = true
-            insetsController.isAppearanceLightNavigationBars = true
-            window.navigationBarColor = Color.parseColor("#FFFFFF")
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light)
-            binding.bottomNav.setBackgroundColor(Color.parseColor("#FFFFFF"))
-            binding.urlInput.setTextColor(Color.parseColor("#0F172A"))
-            binding.urlInput.setHintTextColor(Color.parseColor("#64748B"))
-        } else {
-            insetsController.isAppearanceLightStatusBars = false
-            insetsController.isAppearanceLightNavigationBars = false
-            window.navigationBarColor = Color.parseColor("#0C0F14")
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom)
-            binding.bottomNav.setBackgroundColor(Color.parseColor("#11151C"))
-            binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
-            binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
-        }
-        applyCommandBarControlTheme(isLight && !current.isPrivate)
+        applyCommandBarThemeAndSurface(isLight, current.isPrivate)
+        refreshEdgeToEdgeLayout()
+        syncPageStatusBarSurface(current.webView, current.url)
+        syncWebViewportInsets(current.webView)
 
         updateTabCounter()
         persistSession()
@@ -7147,7 +7458,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val isLight = isAppInLightMode()
 
-        val canvasBg = Color.parseColor(if (isLight) "#F8FAFC" else "#0C0F14")
+        val canvasBg = Color.parseColor(if (isLight) "#F5F8FAFC" else "#F2090D16")
         val cardBg = Color.parseColor(if (isLight) "#FFFFFF" else "#141820")
         val cardStroke = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
         val pillBg = Color.parseColor(if (isLight) "#EEF2F7" else "#1B212D")
@@ -7157,8 +7468,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         binding.cardSuggestions.setCardBackgroundColor(canvasBg)
         binding.cardSuggestions.strokeWidth = 0
-        binding.cardSuggestions.cardElevation = 16 * density
+        binding.cardSuggestions.cardElevation = 0f
         binding.cardSuggestions.radius = 0f
+        refreshEdgeToEdgeLayout()
 
         // 1. Studio Command Header Row (Engine Pill + Ask TMB AI Pill + Close)
         val headerRow = LinearLayout(this).apply {
@@ -7563,30 +7875,20 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.topBar.alpha = 1f
             binding.topBar.translationY = 0f
         }
-        applyToolbarPosition(prefPos, isHomePage = isHome, animated = animated)
+        applyToolbarPosition(prefPos, isHomePage = isHome, animated = animated, pageUrlOverride = url)
     }
 
-    private fun applyToolbarPosition(position: String, isHomePage: Boolean = false, animated: Boolean = false) {
+    private fun applyToolbarPosition(position: String, isHomePage: Boolean = false, animated: Boolean = false, pageUrlOverride: String? = null) {
         val targetVisibility = if (isHomePage) View.GONE else View.VISIBLE
         val isTop = position.equals("top", ignoreCase = true)
-        val density = resources.displayMetrics.density
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (56 * density).toInt()
-        val targetTop = if (isHomePage) 0 else (if (isTop) barHeight else 0)
-        val targetBottom = if (isHomePage) 0 else (if (isTop) 0 else barHeight)
 
-        val containerLp = binding.mainContentLayout.layoutParams as? RelativeLayout.LayoutParams
-        val curTop = containerLp?.topMargin ?: 0
-        val curBottom = containerLp?.bottomMargin ?: 0
-
-        if (isToolbarInHomeMode == isHomePage && lastAppliedToolbarPos == position && binding.topBar.visibility == targetVisibility && curTop == targetTop && curBottom == targetBottom) {
+        if (isToolbarInHomeMode == isHomePage && lastAppliedToolbarPos == position && binding.topBar.visibility == targetVisibility) {
+            refreshEdgeToEdgeLayout(pageUrlOverride)
+            syncWebViewportInsets(activeWebView)
             return
         }
         isToolbarInHomeMode = isHomePage
         lastAppliedToolbarPos = position
-
-        val lp = binding.topBar.layoutParams as? RelativeLayout.LayoutParams ?: return
-        val collapsedLp = binding.layoutCollapsedBar.layoutParams as? RelativeLayout.LayoutParams
-        val cardLp = binding.cardSuggestions.layoutParams as? RelativeLayout.LayoutParams
 
         binding.layoutCollapsedBar.visibility = View.GONE
         commandBarCollapsed = false
@@ -7596,13 +7898,10 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.layoutCollapsedBar.visibility = View.GONE
             binding.cardSuggestions.visibility = View.GONE
             contentMarginAnimator?.cancel()
-            containerLp?.let {
-                it.topMargin = 0
-                it.bottomMargin = 0
-                binding.mainContentLayout.layoutParams = it
-            }
             binding.mainContentLayout.translationY = 0f
             tabs.forEach { it.webView?.setPadding(0, 0, 0, 0) }
+            refreshEdgeToEdgeLayout(pageUrlOverride)
+            syncWebViewportInsets(activeWebView)
             return
         }
 
@@ -7626,74 +7925,14 @@ open class MediaHubActivity : AppCompatActivity() {
         applyCommandBarControlTheme(isLight && activeTab?.isPrivate != true)
 
         contentMarginAnimator?.cancel()
-        if (isTop) {
-            binding.topBar.visibility = View.VISIBLE
-            lp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            lp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-            lp.topMargin = 0
-            lp.bottomMargin = 0
-
-            collapsedLp?.let {
-                it.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-                it.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                it.topMargin = 0
-                it.bottomMargin = 0
-                binding.layoutCollapsedBar.layoutParams = it
-            }
-
-            containerLp?.let {
-                it.topMargin = barHeight
-                it.bottomMargin = 0
-                binding.mainContentLayout.layoutParams = it
-            }
-            binding.mainContentLayout.translationY = 0f
-
-            if (cardLp != null) {
-                cardLp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-                cardLp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
-                cardLp.topMargin = barHeight
-                cardLp.bottomMargin = 0
-                binding.cardSuggestions.layoutParams = cardLp
-            }
-            tabs.forEach {
-                it.webView?.clipToPadding = false
-                it.webView?.setPadding(0, 0, 0, 0)
-            }
-        } else {
-            binding.topBar.visibility = View.VISIBLE
-            lp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
-            lp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-            lp.topMargin = 0
-            lp.bottomMargin = 0
-
-            collapsedLp?.let {
-                it.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
-                it.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-                it.topMargin = 0
-                it.bottomMargin = 0
-                binding.layoutCollapsedBar.layoutParams = it
-            }
-
-            containerLp?.let {
-                it.topMargin = 0
-                it.bottomMargin = barHeight
-                binding.mainContentLayout.layoutParams = it
-            }
-            binding.mainContentLayout.translationY = 0f
-
-            if (cardLp != null) {
-                cardLp.removeRule(RelativeLayout.ALIGN_PARENT_TOP)
-                cardLp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
-                cardLp.topMargin = 0
-                cardLp.bottomMargin = barHeight
-                binding.cardSuggestions.layoutParams = cardLp
-            }
-            tabs.forEach {
-                it.webView?.clipToPadding = false
-                it.webView?.setPadding(0, 0, 0, 0)
-            }
+        binding.topBar.visibility = View.VISIBLE
+        binding.mainContentLayout.translationY = 0f
+        tabs.forEach {
+            it.webView?.clipToPadding = false
+            it.webView?.setPadding(0, 0, 0, 0)
         }
-        binding.topBar.layoutParams = lp
+        refreshEdgeToEdgeLayout(pageUrlOverride)
+        syncWebViewportInsets(activeWebView)
     }
 
     private fun openSetDefaultBrowserDialog() {
@@ -23729,6 +23968,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 null
             )
             activeWebView?.requestLayout()
+            refreshEdgeToEdgeLayout()
+            syncWebViewportInsets(activeWebView)
+            syncPageStatusBarSurface(activeWebView, activeWebView?.url)
         }
 
         val isDecoyEnabled = prefs.getBoolean(PREF_DECOY_CALCULATOR, false)
@@ -23955,6 +24197,8 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.btnPictureInPicture.visibility = View.GONE
             activeWebView?.evaluateJavascript("if (typeof window.__fokk_exit_pip_view === 'function') window.__fokk_exit_pip_view();", null)
             activeWebView?.requestLayout()
+            refreshEdgeToEdgeLayout()
+            syncWebViewportInsets(activeWebView)
         }
     }
 
