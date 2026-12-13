@@ -1152,23 +1152,21 @@ object FokkAiEngine {
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nPRESENTATION & STRUCTURE (MANDATORY):\n")
-            append("- Direct Lead Verdict (2–3 sentences): Open immediately with the core answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). In the lead only, you may bold up to three key names, numbers or dates (`**Alexander Gustafsson**`) so a reader can scan the answer in one look. Never bold inside the later paragraphs.\n")
-            append("- Answer Shape (MANDATORY): lead first, then the single most useful block of hard detail (the record, the year, the score, the price, or the one short list), then the supporting sections, then at most one closing sentence. Put the fact that decides the answer near the top, never at the bottom of a long paragraph. A reader who stops after two paragraphs must still have the answer and the key numbers.\n")
-            append("- Flowing Prose (MANDATORY): Write connected paragraphs, not lists. Never use `-`, `*`, `•` or numbered lists, and never write `**Label:** detail` lines. Most answers need no heading at all: let the prose carry the structure. Add a `###` heading only when the answer covers four or more clearly separate topics, and make that heading 1–4 plain words with no bold, no colon and no full stop. Keep every paragraph to 2–4 sentences.\n")
-            append("- Lists Only On Request: Zero list markers by default. Use a short list only when the user asks for a list, steps, options, prices or a direct comparison, and then use plain `1.` steps or one-line `-` items with no bold labels. A factual question, a critique, a news answer or a follow-up never needs a list. A request for the best, top or recommended titles does count as a list request.\n")
-            append("- Adapt the Content to Query Type (keep the prose form):\n")
-            append("  • Single Movie / Series / Album / Song / Game Critique ('is X good to watch?', 'tell me about Y'): Lead verdict, then prose on what it does well and prose on who should skip it, with cast, runtime and where to watch inside the sentences.\n")
-            append("  • Franchises, Filmographies, Tracklists & Recommendations: One short overview paragraph, then one line per title: `- **Exact Title (Year)** — one short sentence on what it is`. Each line must start with a real title, never with a theme, a label or a section name. Never repeat the same title twice, and never put titles in a Markdown table. These lines also feed the artwork cards, so a wrong line becomes a wrong card.\n")
-            append("  • Comparisons (`vs`, `compare`), Specs, Pricing & Standings: Decisive verdict first, then one short paragraph per option, then one paragraph on the trade-offs. No table unless the user asks for one.\n")
-            append("  • Product Reviews, Fact-Checks, News, Finance, Science & Tutorials: Straight verdict, then prose that keeps confirmed facts and open questions in separate paragraphs. Use a fenced code block only for real code.\n")
+            append("- Direct Lead Verdict (2–3 sentences): Open immediately with the decisive answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold up to three key names, numbers, or dates (`**Alexander Gustafsson**`) in the lead only so a reader can grasp the answer in one glance. Put the deciding fact at the top.\n")
+            append("- Scannable Editorial Structure (Beats ChatGPT & Google AI): Avoid monotonous 4-paragraph prose walls AND avoid robotic bullet dumps on simple factual questions. Keep paragraphs crisp (2–3 sentences). When an answer covers 3+ distinct dimensions, break them into 2–3 clean `###` sections (2–4 plain words, no bold/colon/period inside headings) so every screen has clear visual rhythm.\n")
+            append("- Adapt Intelligently to Query Type:\n")
+            append("  • Comparisons, Debates ('vs', 'compare', 'which is tougher/better'), Specs, Pricing & Standings: Lead verdict + ONE compact native Markdown Table (`| Metric | Option A | Option B |`, 4–6 concrete rows with real stats/dates) + 1–2 short `###` sections unpacking the key trade-offs.\n")
+            append("  • Franchises, Multi-Part Sagas ('how many parts'), Filmographies, Tracklists & Recommendations: Lead overview (explicitly separating books/origin from film/TV parts where both exist, e.g., Denis Villeneuve's *Dune* Part One & Part Two cover only Herbert's first novel *Dune*, while Part Three adapts *Dune Messiah*) + one crisp line per entry: `- **Exact Title (Year)** — format/creator & 1 concise sentence`. Never duplicate the same title list twice, and never put creative titles in a table (these lines power verified artwork cards).\n")
+            append("  • Single Movie / Series / Album / Song / Story / Critique: Lead verdict (premiere year, creator, cast, runtime/format) + 2 crisp `###` sections (`### Why It Resonates` / `### Central Arc` and `### Caveats & Reception` or `### Watch Details`) rich with verified specifics.\n")
+            append("  • Product Reviews, Fact-Checks, News, Finance, Science & Tutorials: Straight verdict + clean `###` sections separating confirmed facts vs open questions (use numbered `1.` steps and fenced code blocks for real code/how-to).\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` brackets.\n")
             } else {
-                append("- Citations: Place inline `[1]`, `[2]` cleanly right before/with sentence-ending punctuation (no space before `.`, e.g. `...in 2015[1].` or `...in 2015 [1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
+                append("- Citations: Place inline `[1]`, `[2]` cleanly right before/with sentence-ending punctuation (no space before `.`, e.g. `...in 2015[1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
             }
-            append("- Rich, concrete detail: every section must earn its place with specific names, dates, numbers, ratings, runtime, cast, or trade-offs. No vague lines like 'it is popular' without evidence.\n")
-            append("- Typography: ZERO emojis. Bold is only for `###` headings, the closing `**Bottom Line**` lead-in, and up to three key names, numbers or dates in the lead paragraph, never for labels or names in the later paragraphs. Italics (`*Title*`) are only for exact titles of films, songs, albums, books and games, for foreign words, and for at most two emphasis words, never for a whole sentence. Never emit `***triple asterisks***` or stray `**`/`*` markers. Add one short `**Bottom Line**` line only for a critique, a comparison or a debatable claim where the reader needs a final verdict. Never add it to news, facts, definitions, how-to answers or short replies, and never repeat the same point in it.\n")
-            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` (zero `[brackets]`).")
+            append("- Rich, concrete detail: every section must earn its place with verified names, dates, numbers, ratings, runtime, cast, or trade-offs—never filler or vague generalities, and never conflate a sequel/book with an earlier installment.\n")
+            append("- Typography: ZERO emojis. Bold only `###` headings, `- **Exact Title (Year)**` items in media/list lines, the closing `**Bottom Line**` lead-in, and up to three key entities/figures in the lead. Italics (`*Title*`) are only for exact titles of works and at most two emphasis words. Never emit `***triple asterisks***` or stray `*` markers. Add one concise `**Bottom Line**` line only for debates, comparisons, or critiques where a final synthesis adds new value.\n")
+            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
@@ -1276,8 +1274,8 @@ object FokkAiEngine {
                         .replace("**", "")
                         .replace("__", "")
                         .replace("`", "")
-                        .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
-                        .trim('*', ' ', '"', '[', ']')
+                        .replace("*", "")
+                        .trim(' ', '"', '[', ']')
                 }
                 .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
@@ -1618,10 +1616,10 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.28)
+                    put("temperature", 0.24)
                     put("maxOutputTokens", 4608)
                     if (model.contains("2.5")) {
-                        put("thinkingConfig", JSONObject().put("thinkingBudget", 512))
+                        put("thinkingConfig", JSONObject().put("thinkingBudget", 1024))
                     }
                 })
             }.toString().toByteArray(StandardCharsets.UTF_8)
@@ -2161,8 +2159,8 @@ object FokkAiEngine {
                         .replace("**", "")
                         .replace("__", "")
                         .replace("`", "")
-                        .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,98}[^\s*])?)\*(?!\*)"""), "\"$1\"")
-                        .trim('*', ' ', '"', '[', ']')
+                        .replace("*", "")
+                        .trim(' ', '"', '[', ']')
                 }
                 .filter { it.isNotBlank() && it.length > 8 && !it.startsWith("SUGGESTED", ignoreCase = true) }
                 .take(3)
