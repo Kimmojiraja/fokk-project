@@ -302,6 +302,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var ignoreScrollUntilMs: Long = 0L
     private var defusersScript = ""
     private var injectionScript = ""
+    private var ytFilterScript = ""
     private var fokkoScript = ""
     private var fokkoCss = ""
     private var readerScript = ""
@@ -2494,6 +2495,15 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to load injection script", e)
+        }
+        try {
+            assets.open("fokk_yt_player_filter.js").use { stream ->
+                BufferedReader(InputStreamReader(stream)).use { reader ->
+                    ytFilterScript = reader.readText().trim()
+                }
+            }
+        } catch (_: Exception) {
+            ytFilterScript = ""
         }
         try {
             assets.open("fokko_content.js").use { stream ->
@@ -5313,28 +5323,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isYouTubePage = pageHost?.contains("youtube.com") == true || pageHost?.contains("youtu.be") == true ||
                                     host.contains("youtube.com") || host.contains("googlevideo.com") || host.contains("ytimg.com")
                 if (isYouTubePage) {
-                    val isYtAdUrl = urlStr.contains("/pagead/") ||
-                        urlStr.contains("/api/stats/ads") ||
-                        urlStr.contains("/ptracking") ||
-                        urlStr.contains("/pcs/activeview") ||
-                        urlStr.contains("adcontext=") ||
-                        urlStr.contains("adformat=") ||
-                        urlStr.contains("ad_cpn=") ||
-                        urlStr.contains("adunit=") ||
-                        urlStr.contains("&ad_type=") ||
-                        urlStr.contains("ad_break") ||
-                        urlStr.contains("get_midroll_info") ||
-                        urlStr.contains("imasdk.googleapis.com") ||
-                        urlStr.contains("doubleclick.net") ||
-                        urlStr.contains("googlesyndication.com") ||
-                        urlStr.contains("googleadservices.com") ||
-                        urlStr.contains("adservice.google.") ||
-                        urlStr.contains("2mdn.net") ||
-                        urlStr.contains("innovid.com") ||
-                        urlStr.contains("moatads.com") ||
-                        urlStr.contains("fwmrm.net") ||
-                        urlStr.contains("freewheel.tv")
-                    if (isYtAdUrl) {
+                    if (isYouTubeAdEndpoint(urlStr, hostLower)) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
                     }
@@ -6108,6 +6097,35 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun isYouTubeAdEndpoint(urlLower: String, hostLower: String): Boolean {
+        if (hostLower == "ads.youtube.com" || hostLower.endsWith(".ads.youtube.com")) return true
+        return urlLower.contains("/pagead/") ||
+            urlLower.contains("/_get_ads") ||
+            urlLower.contains("/api/stats/ads") ||
+            urlLower.contains("/api/stats/atr") ||
+            (urlLower.contains("/api/stats/qoe") && urlLower.contains("adformat=")) ||
+            (urlLower.contains("/get_video_info") && urlLower.contains("adunit")) ||
+            urlLower.contains("/ptracking") ||
+            urlLower.contains("/pcs/activeview") ||
+            urlLower.contains("adcontext=") ||
+            urlLower.contains("adformat=") ||
+            urlLower.contains("ad_cpn=") ||
+            urlLower.contains("adunit=") ||
+            urlLower.contains("&ad_type=") ||
+            urlLower.contains("ad_break") ||
+            urlLower.contains("get_midroll_info") ||
+            urlLower.contains("imasdk.googleapis.com") ||
+            urlLower.contains("doubleclick.net") ||
+            urlLower.contains("googlesyndication.com") ||
+            urlLower.contains("googleadservices.com") ||
+            urlLower.contains("adservice.google.") ||
+            urlLower.contains("2mdn.net") ||
+            urlLower.contains("innovid.com") ||
+            urlLower.contains("moatads.com") ||
+            urlLower.contains("fwmrm.net") ||
+            urlLower.contains("freewheel.tv")
+    }
+
     @Volatile
     private var serviceWorkerAdBlockerConfigured = false
 
@@ -6125,23 +6143,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val reqUrl = request.url?.toString() ?: return null
                         val hostLower = request.url?.host?.lowercase(Locale.ROOT).orEmpty()
                         val urlLower = reqUrl.lowercase(Locale.ROOT)
-                        val isSwYtAd = urlLower.contains("/pagead/") ||
-                            urlLower.contains("/api/stats/ads") ||
-                            urlLower.contains("/ptracking") ||
-                            urlLower.contains("/pcs/activeview") ||
-                            urlLower.contains("adcontext=") ||
-                            urlLower.contains("adformat=") ||
-                            urlLower.contains("ad_cpn=") ||
-                            urlLower.contains("adunit=") ||
-                            urlLower.contains("&ad_type=") ||
-                            urlLower.contains("ad_break") ||
-                            urlLower.contains("get_midroll_info") ||
-                            urlLower.contains("imasdk.googleapis.com") ||
-                            urlLower.contains("doubleclick.net") ||
-                            urlLower.contains("googlesyndication.com") ||
-                            urlLower.contains("googleadservices.com") ||
-                            urlLower.contains("adservice.google.")
-                        if (isSwYtAd) {
+                        if (isYouTubeAdEndpoint(urlLower, hostLower)) {
                             return createBlockedResourceResponse(reqUrl)
                         }
                         val isMedia = urlLower.contains("videoplayback") ||
@@ -6183,6 +6185,9 @@ open class MediaHubActivity : AppCompatActivity() {
         try {
             if (prefs.getBoolean(PREF_POPUNDER_DEFUSER, true) && defusersScript.isNotEmpty()) {
                 handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, defusersScript, setOf("*")))
+            }
+            if (ytFilterScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, ytFilterScript, setOf("*")))
             }
             if (injectionScript.isNotEmpty()) {
                 handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, injectionScript, setOf("*")))
@@ -6501,6 +6506,9 @@ open class MediaHubActivity : AppCompatActivity() {
             val isDefuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
             if (isDefuserEnabled && defusersScript.isNotEmpty()) {
                 webView.evaluateJavascript(defusersScript, null)
+            }
+            if (ytFilterScript.isNotEmpty()) {
+                webView.evaluateJavascript(ytFilterScript, null)
             }
             if (injectionScript.isNotEmpty()) {
                 webView.evaluateJavascript(injectionScript, null)
