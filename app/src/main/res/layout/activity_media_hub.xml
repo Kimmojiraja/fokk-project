@@ -470,8 +470,8 @@
 
                 <ImageView
                     android:id="@+id/imgNavAiIcon"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="25dp"
+                    android:layout_height="25dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_nav_ai_wave"
                     android:scaleType="fitCenter" />

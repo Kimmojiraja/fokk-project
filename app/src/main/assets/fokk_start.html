@@ -922,8 +922,8 @@
         }
 
         .brand-logo-disc {
-            width: 44px;
-            height: 44px;
+            width: 48px;
+            height: 48px;
             border-radius: 0;
             background: transparent;
             overflow: visible;
@@ -938,7 +938,7 @@
         .brand-logo-img {
             width: 100%;
             height: 100%;
-            object-fit: cover;
+            object-fit: contain;
             display: block;
         }
 
@@ -999,10 +999,10 @@
             box-shadow: 0 0 16px rgba(168, 85, 247, 0.3) !important;
         }
 
-        .ondwave-svg-dark { display: block; width: 100%; height: 100%; }
-        .ondwave-svg-light { display: none; width: 100%; height: 100%; }
-        body.light-theme .ondwave-svg-dark { display: none; }
-        body.light-theme .ondwave-svg-light { display: block; }
+        .ondwave-svg-dark { display: block; width: 100%; height: 100%; object-fit: contain; }
+        .ondwave-svg-light { display: none; width: 100%; height: 100%; object-fit: contain; }
+        body.light-theme:not(.incognito-stealth-mode) .ondwave-svg-dark { display: none; }
+        body.light-theme:not(.incognito-stealth-mode) .ondwave-svg-light { display: block; }
         /* 2. ULTRA-MODERN SQUIRCLE COMMAND INPUT CARD */
         .command-card-container {
             width: 100%;
@@ -5253,28 +5253,8 @@
         <!-- 1. CENTERED HERO BRANDING -->
         <div class="brand-hero-center">
             <div class="brand-logo-disc">
-                <svg class="ondwave-svg-dark" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="ondwave logo">
-                    <defs>
-                        <clipPath id="ondwaveDiscClipDark">
-                            <circle cx="12" cy="12" r="10.5"/>
-                        </clipPath>
-                    </defs>
-                    <circle cx="12" cy="12" r="10.5" fill="#090D14"/>
-                    <g clip-path="url(#ondwaveDiscClipDark)">
-                        <path fill="none" stroke="#FFFFFF" stroke-width="1.85" stroke-linecap="round" d="M0.8,16.8 C4.8,14.6 6.4,8.5 9.8,8.5 C13.2,8.5 15.8,15.2 23.2,14.7"/>
-                    </g>
-                </svg>
-                <svg class="ondwave-svg-light" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-label="ondwave logo">
-                    <defs>
-                        <clipPath id="ondwaveDiscClipLight">
-                            <circle cx="12" cy="12" r="10.5"/>
-                        </clipPath>
-                    </defs>
-                    <circle cx="12" cy="12" r="10.5" fill="#FFFFFF"/>
-                    <g clip-path="url(#ondwaveDiscClipLight)">
-                        <path fill="none" stroke="#090D14" stroke-width="1.85" stroke-linecap="round" d="M0.8,16.8 C4.8,14.6 6.4,8.5 9.8,8.5 C13.2,8.5 15.8,15.2 23.2,14.7"/>
-                    </g>
-                </svg>
+                <img class="ondwave-svg-dark brand-logo-img" src="ondwave_orb_dark.png" alt="ondwave logo">
+                <img class="ondwave-svg-light brand-logo-img" src="ondwave_orb_light.png" alt="ondwave logo">
             </div>
             <div class="brand-title-group">
                 <span class="brand-title-hero">ondwave</span>

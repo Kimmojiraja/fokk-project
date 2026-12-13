@@ -2323,7 +2323,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.btnNavFavorite.imageTintList = ColorStateList.valueOf(secondary)
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
         binding.btnNavAi.setBackgroundResource(if (isLight) R.drawable.bg_nav_ai_pill_light else R.drawable.bg_nav_ai_pill)
-        binding.imgNavAiIcon.setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_nav_ai_wave)
+        binding.imgNavAiIcon.setImageResource(R.drawable.ic_nav_ai_wave)
         binding.imgNavAiIcon.imageTintList = null
         binding.btnAiSummary.setImageResource(aiLogoRes)
         binding.btnAiSummary.imageTintList = null
@@ -7215,8 +7215,9 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         askAiPill.addView(ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams((17 * density).toInt(), (17 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt())
             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
+            imageTintList = null
         })
         askAiPill.addView(TextView(this).apply {
             text = "Ask AI"
@@ -8649,14 +8650,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val logoBox = FrameLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                shape = android.graphics.drawable.GradientDrawable.OVAL
-                                setColor(badgeBgColor)
-                            }
+                            background = null
                         }
 
                         val logoIv = ImageView(this).apply {
-                            layoutParams = FrameLayout.LayoutParams((19 * density).toInt(), (19 * density).toInt(), Gravity.CENTER)
+                            layoutParams = FrameLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt(), Gravity.CENTER)
                             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
                             imageTintList = null
                             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -9963,8 +9961,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun applyThemeToBrowserMenu(b: SheetBrowserMenuBinding, isLight: Boolean) {
-        val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
-        b.imgMenuAskAi.setImageResource(aiLogoRes)
+        b.imgMenuAskAi.setImageResource(R.drawable.ic_nav_ai_wave)
         b.imgMenuAskAi.imageTintList = null
         val meshLogoRes = if (isLight) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
         b.imgMenuMeshIcon.setImageResource(meshLogoRes)
@@ -14678,15 +14675,11 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val btnAskAiIcon = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            setImageResource(R.drawable.ic_fokk_ai_logo)
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
+            imageTintList = null
             contentDescription = "Ask TMB AI"
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isLight) "#4F46E5" else "#1E293B"))
-                if (!isLight) setStroke(dp(1), Color.parseColor("#334155"))
-            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener {
                 viewerDialog.dismiss()
                 onAskAi()
@@ -15646,6 +15639,8 @@ open class MediaHubActivity : AppCompatActivity() {
             val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
             sheetBinding.imgAiHeaderLogo.setImageResource(aiLogoRes)
             sheetBinding.imgAiHeaderLogo.imageTintList = null
+            sheetBinding.imgAiResumeLogo.setImageResource(aiLogoRes)
+            sheetBinding.imgAiResumeLogo.imageTintList = null
             sheetBinding.imgWelcomeAiLogo.setImageResource(aiLogoRes)
             sheetBinding.imgWelcomeAiLogo.imageTintList = null
             if (isLight) {
@@ -17413,7 +17408,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                     setImageResource(currentAiLogo)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
@@ -20422,7 +20417,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                     setImageResource(currentAiLogo)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
+                    layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
                         marginEnd = (10 * density).toInt()
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
@@ -21066,7 +21061,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                                             setImageResource(currentAiLogo)
                                             imageTintList = null
-                                            layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt()).apply {
+                                            layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
                                                 bottomMargin = (6 * density).toInt()
                                             }
                                             scaleType = ImageView.ScaleType.FIT_CENTER
