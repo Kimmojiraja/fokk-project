@@ -141,12 +141,17 @@
         }
 
         .hero-logo-img {
-            width: 52px;
-            height: 52px;
-            border-radius: 14px;
-            object-fit: cover;
-            background: #111;
+            width: 54px;
+            height: 54px;
+            border-radius: 0;
+            object-fit: contain;
+            background: transparent;
         }
+        .hero-logo-light { display: none; }
+        body.theme-light .hero-logo-dark,
+        body.light-theme .hero-logo-dark { display: none; }
+        body.theme-light .hero-logo-light,
+        body.light-theme .hero-logo-light { display: block; }
 
         .hero-title {
             font-family: 'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -490,7 +495,8 @@
         <!-- 1. Hero Identity -->
         <div class="hero-section">
             <div class="hero-header-row">
-                <img src="fokk_logo.png" alt="ondwave Logo" class="hero-logo-img" onerror="this.src='ic_fokk_logo.png'">
+                <img src="ondwave_orb_dark.png" alt="ondwave Logo" class="hero-logo-img hero-logo-dark" onerror="this.src='fokk_logo.png'">
+                <img src="ondwave_orb_light.png" alt="ondwave Logo" class="hero-logo-img hero-logo-light" onerror="this.src='fokk_logo.png'">
                 <div>
                     <h1 class="hero-title">ondwave</h1>
                     <div class="version-tag">Version 3.2.8 &bull; Android Release</div>

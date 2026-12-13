@@ -47,8 +47,8 @@
 
                 <ImageView
                     android:id="@+id/imgAiHeaderLogo"
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
                     android:src="@drawable/ic_fokk_ai_logo"
                     android:scaleType="fitCenter"
                     android:contentDescription="TMB AI Logo" />
@@ -319,8 +319,9 @@
         android:visibility="gone">
 
         <ImageView
-            android:layout_width="15dp"
-            android:layout_height="15dp"
+            android:id="@+id/imgAiResumeLogo"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:src="@drawable/ic_fokk_ai_logo"
             android:scaleType="fitCenter"
             android:contentDescription="TMB AI" />
@@ -1475,8 +1476,8 @@
 
                         <ImageView
                             android:id="@+id/imgWelcomeAiLogo"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
+                            android:layout_width="50dp"
+                            android:layout_height="50dp"
                             android:src="@drawable/ic_fokk_ai_logo"
                             android:scaleType="fitCenter"
                             android:contentDescription="TMB AI" />

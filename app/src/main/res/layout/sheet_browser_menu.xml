@@ -159,24 +159,16 @@
             android:focusable="true"
             android:foreground="?attr/selectableItemBackground">
 
-            <!-- Decorative large ghost wave on right -->
-            <ImageView
-                android:layout_width="86dp"
-                android:layout_height="86dp"
-                android:layout_gravity="end|center_vertical"
-                android:layout_marginEnd="10dp"
-                android:src="@drawable/ic_fokk_ai_logo"
-                android:alpha="0.30"
-                android:scaleType="fitCenter"
-                android:contentDescription="" />
-
-            <!-- Hidden binding anchor for imgMenuAskAi -->
+            <!-- Decorative faceted wave on right -->
             <ImageView
                 android:id="@+id/imgMenuAskAi"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                android:visibility="gone"
-                android:src="@drawable/ic_fokk_ai_logo"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="14dp"
+                android:src="@drawable/ic_nav_ai_wave"
+                android:alpha="0.86"
+                android:scaleType="fitCenter"
                 android:contentDescription="TMB AI" />
 
             <LinearLayout
