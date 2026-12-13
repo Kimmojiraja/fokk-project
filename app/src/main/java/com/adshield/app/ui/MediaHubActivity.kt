@@ -2863,9 +2863,9 @@ open class MediaHubActivity : AppCompatActivity() {
         fun onPageScrollGesture(direction: Int) {
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                if (sourceWebView !== activity.activeWebView) return@runOnUiThread
+                if (sourceWebView == null || sourceWebView !== activity.activeWebView) return@runOnUiThread
                 if (System.currentTimeMillis() < activity.ignoreScrollUntilMs) return@runOnUiThread
-                val currentUrl = sourceWebView.url.orEmpty()
+                val currentUrl = sourceWebView?.url.orEmpty()
                 if (activity.isHomePageUrl(currentUrl)) return@runOnUiThread
                 if (direction > 0) {
                     if (!activity.browserChromeHidden && !activity.binding.urlInput.hasFocus()) {
