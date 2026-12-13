@@ -2578,11 +2578,11 @@
 
                     // 2. Supplement with semantic bottom bars & navigation containers.
                     var queried = document.querySelectorAll(
-                        'ytm-playlist-panel-renderer, .playlist-controls, ' +
+                        '.playlist-controls, ' +
                         'ytm-miniplayer-bar-renderer, ytm-bottom-ui-container, tp-yt-paper-toast, ' +
                         'footer, nav, [role="toolbar"], [role="navigation"], [role="tablist"], ' +
                         '[role="contentinfo"], [data-testid="BottomBar"], ' +
-                        '[class*="playlist" i], [class*="bottom-bar" i], [class*="sticky-footer" i]'
+                        '[class*="bottom-bar" i], [class*="sticky-footer" i]'
                     );
                     for (var q = 0; q < queried.length && q < 150; q++) {
                         if (!seen.has(queried[q])) {
@@ -2596,6 +2596,7 @@
                         if (!el || el === html || el === body) continue;
                         if (el.id && el.id.indexOf('__fokk') === 0) continue;
                         if (el.tagName && el.tagName.toLowerCase() === 'ytm-pivot-bar-renderer') continue;
+                        if (isYouTube && el.closest && el.closest('ytm-playlist-panel-renderer, ytm-engagement-panel-section-list-renderer, .watch-playlist-panel')) continue;
                         if (el.parentElement && el.parentElement.closest('[data-fokk-nav-clear="1"]')) continue;
 
                         var cs = getComputedStyle(el);
@@ -2686,6 +2687,32 @@
             if (!isYouTube) return;
 
             var lastYtHref = window.location.href;
+            var ytLayoutTimer = null;
+
+            function readSafeTopPx() {
+                var html = document.documentElement;
+                if (!html) return 0;
+                return parseFloat(getComputedStyle(html).getPropertyValue('--fokk-safe-top') || '0') || 0;
+            }
+
+            // TrustedHTML-safe SVG chevron (no innerHTML, so YouTube Trusted Types CSP never blocks creation).
+            function buildDownChevronSvg() {
+                var ns = 'http://www.w3.org/2000/svg';
+                var svg = document.createElementNS(ns, 'svg');
+                svg.setAttribute('width', '20');
+                svg.setAttribute('height', '20');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('fill', 'none');
+                svg.setAttribute('stroke', 'currentColor');
+                svg.setAttribute('stroke-width', '2.3');
+                svg.setAttribute('stroke-linecap', 'round');
+                svg.setAttribute('stroke-linejoin', 'round');
+                svg.setAttribute('aria-hidden', 'true');
+                var path = document.createElementNS(ns, 'path');
+                path.setAttribute('d', 'M6 9l6 6 6-6');
+                svg.appendChild(path);
+                return svg;
+            }
 
             function ensureWatchBackArrow(show) {
                 try {
@@ -2696,21 +2723,20 @@
                         return;
                     }
                     if (!btn) {
-                        if (!document.body) return;
+                        var root = document.body || document.documentElement;
+                        if (!root) return;
                         btn = document.createElement('button');
                         btn.id = '__fokk_yt_watch_back';
                         btn.type = 'button';
                         btn.setAttribute('aria-label', 'Back to YouTube Home');
                         btn.style.cssText =
-                            'position:fixed;top:calc(var(--fokk-safe-top, 0px) + 8px);left:8px;' +
+                            'position:fixed;top:calc(var(--fokk-safe-top, 0px) + 10px);left:10px;' +
                             'width:34px;height:34px;border-radius:999px;border:none;padding:0;margin:0;' +
-                            'background:rgba(15,15,15,0.38);color:#ffffff;' +
+                            'background:rgba(15,15,15,0.42);color:#ffffff;' +
+                            'box-shadow:0 2px 8px rgba(0,0,0,0.35);' +
                             'display:flex;align-items:center;justify-content:center;' +
-                            'z-index:2147483640;-webkit-tap-highlight-color:transparent;cursor:pointer;';
-                        btn.innerHTML =
-                            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-                            'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-                            '<path d="M6 9l6 6 6-6"/></svg>';
+                            'z-index:2147483640;-webkit-tap-highlight-color:transparent;cursor:pointer;pointer-events:auto;';
+                        btn.appendChild(buildDownChevronSvg());
                         btn.addEventListener('click', function(ev) {
                             ev.preventDefault();
                             ev.stopPropagation();
@@ -2727,10 +2753,269 @@
                                 window.location.href = 'https://m.youtube.com/';
                             }
                         });
-                        document.body.appendChild(btn);
+                        root.appendChild(btn);
                     }
                     btn.style.display = 'flex';
                 } catch (_) {}
+            }
+
+            function clearAdjustedPanels() {
+                try {
+                    document.querySelectorAll('[data-fokk-yt-sheet]').forEach(function(el) {
+                        el.removeAttribute('data-fokk-yt-sheet');
+                        el.style.removeProperty('top');
+                        el.style.removeProperty('bottom');
+                        el.style.removeProperty('height');
+                        el.style.removeProperty('max-height');
+                        el.style.removeProperty('z-index');
+                    });
+                    document.querySelectorAll('[data-fokk-yt-sheet-scroll]').forEach(function(el) {
+                        el.removeAttribute('data-fokk-yt-sheet-scroll');
+                        el.style.removeProperty('padding-bottom');
+                    });
+                    document.querySelectorAll('[data-fokk-yt-collapsed-bar]').forEach(function(el) {
+                        el.removeAttribute('data-fokk-yt-collapsed-bar');
+                    });
+                } catch (_) {}
+            }
+
+            function syncYtSearchBarVisibility(isWatch) {
+                try {
+                    var html = document.documentElement;
+                    if (!html) return;
+                    var safeTopPx = readSafeTopPx();
+                    var activeInp = null;
+                    var allInps = document.querySelectorAll(
+                        'input[name="search_query"], input.searchbox-input, ytm-searchbox input, ' +
+                        'yt-searchbox input, .mobile-topbar-header input, input[type="search"], [role="combobox"]'
+                    );
+                    var bestArea = 0;
+                    for (var ii = 0; ii < allInps.length; ii++) {
+                        var cand = allInps[ii];
+                        if (!cand) continue;
+                        if (document.activeElement === cand) {
+                            activeInp = cand;
+                            break;
+                        }
+                        var cr = cand.getBoundingClientRect();
+                        if (cr.width > 10 && cr.height > 10 && cr.width * cr.height > bestArea) {
+                            bestArea = cr.width * cr.height;
+                            activeInp = cand;
+                        }
+                    }
+
+                    // Restore previously adjusted suggestion overlays if search closed.
+                    document.querySelectorAll('[data-fokk-yt-sug="1"]').forEach(function(s) {
+                        if (!activeInp) {
+                            s.removeAttribute('data-fokk-yt-sug');
+                            s.style.removeProperty('top');
+                            s.style.removeProperty('z-index');
+                        }
+                    });
+                    document.querySelectorAll('[data-fokk-yt-search-host="1"]').forEach(function(h) {
+                        if (!activeInp || (!h.contains(activeInp) && h !== activeInp)) {
+                            h.removeAttribute('data-fokk-yt-search-host');
+                            h.style.removeProperty('z-index');
+                            h.style.removeProperty('transform');
+                            h.style.removeProperty('opacity');
+                            h.style.removeProperty('visibility');
+                            h.style.removeProperty('overflow');
+                            h.style.removeProperty('padding-top');
+                            h.style.removeProperty('min-height');
+                            h.style.removeProperty('background-color');
+                        }
+                    });
+
+                    html.classList.toggle('fokk-yt-searching', !!activeInp);
+                    if (!activeInp || isWatch) return;
+
+                    var bar = activeInp.closest(
+                        '.mobile-topbar-header, ytm-mobile-topbar-renderer, #header-bar, ytm-searchbox, yt-searchbox, header, form'
+                    );
+                    var topRenderer = activeInp.closest('ytm-mobile-topbar-renderer') || document.querySelector('ytm-mobile-topbar-renderer');
+                    var headerBarWrap = activeInp.closest('#header-bar') || document.querySelector('#header-bar');
+                    var isDark = html.classList.contains('fokk-yt-dark');
+                    var bgHex = isDark ? '#0f0f0f' : '#ffffff';
+
+                    [topRenderer, headerBarWrap, bar].forEach(function(node) {
+                        if (!node || !node.style) return;
+                        node.setAttribute('data-fokk-yt-search-host', '1');
+                        node.style.setProperty('z-index', '2147483635', 'important');
+                        node.style.setProperty('transform', 'none', 'important');
+                        node.style.setProperty('opacity', '1', 'important');
+                        node.style.setProperty('visibility', 'visible', 'important');
+                        node.style.setProperty('overflow', 'visible', 'important');
+                    });
+
+                    var padTarget = (bar && bar.classList && bar.classList.contains('mobile-topbar-header'))
+                        ? bar
+                        : (topRenderer || bar);
+                    if (padTarget && padTarget.style) {
+                        padTarget.style.setProperty('padding-top', safeTopPx + 'px', 'important');
+                        padTarget.style.setProperty('min-height', (48 + safeTopPx) + 'px', 'important');
+                        padTarget.style.setProperty('background-color', bgHex, 'important');
+                    }
+
+                    var hdrRect = (padTarget || bar || activeInp).getBoundingClientRect();
+                    var hdrBottom = Math.max(48 + safeTopPx, Math.ceil(hdrRect.bottom));
+                    var vw = window.innerWidth || 360;
+
+                    var overlaySet = new Set();
+                    document.querySelectorAll(
+                        '.sbdd_a, .sbsb_a, ytm-searchbox-suggestions, .ytSearchboxComponentSuggestionsContainer, ' +
+                        '[role="listbox"], tp-yt-paper-dialog, ytm-dialog, [class*="suggestions" i]'
+                    ).forEach(function(el) { overlaySet.add(el); });
+
+                    if (typeof document.elementsFromPoint === 'function') {
+                        [vw * 0.5, vw * 0.2].forEach(function(px) {
+                            var probeY = Math.max(4, hdrBottom - 14);
+                            var hits = document.elementsFromPoint(px, probeY);
+                            for (var hi = 0; hi < hits.length && hi < 8; hi++) {
+                                var cur = hits[hi];
+                                for (var d = 0; d < 5 && cur && cur !== document.body && cur !== html; d++) {
+                                    overlaySet.add(cur);
+                                    cur = cur.parentElement;
+                                }
+                            }
+                        });
+                    }
+
+                    overlaySet.forEach(function(el) {
+                        if (!el || el === html || el === document.body) return;
+                        if (el.id && el.id.indexOf('__fokk') === 0) return;
+                        if ((padTarget && (el === padTarget || el.contains(padTarget))) ||
+                            (bar && (el === bar || el.contains(bar))) ||
+                            el.contains(activeInp)) {
+                            return;
+                        }
+                        var cs = getComputedStyle(el);
+                        if (cs.display === 'none' || cs.visibility === 'hidden') return;
+                        if (cs.position !== 'fixed' && cs.position !== 'absolute') return;
+                        var r = el.getBoundingClientRect();
+                        if (r.height < 90 || r.width < vw * 0.5) return;
+                        if (r.top < hdrBottom - 1) {
+                            el.setAttribute('data-fokk-yt-sug', '1');
+                            el.style.setProperty('top', hdrBottom + 'px', 'important');
+                            el.style.setProperty('z-index', '2147483630', 'important');
+                        }
+                    });
+                } catch (_) {}
+            }
+
+            function syncYtLayoutMetrics(isShorts, isWatch) {
+                try {
+                    var html = document.documentElement;
+                    if (!html) return;
+                    var safeTopPx = readSafeTopPx();
+                    var vh = window.innerHeight || 0;
+
+                    if (isWatch && !isShorts) {
+                        var player = document.querySelector('#player-container-id, ytm-player#player-container-id');
+                        var playerBottom = Math.round((window.innerWidth || 360) * 9 / 16 + safeTopPx);
+                        if (player) {
+                            var pr = player.getBoundingClientRect();
+                            if (pr.height > 80 && pr.bottom > 80) {
+                                playerBottom = Math.round(pr.bottom);
+                            }
+                        }
+                        html.style.setProperty('--fokk-yt-player-bottom', playerBottom + 'px');
+
+                        // Snap Watch engagement/playlist sheets cleanly from playerBottom down to bottom:0,
+                        // and keep collapsed "Next:" bars cleanly padded above Android nav bar.
+                        var panels = document.querySelectorAll(
+                            'ytm-engagement-panel-section-list-renderer, ytm-playlist-panel-renderer, ' +
+                            '.watch-playlist-panel, [panel-identifier]'
+                        );
+                        for (var i = 0; i < panels.length; i++) {
+                            var panel = panels[i];
+                            if (panel.parentElement && panel.parentElement.closest('[data-fokk-yt-sheet="1"]')) continue;
+                            var visAttr = panel.getAttribute('visibility') || '';
+                            var isPanelHidden = panel.hasAttribute('hidden') ||
+                                visAttr === 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN' ||
+                                visAttr === 'ENGAGEMENT_PANEL_VISIBILITY_MINIMIZED';
+                            var cs = getComputedStyle(panel);
+                            if (isPanelHidden || cs.display === 'none' || cs.visibility === 'hidden') {
+                                if (panel.getAttribute('data-fokk-yt-sheet') === '1') {
+                                    panel.removeAttribute('data-fokk-yt-sheet');
+                                    panel.style.removeProperty('top');
+                                    panel.style.removeProperty('bottom');
+                                    panel.style.removeProperty('height');
+                                    panel.style.removeProperty('max-height');
+                                    panel.style.removeProperty('z-index');
+                                }
+                                continue;
+                            }
+                            var rect = panel.getBoundingClientRect();
+                            var isFixedOverlay = cs.position === 'fixed' || cs.position === 'absolute';
+                            if (isFixedOverlay && rect.height > 175 && rect.top < vh * 0.72) {
+                                panel.setAttribute('data-fokk-yt-sheet', '1');
+                                panel.style.setProperty('top', playerBottom + 'px', 'important');
+                                panel.style.setProperty('bottom', '0px', 'important');
+                                panel.style.setProperty('height', 'auto', 'important');
+                                panel.style.setProperty('max-height', 'none', 'important');
+                                panel.style.setProperty('z-index', '2050', 'important');
+
+                                var scroller = panel.querySelector(
+                                    'lazy-list, .engagement-panel-content, .playlist-items, ' +
+                                    '.watch-playlist-list, [class*="scroll" i]'
+                                ) || panel;
+                                scroller.setAttribute('data-fokk-yt-sheet-scroll', '1');
+                                scroller.style.setProperty('padding-bottom', 'max(16px, var(--fokk-safe-bottom, 0px))', 'important');
+                            } else if (isFixedOverlay && rect.height >= 32 && rect.height <= 140 && rect.bottom >= vh - 12) {
+                                panel.setAttribute('data-fokk-yt-collapsed-bar', '1');
+                            }
+                        }
+                        return;
+                    }
+
+                    clearAdjustedPanels();
+
+                    if (isShorts) return;
+
+                    // Home & Search Results: ensure fixed topbar never overlaps top video card and sticky chips hug header cleanly.
+                    var hdr = document.querySelector('.mobile-topbar-header, ytm-mobile-topbar-renderer');
+                    var hdrRect = hdr ? hdr.getBoundingClientRect() : null;
+                    var hdrBottom = hdrRect ? Math.max(safeTopPx, Math.round(hdrRect.bottom)) : safeTopPx;
+                    html.style.setProperty('--fokk-yt-chip-top', hdrBottom + 'px');
+
+                    var topbarWrapper = document.querySelector('ytm-mobile-topbar-renderer');
+                    var isFixedHdr = !!(hdr && getComputedStyle(hdr).position === 'fixed');
+                    if (isFixedHdr && hdr && (window.scrollY || 0) < 4) {
+                        var hdrOwnH = Math.max(48 + safeTopPx, Math.round(hdr.offsetHeight || hdrRect.height || 48));
+                        var wrapperH = topbarWrapper ? Math.round(topbarWrapper.getBoundingClientRect().height) : 0;
+                        var wrapperFixed = !!(topbarWrapper && getComputedStyle(topbarWrapper).position === 'fixed');
+                        if (!wrapperFixed && wrapperH >= hdrOwnH - 4) {
+                            html.style.setProperty('--fokk-yt-app-pad-top', '0px');
+                        } else {
+                            var appEl = document.querySelector('ytm-app');
+                            var contentEl = document.querySelector(
+                                'ytm-search, ytm-browse, .page-container > *:not(ytm-mobile-topbar-renderer):not(#header-bar)'
+                            );
+                            var curAppPad = appEl ? (parseFloat(getComputedStyle(appEl).paddingTop || '0') || 0) : 0;
+                            if (contentEl) {
+                                var contentTop = Math.round(contentEl.getBoundingClientRect().top);
+                                var desiredAppPad = Math.max(hdrOwnH, Math.round(curAppPad + (hdrOwnH - contentTop)));
+                                html.style.setProperty('--fokk-yt-app-pad-top', desiredAppPad + 'px');
+                            } else {
+                                html.style.setProperty('--fokk-yt-app-pad-top', hdrOwnH + 'px');
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            function scheduleYtLayoutSync() {
+                if (ytLayoutTimer) return;
+                ytLayoutTimer = requestAnimationFrame(function() {
+                    ytLayoutTimer = null;
+                    var html = document.documentElement;
+                    if (!html) return;
+                    var path = window.location.pathname || '';
+                    var isShorts = path.indexOf('/shorts') === 0;
+                    var isWatch = !isShorts && (path === '/watch' || path.indexOf('/watch/') === 0);
+                    syncYtLayoutMetrics(isShorts, isWatch);
+                    syncYtSearchBarVisibility(isWatch);
+                });
             }
 
             function syncYtColorSchemeClass() {
@@ -2759,6 +3044,8 @@
                     html.classList.toggle('fokk-yt-dark', isDark);
                     html.classList.toggle('fokk-yt-light', !isDark);
                     ensureWatchBackArrow(isWatch);
+                    syncYtLayoutMetrics(isShorts, isWatch);
+                    syncYtSearchBarVisibility(isWatch);
                 } catch (_) {}
             }
             window.__fokkSyncYtTop = syncYtColorSchemeClass;
@@ -2769,7 +3056,7 @@
                 style.id = '__fokk_yt_glass_ui';
                 style.textContent =
                     'html.fokk-yt-fixed-header:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-app {' +
-                    '  padding-top: var(--fokk-safe-top, 0px) !important;' +
+                    '  padding-top: var(--fokk-yt-app-pad-top, calc(48px + var(--fokk-safe-top, 0px))) !important;' +
                     '}' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header,' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-mobile-topbar-renderer:not(:has(.mobile-topbar-header)) {' +
@@ -2783,18 +3070,25 @@
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) #header-bar:has([data-mode="searching"]),' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) #header-bar:has(input),' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header[data-mode="searching"],' +
-                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header:has(input) {' +
-                    '  z-index: 2050 !important;' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header:has(input),' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-searchbox:has(input),' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) yt-searchbox:has(input) {' +
+                    '  z-index: 2147483635 !important;' +
                     '  overflow: visible !important;' +
+                    '  transform: none !important;' +
                     '  backdrop-filter: none !important;' +
                     '  -webkit-backdrop-filter: none !important;' +
-                    '}' +
-                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header[data-mode="searching"],' +
-                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .mobile-topbar-header:has(input) {' +
                     '  box-sizing: border-box !important;' +
                     '}' +
-                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .sbdd_a {' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .sbdd_a,' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .sbsb_a,' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-searchbox-suggestions,' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .ytSearchboxComponentSuggestionsContainer {' +
                     '  top: calc(48px + var(--fokk-safe-top, 0px)) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-feed-filter-chip-bar-renderer,' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .chip-bar-container {' +
+                    '  top: var(--fokk-yt-chip-top, calc(48px + var(--fokk-safe-top, 0px))) !important;' +
                     '}' +
                     'html.fokk-yt-watch {' +
                     '  --ytm-header-height: 0px !important;' +
@@ -2812,19 +3106,47 @@
                     'html.fokk-yt-watch ytm-player#player-container-id {' +
                     '  top: var(--fokk-safe-top, 0px) !important;' +
                     '}' +
-                    'html.fokk-yt-dark:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)),' +
-                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
-                    'html.fokk-yt-dark .chip-bar-container,' +
-                    'html.fokk-yt-dark ytm-chip-cloud-renderer.sticky {' +
-                    '  background-color: rgba(15, 15, 15, 0.72) !important;' +
+                    'html.fokk-yt-watch ytm-related-chip-cloud-renderer,' +
+                    'html.fokk-yt-watch ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-watch .related-chips-slot-wrapper,' +
+                    'html.fokk-yt-watch .chip-bar-container,' +
+                    'html.fokk-yt-watch ytm-chip-cloud-renderer {' +
+                    '  top: var(--fokk-yt-player-bottom, calc(56.25vw + var(--fokk-safe-top, 0px))) !important;' +
+                    '  z-index: 6 !important;' +
+                    '}' +
+                    'html.fokk-yt-watch [data-fokk-yt-collapsed-bar="1"],' +
+                    'html.fokk-yt-watch ytm-bottom-ui-container {' +
+                    '  box-sizing: border-box !important;' +
+                    '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;' +
+                    '  height: auto !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)) {' +
+                    '  background-color: rgba(15, 15, 15, 0.78) !important;' +
                     '  backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '}' +
+                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-dark ytm-related-chip-cloud-renderer,' +
+                    'html.fokk-yt-dark .related-chips-slot-wrapper,' +
+                    'html.fokk-yt-dark .chip-bar-container,' +
+                    'html.fokk-yt-dark ytm-chip-cloud-renderer.sticky,' +
+                    'html.fokk-yt-dark.fokk-yt-watch ytm-chip-cloud-renderer {' +
+                    '  background-color: #0f0f0f !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
+                    '}' +
                     'html.fokk-yt-dark .mobile-topbar-header[data-mode="searching"],' +
-                    'html.fokk-yt-dark .mobile-topbar-header:has(input) {' +
+                    'html.fokk-yt-dark .mobile-topbar-header:has(input),' +
+                    'html.fokk-yt-dark ytm-searchbox:has(input),' +
+                    'html.fokk-yt-dark yt-searchbox:has(input) {' +
                     '  background-color: #0f0f0f !important;' +
                     '}' +
-                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer {' +
+                    'html.fokk-yt-dark.fokk-yt-watch [data-fokk-yt-collapsed-bar="1"],' +
+                    'html.fokk-yt-dark.fokk-yt-watch [data-fokk-yt-sheet="1"] {' +
+                    '  background-color: #212121 !important;' +
+                    '}' +
+                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-dark.fokk-yt-watch ytm-related-chip-cloud-renderer {' +
                     '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08) !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-chip-cloud-chip-renderer .chip-container {' +
@@ -2832,28 +3154,42 @@
                     '  -webkit-backdrop-filter: blur(12px) !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(15, 15, 15, 0.78) !important;' +
+                    '  background-color: rgba(15, 15, 15, 0.82) !important;' +
                     '  backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
                     '}' +
-                    'html.fokk-yt-light:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)),' +
-                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
-                    'html.fokk-yt-light .chip-bar-container,' +
-                    'html.fokk-yt-light ytm-chip-cloud-renderer.sticky {' +
-                    '  background-color: rgba(255, 255, 255, 0.78) !important;' +
+                    'html.fokk-yt-light:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)) {' +
+                    '  background-color: rgba(255, 255, 255, 0.84) !important;' +
                     '  backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '}' +
+                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-light ytm-related-chip-cloud-renderer,' +
+                    'html.fokk-yt-light .related-chips-slot-wrapper,' +
+                    'html.fokk-yt-light .chip-bar-container,' +
+                    'html.fokk-yt-light ytm-chip-cloud-renderer.sticky,' +
+                    'html.fokk-yt-light.fokk-yt-watch ytm-chip-cloud-renderer {' +
+                    '  background-color: #ffffff !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
+                    '}' +
                     'html.fokk-yt-light .mobile-topbar-header[data-mode="searching"],' +
-                    'html.fokk-yt-light .mobile-topbar-header:has(input) {' +
+                    'html.fokk-yt-light .mobile-topbar-header:has(input),' +
+                    'html.fokk-yt-light ytm-searchbox:has(input),' +
+                    'html.fokk-yt-light yt-searchbox:has(input) {' +
                     '  background-color: #ffffff !important;' +
                     '}' +
-                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer {' +
+                    'html.fokk-yt-light.fokk-yt-watch [data-fokk-yt-collapsed-bar="1"],' +
+                    'html.fokk-yt-light.fokk-yt-watch [data-fokk-yt-sheet="1"] {' +
+                    '  background-color: #f8fafc !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-light.fokk-yt-watch ytm-related-chip-cloud-renderer {' +
                     '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
                     '}' +
                     'html.fokk-yt-light ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(255, 255, 255, 0.84) !important;' +
+                    '  background-color: rgba(255, 255, 255, 0.86) !important;' +
                     '  backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  border-top: 0.5px solid rgba(15, 23, 42, 0.09) !important;' +
@@ -2885,17 +3221,37 @@
                 }
                 if (hrefChanged || themeChanged) {
                     syncYtColorSchemeClass();
+                } else {
+                    var isWatchNow = (window.location.pathname || '').indexOf('/watch') === 0;
+                    if (isWatchNow && !document.getElementById('__fokk_yt_watch_back')) {
+                        ensureWatchBackArrow(true);
+                    }
+                    scheduleYtLayoutSync();
                 }
             });
-            obs.observe(document.documentElement, { attributes: true, attributeFilter: ['dark', 'darker-dark-theme'] });
+            obs.observe(document.documentElement, {
+                attributes: true,
+                attributeFilter: ['dark', 'darker-dark-theme', 'data-mode'],
+                childList: true,
+                subtree: true
+            });
 
-            window.addEventListener('yt-navigate-start', syncYtColorSchemeClass, { passive: true });
+            window.addEventListener('scroll', scheduleYtLayoutSync, { passive: true });
+            window.addEventListener('resize', scheduleYtLayoutSync, { passive: true });
+            document.addEventListener('focusin', scheduleYtLayoutSync, { capture: true, passive: true });
+            document.addEventListener('input', scheduleYtLayoutSync, { capture: true, passive: true });
+            window.addEventListener('yt-navigate-start', function() {
+                document.documentElement.style.removeProperty('--fokk-yt-app-pad-top');
+                syncYtColorSchemeClass();
+            }, { passive: true });
             window.addEventListener('yt-navigate-finish', function() {
                 syncYtColorSchemeClass();
+                setTimeout(syncYtColorSchemeClass, 180);
                 window.__fokkScanBottomControls();
             }, { passive: true });
             window.addEventListener('popstate', function() {
                 syncYtColorSchemeClass();
+                setTimeout(syncYtColorSchemeClass, 180);
                 window.__fokkScanBottomControls();
             }, { passive: true });
             document.addEventListener('fullscreenchange', syncYtColorSchemeClass, { passive: true });
@@ -2904,6 +3260,8 @@
             document.addEventListener('DOMContentLoaded', function() {
                 syncYtColorSchemeClass();
                 injectYouTubeGlassStylesheet();
+                setTimeout(syncYtColorSchemeClass, 250);
+                setTimeout(syncYtColorSchemeClass, 800);
                 window.__fokkScanBottomControls();
             }, { once: true });
         } catch (_) {}
