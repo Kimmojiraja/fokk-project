@@ -22129,13 +22129,14 @@ open class MediaHubActivity : AppCompatActivity() {
             // Opening lead paragraph before any heading (clean prose without side rail)
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
-                val leadTv = makeStyledTv(renderSpanned(blockText), 15.8f).apply {
+                val leadTv = makeStyledTv(renderSpanned(blockText), 16.6f).apply {
+                    setLineSpacing(6.4f * density, 1.14f)
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (2 * density).toInt()
-                        bottomMargin = (12 * density).toInt()
+                        bottomMargin = (14 * density).toInt()
                     }
                 }
                 addToTarget(leadTv)
@@ -22288,11 +22289,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     headers.forEach { hText ->
                         val cleanH = hText.replace(Regex("""\*\*"""), "").trim()
                         hRow.addView(TextView(this@MediaHubActivity).apply {
-                            text = cleanH
-                            textSize = 12.5f
+                            text = cleanH.uppercase(Locale.ROOT)
+                            textSize = 11.5f
                             setTypeface(null, Typeface.BOLD)
-                            setTextColor(titleCol)
-                            setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
+                            setTextColor(mutedCol)
+                            letterSpacing = 0.07f
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
                             maxWidth = (180 * density).toInt()
                         })
                     }
@@ -22334,34 +22338,41 @@ open class MediaHubActivity : AppCompatActivity() {
                 val rawHead = (if (trimmed.startsWith("#")) headingMatch.groupValues[2] else headingMatch.groupValues[1])
                     .replace(Regex("""\*\*"""), "")
                     .trim()
+                // Section title: a short accent tick and bold text. No full-width rule, so the
+                // answer reads like a modern feed and not like a document.
                 val headRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.VERTICAL
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = ((if (target.childCount == 0) 4 else 18) * density).toInt()
-                        bottomMargin = (8 * density).toInt()
+                        topMargin = ((if (target.childCount == 0) 4 else 21) * density).toInt()
+                        bottomMargin = (9 * density).toInt()
                     }
                 }
+                headRow.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), (15 * density).toInt()).apply {
+                        marginEnd = (9 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 2 * density
+                        setColor(accentCol)
+                    }
+                })
                 headRow.addView(TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
-                        1 -> 18f
-                        2 -> 16.5f
-                        else -> 15.5f
+                        1 -> 19f
+                        2 -> 17f
+                        else -> 15.8f
                     }
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(titleCol)
-                })
-                headRow.addView(View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                        topMargin = (7 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(accentCol)
-                        alpha = 44
-                    }
+                    letterSpacing = 0.01f
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 addToTarget(headRow)
                 idx++
