@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Fokk Torrent Streamer</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,7 +13,7 @@
             min-height: 100vh;
             display: flex;
             flex-direction: column;
-            padding: 16px;
+            padding: calc(16px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 16px calc(16px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 16px;
         }
         .header {
             display: flex;
@@ -96,7 +96,7 @@
             background: #0F172A;
             border: 1px solid #1E293B;
             border-radius: 14px;
-            padding: 16px;
+            padding: calc(16px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 16px calc(16px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 16px;
             margin-bottom: 14px;
         }
         .stats-grid {

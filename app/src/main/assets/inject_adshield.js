@@ -2440,6 +2440,119 @@
         runInitialScrub();
     }
 
+    // =========================================================================
+    // 1B. PLAY-STORE-SAFE COSMETIC GLASS & EDGE-TO-EDGE POLISH FOR YOUTUBE MOBILE
+    // Pure layout/backdrop styling only (zero player/ad/stream tampering).
+    // =========================================================================
+    (function installYouTubeGlassPolish() {
+        try {
+            if (!isYouTube || window.self !== window.top) return;
+
+            function syncYtColorSchemeClass() {
+                try {
+                    var html = document.documentElement;
+                    if (!html) return;
+                    var isDark = html.hasAttribute('dark') ||
+                        html.hasAttribute('darker-dark-theme') ||
+                        html.getAttribute('dark') === 'true';
+                    if (!isDark && document.body) {
+                        var bg = getComputedStyle(document.body).backgroundColor || '';
+                        var m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+                        if (m) {
+                            var lum = 0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10);
+                            isDark = lum < 128;
+                        }
+                    }
+                    html.classList.toggle('fokk-yt-dark', isDark);
+                    html.classList.toggle('fokk-yt-light', !isDark);
+                } catch (_) {}
+            }
+
+            function injectGlassStylesheet() {
+                if (document.getElementById('__fokk_yt_glass_ui')) return;
+                var style = document.createElement('style');
+                style.id = '__fokk_yt_glass_ui';
+                style.textContent =
+                    'html.fokk-yt-dark ytm-mobile-topbar-renderer,' +
+                    'html.fokk-yt-dark .mobile-topbar-header,' +
+                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-dark .chip-bar-container,' +
+                    'html.fokk-yt-dark ytm-chip-cloud-renderer.sticky {' +
+                    '  background-color: rgba(15, 15, 15, 0.72) !important;' +
+                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer {' +
+                    '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark ytm-chip-cloud-chip-renderer .chip-container {' +
+                    '  backdrop-filter: blur(12px) !important;' +
+                    '  -webkit-backdrop-filter: blur(12px) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark ytm-pivot-bar-renderer {' +
+                    '  background-color: rgba(15, 15, 15, 0.78) !important;' +
+                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-mobile-topbar-renderer,' +
+                    'html.fokk-yt-light .mobile-topbar-header,' +
+                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
+                    'html.fokk-yt-light .chip-bar-container,' +
+                    'html.fokk-yt-light ytm-chip-cloud-renderer.sticky {' +
+                    '  background-color: rgba(255, 255, 255, 0.78) !important;' +
+                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer {' +
+                    '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-pivot-bar-renderer {' +
+                    '  background-color: rgba(255, 255, 255, 0.84) !important;' +
+                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  border-top: 0.5px solid rgba(15, 23, 42, 0.09) !important;' +
+                    '}' +
+                    'html ytm-pivot-bar-renderer {' +
+                    '  box-sizing: border-box !important;' +
+                    '  bottom: 0 !important;' +
+                    '  height: calc(48px + var(--fokk-safe-bottom, 0px)) !important;' +
+                    '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;' +
+                    '  transform: translateY(0) !important;' +
+                    '  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.18s ease, padding-bottom 0.18s ease !important;' +
+                    '  will-change: transform !important;' +
+                    '}' +
+                    'html.fokk-bottom-dock-on ytm-pivot-bar-renderer {' +
+                    '  height: 48px !important;' +
+                    '  padding-bottom: 0px !important;' +
+                    '  transform: translateY(calc(-1 * (var(--fokk-safe-bottom, 0px) + var(--fokk-dock-offset, 64px)))) !important;' +
+                    '}' +
+                    'ytm-app, body {' +
+                    '  scroll-padding-bottom: calc(96px + var(--fokk-safe-bottom, 0px)) !important;' +
+                    '}';
+                (document.head || document.documentElement).appendChild(style);
+            }
+
+            syncYtColorSchemeClass();
+            injectGlassStylesheet();
+
+            var obs = new MutationObserver(function(mutations) {
+                for (var i = 0; i < mutations.length; i++) {
+                    if (mutations[i].attributeName === 'dark' || mutations[i].attributeName === 'darker-dark-theme') {
+                        syncYtColorSchemeClass();
+                        break;
+                    }
+                }
+            });
+            obs.observe(document.documentElement, { attributes: true, attributeFilter: ['dark', 'darker-dark-theme'] });
+
+            document.addEventListener('DOMContentLoaded', function() {
+                syncYtColorSchemeClass();
+                injectGlassStylesheet();
+            }, { once: true });
+        } catch (_) {}
+    })();
+
     // Respect standard browser Page Visibility API so protected media & tabs behave natively.
 
     // =========================================================================

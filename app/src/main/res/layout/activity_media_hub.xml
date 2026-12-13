@@ -99,12 +99,12 @@
         <LinearLayout
             android:id="@+id/layoutFindInPage"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="50dp"
             android:layout_gravity="top"
             android:layout_marginHorizontal="12dp"
-            android:layout_marginTop="36dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_ai_pill"
-            android:elevation="10dp"
+            android:elevation="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="12dp"
@@ -227,14 +227,27 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Modern Cyber Floating Command Input Bar -->
+    <!-- Seamless Status Bar Tint Scrim for Edge-to-Edge External Webpages -->
+    <View
+        android:id="@+id/statusBarScrim"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_alignParentTop="true"
+        android:background="@color/background_dark"
+        android:visibility="gone" />
+
+    <!-- Translucent Frosted Floating Command Dock -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="52dp"
         android:layout_alignParentBottom="true"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="8dp"
         android:background="@drawable/bg_docked_command_bar_bottom"
-        android:elevation="14dp"
+        android:clipToOutline="true"
+        android:elevation="16dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
@@ -297,7 +310,7 @@
                 android:maxLines="1"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#94A3B8"
-                android:textSize="14.5sp" />
+                android:textSize="14sp" />
 
             <ImageButton
                 android:id="@+id/btnPaywallMirror"

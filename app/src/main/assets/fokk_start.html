@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>ondwave</title>
     <style>
         :root {
@@ -5040,6 +5040,136 @@
             color: var(--text-secondary);
         }
 
+        /* =========================================================================
+           EDGE-TO-EDGE FULLSCREEN & ACRYLIC GLASS STUDIO UPGRADE
+           ========================================================================= */
+        :root {
+            --fokk-safe-top: env(safe-area-inset-top, 0px);
+            --fokk-safe-bottom: env(safe-area-inset-bottom, 0px);
+            --fokk-ime-bottom: 0px;
+        }
+
+        html, body {
+            min-height: 100%;
+            min-height: 100dvh;
+        }
+
+        body {
+            padding: calc(6px + var(--fokk-safe-top, 0px)) 16px calc(16px + var(--fokk-safe-bottom, 0px)) 16px !important;
+        }
+
+        .hero-top-bar {
+            margin-top: 6px !important;
+            margin-bottom: 14px !important;
+            padding: 2px 2px !important;
+        }
+
+        .hero-privacy-btn,
+        .hero-livepulse-btn {
+            background: rgba(14, 21, 35, 0.56) !important;
+            backdrop-filter: blur(22px) saturate(180%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+        }
+
+        body.light-theme .hero-privacy-btn,
+        body.light-theme .hero-livepulse-btn {
+            background: rgba(255, 255, 255, 0.72) !important;
+            backdrop-filter: blur(22px) saturate(180%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+            border: 1px solid rgba(15, 23, 42, 0.10) !important;
+            box-shadow: 0 8px 22px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+        }
+
+        body.incognito-stealth-mode .hero-privacy-btn,
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn,
+        .hero-privacy-btn.ghost-mode-active {
+            background: rgba(168, 85, 247, 0.85) !important;
+            border: 1px solid rgba(233, 213, 255, 0.35) !important;
+            box-shadow: 0 6px 20px rgba(168, 85, 247, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28) !important;
+        }
+
+        .start-command-card {
+            background: rgba(13, 20, 34, 0.64) !important;
+            backdrop-filter: blur(28px) saturate(185%) !important;
+            -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.18) !important;
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+        }
+
+        .start-command-card.expanded,
+        .start-command-card:focus-within {
+            background: rgba(16, 23, 38, 0.84) !important;
+            border-color: rgba(255, 255, 255, 0.28) !important;
+            box-shadow: 0 14px 38px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+        }
+
+        body.light-theme .start-command-card {
+            background: rgba(255, 255, 255, 0.78) !important;
+            backdrop-filter: blur(28px) saturate(185%) !important;
+            -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
+            border: 1px solid rgba(15, 23, 42, 0.10) !important;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
+        }
+
+        body.incognito-stealth-mode .start-command-card,
+        body.light-theme.incognito-stealth-mode .start-command-card {
+            background: rgba(22, 11, 34, 0.76) !important;
+            border: 1px solid rgba(168, 85, 247, 0.34) !important;
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(233, 213, 255, 0.16) !important;
+        }
+
+        .command-card-container:has(.start-command-card.typing-active) {
+            padding: calc(14px + var(--fokk-safe-top, 0px)) 14px calc(14px + max(var(--fokk-safe-bottom, 0px), var(--fokk-ime-bottom, 0px))) 14px !important;
+        }
+
+        .home-essential {
+            background: rgba(15, 22, 36, 0.56) !important;
+            backdrop-filter: blur(22px) saturate(180%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+        }
+
+        body.light-theme .home-essential {
+            background: rgba(255, 255, 255, 0.76) !important;
+            border: 1px solid rgba(15, 23, 42, 0.09) !important;
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+        }
+
+        .dial-icon-box {
+            background: rgba(14, 21, 35, 0.62) !important;
+            backdrop-filter: blur(24px) saturate(180%) !important;
+            -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+        }
+
+        body.light-theme .dial-icon-box {
+            background: rgba(255, 255, 255, 0.78) !important;
+            border: 1px solid rgba(15, 23, 42, 0.08) !important;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+        }
+
+        .shortcuts-manage-row {
+            background: rgba(14, 21, 35, 0.48) !important;
+            backdrop-filter: blur(18px) saturate(170%) !important;
+            -webkit-backdrop-filter: blur(18px) saturate(170%) !important;
+            border: 1px solid rgba(255, 255, 255, 0.15) !important;
+        }
+
+        body.light-theme .shortcuts-manage-row {
+            background: rgba(255, 255, 255, 0.72) !important;
+            border: 1px solid rgba(15, 23, 42, 0.10) !important;
+        }
+
+        .live-sports-card,
+        .live-news-home-card {
+            backdrop-filter: blur(22px) saturate(175%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(175%) !important;
+        }
+
     </style>
     <script>
         // =========================================================================
@@ -5211,6 +5341,22 @@
                 }
             };
             window._fokkAction = _fokkAction;
+            window.__fokkApplySafeInsets = function(topDp, bottomDp, imeDp) {
+                try {
+                    var root = document.documentElement;
+                    if (!root || !root.style) return;
+                    if (typeof topDp === 'number') root.style.setProperty('--fokk-safe-top', Math.max(0, topDp) + 'px');
+                    if (typeof bottomDp === 'number') root.style.setProperty('--fokk-safe-bottom', Math.max(0, bottomDp) + 'px');
+                    if (typeof imeDp === 'number') root.style.setProperty('--fokk-ime-bottom', Math.max(0, imeDp) + 'px');
+                } catch (_) {}
+            };
+            try {
+                if (window.FokkShieldBridge) {
+                    var st = typeof window.FokkShieldBridge.getSafeTopDp === 'function' ? window.FokkShieldBridge.getSafeTopDp() : 0;
+                    var sb = typeof window.FokkShieldBridge.getSafeBottomDp === 'function' ? window.FokkShieldBridge.getSafeBottomDp() : 0;
+                    if (st > 0 || sb > 0) window.__fokkApplySafeInsets(st, sb, 0);
+                }
+            } catch (_) {}
         })();
     </script>
 </head>
