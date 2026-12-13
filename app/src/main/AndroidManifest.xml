@@ -51,6 +51,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
             android:hardwareAccelerated="true"
             android:supportsPictureInPicture="true">
             <intent-filter>
@@ -78,6 +79,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize"
             android:hardwareAccelerated="true"
             android:supportsPictureInPicture="true" />
 
