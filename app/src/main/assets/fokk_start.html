@@ -5060,9 +5060,14 @@
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
             var _lastMenuTriggerAt = 0;
-            window.addEventListener('pageshow', function() { _lastMenuTriggerAt = 0; });
-            window.addEventListener('focus', function() { _lastMenuTriggerAt = 0; });
-            document.addEventListener('visibilitychange', function() { if (!document.hidden) _lastMenuTriggerAt = 0; });
+            var _menuRequestPending = false;
+            function _resetMenuRequest() { _lastMenuTriggerAt = 0; _menuRequestPending = false; }
+            window.addEventListener('pageshow', _resetMenuRequest);
+            window.addEventListener('focus', _resetMenuRequest);
+            window.addEventListener('blur', _resetMenuRequest);
+            document.addEventListener('visibilitychange', function() { if (!document.hidden) _resetMenuRequest(); });
+            // Native calls this the moment the browser menu sheet closes, so the next tap opens it again.
+            window.__fokkMenuClosed = _resetMenuRequest;
 
             window.__fokkDismissHomeActiveState = function() {
                 try {
@@ -5104,8 +5109,12 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                if (now - _lastMenuTriggerAt < 320) return;
+                // Drop only a duplicate of the same tap (touchend then click). A new tap after the sheet
+                // closed must always pass, otherwise the menu looks dead right after it is closed.
+                if (_menuRequestPending && now - _lastMenuTriggerAt < 400) return;
+                _menuRequestPending = true;
                 _lastMenuTriggerAt = now;
+                setTimeout(_resetMenuRequest, 1200);
                 _vibe(15);
                 var engPop = document.getElementById('engineDropdownPopover');
                 if (engPop) engPop.classList.remove('active');
@@ -5119,40 +5128,45 @@
 
             // Reliable tap handler for both 3-dots button and 3rd home-essential menu button (even right after closing a BottomSheetDialog)
             (function() {
-                var sx = 0, sy = 0, trackingBtn = null;
+                var sx = 0, sy = 0, trackingBtn = null, trackingAt = 0, watchdog = 0;
                 function findMenuBtn(target) {
                     if (!target || !target.closest) return null;
                     return target.closest('#commandMenuBtn, #homeMenuEssentialBtn');
+                }
+                function clearTrack() {
+                    trackingBtn = null;
+                    if (watchdog) { clearTimeout(watchdog); watchdog = 0; }
                 }
                 document.addEventListener('touchstart', function(e) {
                     var btn = findMenuBtn(e.target);
                     if (btn && e.touches && e.touches[0]) {
                         trackingBtn = btn;
+                        trackingAt = Date.now();
                         sx = e.touches[0].clientX;
                         sy = e.touches[0].clientY;
+                        if (watchdog) clearTimeout(watchdog);
+                        // Never keep a stale button: a missed touchend must not fire on a later tap.
+                        watchdog = setTimeout(clearTrack, 900);
                     } else {
-                        trackingBtn = null;
+                        clearTrack();
                     }
                 }, { passive: true, capture: true });
                 document.addEventListener('touchmove', function(e) {
                     if (!trackingBtn || !e.touches || !e.touches[0]) return;
                     if (Math.abs(e.touches[0].clientX - sx) > 28 || Math.abs(e.touches[0].clientY - sy) > 28) {
-                        trackingBtn = null;
+                        clearTrack();
                     }
                 }, { passive: true, capture: true });
-                document.addEventListener('touchcancel', function() {
-                    trackingBtn = null;
-                }, { passive: true, capture: true });
+                document.addEventListener('touchcancel', clearTrack, { passive: true, capture: true });
                 document.addEventListener('touchend', function(e) {
                     var btn = trackingBtn;
-                    trackingBtn = null;
-                    if (!btn) return;
+                    var fresh = btn && (Date.now() - trackingAt) < 900;
+                    clearTrack();
+                    if (!fresh) return;
                     var endBtn = findMenuBtn(e.target) || btn;
-                    if (endBtn) {
-                        if (e.cancelable) e.preventDefault();
-                        window.toggleCommandMenu(e);
-                    }
-                }, { passive: false, capture: true });
+                    // No preventDefault: the normal click also fires, and toggleCommandMenu drops the copy.
+                    if (endBtn) window.toggleCommandMenu(e);
+                }, { passive: true, capture: true });
             })();
 
             window.triggerTabsAction = function() {
