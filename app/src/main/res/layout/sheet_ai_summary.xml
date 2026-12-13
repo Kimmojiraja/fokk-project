@@ -1425,6 +1425,23 @@
             android:orientation="vertical"
             android:visibility="gone">
 
+            <!-- Thin bar that shows the current question while the answer is scrolled -->
+            <TextView
+                android:id="@+id/textAiStickyQuestion"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="#0B111C"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingStart="16dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="6dp"
+                android:textColor="#94A3B8"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <!-- Scrollable Chat Messages Area -->
             <androidx.core.widget.NestedScrollView
                 android:id="@+id/scrollAiChatResponses"

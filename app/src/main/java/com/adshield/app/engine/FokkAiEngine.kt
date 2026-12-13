@@ -615,6 +615,10 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?<!\*)\*"([^"\n]{1,420}?)"\*(?!\*)"""), "*$1*")
         s = s.replace(Regex("""(?m)^\s*"{2,3}\s*$"""), "")
         s = s.replace("\"\"\"", "\"")
+        // Normalize leaked triple-asterisk emphasis ("***Title***") to clean bold
+        s = s.replace(Regex("""\*{3,}([^*\n]{1,120}?)\*{3,}"""), "**$1**")
+        s = s.replace(Regex("""(?m)^[ \t]*\*{2,}[ \t]*$"""), "")
+        s = s.replace(Regex("""(?<=[\p{L}\p{N})\]])\*{3,}"""), "")
         s = s.replace(Regex("""\bPage\s+Content\b\.?"""), "")
         s = s.replace(Regex("""(?im)^\s*(?:\*{0,2}|#{1,4}\s*)(?:Confirmed|Partially Confirmed|Unverified|Refuted|Verdict|Status)\s*:\s*(?:\*{0,2}|Reported Claim\s*/\s*Speculation\s*\n+)?"""), "")
         s = s.replace(Regex("""(?i)([.!?])\s+(?:YouTube video description|Official YouTube description|Retrieved sources?)\s*$"""), "$1")
@@ -1156,7 +1160,8 @@ object FokkAiEngine {
             } else {
                 append("- Citations: Place inline `[1]`, `[2]` cleanly right before/with sentence-ending punctuation (no space before `.`, e.g. `...in 2015[1].` or `...in 2015 [1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
             }
-            append("- Typography: ZERO emojis; bold only `###` headings, table headers, and short `Label:` lead-ins (use `*Title*` italics sparingly where helpful, never quote-spam every word). End non-trivial ambiguity with one concise **Bottom Line** sentence.\n")
+            append("- Rich, concrete detail: every section must earn its place with specific names, dates, numbers, ratings, runtime, cast, or trade-offs. No vague lines like 'it is popular' without evidence.\n")
+            append("- Typography: ZERO emojis; bold only `###` headings, table headers, and short `Label:` lead-ins (use `*Title*` italics sparingly where helpful, never quote-spam every word). Never emit `***triple asterisks***` or stray `**` markers. End non-trivial ambiguity with one concise **Bottom Line** sentence.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` (zero `[brackets]`).")
         }
 
