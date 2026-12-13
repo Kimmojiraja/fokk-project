@@ -288,6 +288,20 @@ object FokkSearchAggregator {
             d.contains("indiewire.com") -> "IndieWire"
             d.contains("gamespot.com") -> "GameSpot"
             d.contains("metacritic.com") -> "Metacritic"
+            d.contains("goal.com") -> "Goal.com"
+            d.contains("espncricinfo.com") -> "ESPNcricinfo"
+            d.contains("espn.com") -> "ESPN"
+            d.contains("cricbuzz.com") -> "Cricbuzz"
+            d.contains("forbes.com") -> "Forbes"
+            d.contains("time.com") -> "TIME"
+            d.contains("people.com") -> "People"
+            d.contains("azlyrics.com") -> "AZLyrics"
+            d.contains("djmag.com") -> "DJ Mag"
+            d.contains("bleacherreport.com") -> "Bleacher Report"
+            d.contains("transfermarkt.") -> "Transfermarkt"
+            d.contains("themoviedb.org") -> "TMDB"
+            d.contains("letterboxd.com") -> "Letterboxd"
+            d.contains("goodreads.com") -> "Goodreads"
             d.contains("yahoo.com") -> "Yahoo News"
             else -> {
                 val parts = d.split(".")
@@ -605,19 +619,29 @@ object FokkSearchAggregator {
 
     fun extractComparisonEntities(query: String): List<String> {
         val clean = query
+            .replace(Regex("""[*_`"]"""), "")
+            .replace(
+                Regex("""\b([A-Z][\p{L}'’\-]{2,})['’]s\s+(?:previous|earlier|older|other|prior|last)\s+(?:epics?|films?|movies?|works?|projects?|albums?|books?|novels?|games?|shows?|series|entries)\b""", RegexOption.IGNORE_CASE),
+                " "
+            )
             .replace(Regex("""['’]s\b"""), "")
             .replace(Regex("""[?!.,;()]+"""), " ")
         val stopWords = setOf(
             "How", "What", "Which", "Who", "Why", "When", "Where", "Does", "Do", "Did", "Is", "Are",
+            "Can", "Could", "Would", "Should", "Ok", "Ook", "Okay", "Now", "Leave", "Say", "Tell",
             "Compare", "Compared", "Comparison", "Versus", "Current", "Performance", "Statistically",
-            "Stats", "Other", "Like", "Premier", "League", "Wingers", "Players", "Between", "The",
-            "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From", "Better", "Best"
+            "Stats", "Other", "Like", "Premier", "League", "Wingers", "Players", "Between",
+            "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From", "Better", "Best",
+            "Previous", "Earlier", "Older", "Epic", "Epics", "Story", "Parts", "Part"
         )
         val entities = mutableListOf<String>()
-        val nameRegex = Regex("""\b([A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,2})\b""")
+        val nameRegex = Regex("""\b((?:The\s+)?[A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|of|the|and|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,3})\b""")
         for (m in nameRegex.findAll(clean)) {
-            val candidate = m.groupValues[1].trim()
-            val words = candidate.split(Regex("""\s+""")).filter { !stopWords.contains(it) }
+            val rawCand = m.groupValues[1].trim()
+            val words = rawCand.split(Regex("""\s+""")).toMutableList()
+            while (words.isNotEmpty() && stopWords.contains(words.first())) words.removeAt(0)
+            while (words.isNotEmpty() && (stopWords.contains(words.last()) || words.last().equals("The", true))) words.removeAt(words.lastIndex)
+            if (words.size == 1 && words.first().equals("The", true)) continue
             val cleaned = words.joinToString(" ").trim()
             if (cleaned.length >= 3 && !entities.any { it.equals(cleaned, ignoreCase = true) }) {
                 entities.add(cleaned)
@@ -631,12 +655,21 @@ object FokkSearchAggregator {
         val q = rawQuery.trim()
         if (q.isBlank()) return emptyList()
 
-        // 1. Strip conversational preamble/fillers
-        val conversationalPrefix = Regex(
-            """^(?:(?:please\s+)?(?:can\s+you\s+)?(?:tell\s+me|show\s+me|explain|what\s+is\s+(?:that|this)|what\s+about|do\s+you\s+know\s+about)|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that))\s+""",
+        // 1. Strip conversational dismissals, acknowledgments, and polite wrappers
+        val resetClause = Regex(
+            """^(?:(?:ok+|okay|alright|got it|sure|right|fine|cool|nice|hmm+|uh+|ah+|oh+|well|so|btw|anyway|actually|thanks|ty|yep|yup|nah)\b[.,!\s]*|(?:leave|forget|skip|ignore|drop)\s+(?:that|this|it|the\s+(?:last|previous)\s+one)\b[.,!\s]*|move\s+on\b[.,!\s]*|(?:now|then)\b[.,!\s]+)""",
             RegexOption.IGNORE_CASE
         )
-        val cleaned = q.replace(conversationalPrefix, "").trim()
+        var cleanedStage = q.replace(Regex("""[*_`"]"""), "")
+        repeat(4) {
+            val next = cleanedStage.replace(resetClause, "").trim()
+            if (next.isNotBlank() && next != cleanedStage) cleanedStage = next
+        }
+        val conversationalPrefix = Regex(
+            """^(?:(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:say|tell\s+me|explain|show\s+me|give\s+me|share)\s+|(?:please\s+)?(?:say|tell\s+me|show\s+me|explain|what\s+is\s+(?:that|this)|what\s+about|do\s+you\s+know\s+about)\s+|(?:i\s+(?:want\s+to\s+know|saw|heard|read)\s+(?:that\s+)?)|(?:is\s+it\s+true\s+that)\s+)""",
+            RegexOption.IGNORE_CASE
+        )
+        val cleaned = cleanedStage.replace(conversationalPrefix, "").trim().ifBlank { q }
 
         val variants = mutableListOf<String>()
 
@@ -829,7 +862,10 @@ object FokkSearchAggregator {
             "exact", "before", "after", "during", "until", "since", "prior", "previous",
             "run", "streak", "record", "stat", "stats", "count", "total", "number",
             "many", "much", "far", "long", "high", "low", "real", "actual", "full",
-            "complete", "compare", "comparison", "season", "campaign",
+            "complete", "compare", "compared", "comparison", "season", "campaign",
+            "ook", "ok", "okay", "leave", "forget", "skip", "say", "tell", "now", "actually",
+            "part", "parts", "story", "plot", "ending", "mean", "meaning", "tough", "tougher",
+            "harder", "easier", "better", "worse", "previous", "earlier", "difference", "between",
             "2023", "2024", "2025", "2026", "2027"
         )
         val coreKeywords = topicKeywords.filter { kw ->
@@ -2573,18 +2609,32 @@ object FokkSearchAggregator {
     suspend fun fetchVisualEvidence(
         entities: List<String>,
         fallbackTitle: String = "",
-        max: Int = 5
+        max: Int = 5,
+        contextHint: String = ""
     ): List<VisualEvidenceItem> = withContext(Dispatchers.IO) {
+        val visualStopWords = setOf(
+            "the", "this", "that", "these", "those", "what", "which", "who", "whom", "where",
+            "when", "why", "how", "yes", "now", "ook", "okay", "leave", "first", "however",
+            "while", "although", "many", "most", "some", "critics", "analysts", "source",
+            "sources", "french", "english", "british", "american", "indian", "spanish", "german",
+            "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb"
+        )
         val queries = entities
-            .map { it.trim() }
-            .filter { it.length in 3..60 }
+            .map { it.replace(Regex("""[*_`"]"""), "").trim() }
+            .filter { cand ->
+                val cl = cand.lowercase(Locale.ROOT)
+                cand.length in 3..60 && !visualStopWords.contains(cl) && !isFunctionalStopWord(cl)
+            }
             .distinctBy { it.lowercase(Locale.ROOT) }
             .take(5)
             .ifEmpty {
                 val cleaned = fallbackTitle
                     .replace(Regex("""[^a-zA-Z0-9\s\-']"""), " ")
                     .split(Regex("\\s+"))
-                    .filter { it.length >= 4 && !isFunctionalStopWord(it) }
+                    .filter { w ->
+                        val wl = w.lowercase(Locale.ROOT)
+                        w.length >= 4 && !visualStopWords.contains(wl) && !isFunctionalStopWord(wl)
+                    }
                     .take(4)
                     .joinToString(" ")
                 if (cleaned.isNotBlank()) listOf(cleaned) else emptyList()
@@ -2592,9 +2642,16 @@ object FokkSearchAggregator {
 
         if (queries.isEmpty()) return@withContext emptyList()
 
+        val normalizedHint = contextHint.trim().lowercase(Locale.ROOT)
         coroutineScope {
             val deferreds = queries.map { q ->
-                async { fetchSingleWikipediaVisual(q) }
+                val searchQ = if (normalizedHint.isNotBlank() && !q.lowercase(Locale.ROOT).contains(normalizedHint)) {
+                    "$q $normalizedHint"
+                } else q
+                async {
+                    val items = fetchSingleWikipediaVisual(searchQ, contextHint = normalizedHint)
+                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, contextHint = normalizedHint) else items
+                }
             }
             val seenImages = mutableSetOf<String>()
             val seenTitles = mutableSetOf<String>()
@@ -2614,28 +2671,39 @@ object FokkSearchAggregator {
         }
     }
 
-    private fun fetchSingleWikipediaVisual(query: String): List<VisualEvidenceItem> {
+    private fun fetchSingleWikipediaVisual(query: String, contextHint: String = ""): List<VisualEvidenceItem> {
         val results = mutableListOf<VisualEvidenceItem>()
         var conn: HttpURLConnection? = null
         try {
             val encoded = Uri.encode(query)
-            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=2&prop=pageimages|description&piprop=thumbnail&pithumbsize=480&format=json"
+            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
+                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val text = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
                 val pages = JSONObject(text).optJSONObject("query")?.optJSONObject("pages") ?: return results
+                val sortedPages = mutableListOf<JSONObject>()
                 val keys = pages.keys()
                 while (keys.hasNext()) {
-                    val page = pages.optJSONObject(keys.next()) ?: continue
+                    pages.optJSONObject(keys.next())?.let { sortedPages.add(it) }
+                }
+                sortedPages.sortBy { it.optInt("index", 99) }
+                val wantsFilmOrSeries = contextHint.contains("film") || contextHint.contains("movie") || contextHint.contains("series")
+                for (page in sortedPages) {
                     val title = page.optString("title", "").trim()
                     val desc = page.optString("description", "").trim()
                     val thumb = page.optJSONObject("thumbnail")?.optString("source", "").orEmpty().trim()
+                    val lowerTitle = title.lowercase(Locale.ROOT)
                     val lowerThumb = thumb.lowercase(Locale.ROOT)
                     val lowerDesc = desc.lowercase(Locale.ROOT)
+                    val wrongSense = (wantsFilmOrSeries && (lowerDesc.contains("epic poem") || lowerDesc.contains("ancient greek") || lowerDesc.contains("poem attributed"))) ||
+                        lowerDesc.contains("definite article") ||
+                        lowerDesc.contains("english determiner") ||
+                        lowerDesc.contains("letter of the") ||
+                        lowerTitle in setOf("the", "a", "an")
                     val isGenericIconOrDisambig =
                         lowerThumb.endsWith(".svg") ||
                         lowerThumb.contains("flag_of_") ||
@@ -2658,7 +2726,7 @@ object FokkSearchAggregator {
                         lowerDesc == "literary genre" ||
                         lowerDesc == "music genre" ||
                         lowerDesc == "category of creative works"
-                    if (title.isNotBlank() && thumb.startsWith("http") && !isGenericIconOrDisambig) {
+                    if (title.isNotBlank() && thumb.startsWith("http") && !wrongSense && !isGenericIconOrDisambig) {
                         val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
                         results.add(
                             VisualEvidenceItem(

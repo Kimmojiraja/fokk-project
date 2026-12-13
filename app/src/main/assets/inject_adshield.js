@@ -69,7 +69,7 @@
     const isYouTube = hostIs('youtube.com') || hostIs('youtu.be') || currentHost.endsWith('.youtube.com');
 
     // Nested HTML scroll detector: prevents SwipeRefreshLayout from hijacking scrolls inside
-    // playlists, comment panes, drawers and dialogs. Re-checks on every move, not just on touch start.
+    // playlists, Mix queues, comment panes, drawers, shadow roots, and dialogs.
     try {
         if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setInnerScrollActive === 'function') {
             let lastNested = null;
@@ -78,40 +78,55 @@
                 lastNested = active;
                 try { window.FokkShieldBridge.setInnerScrollActive(active); } catch (_) {}
             };
-            const isNestedScrolling = function(target) {
+            const checkNodeNested = function(el) {
+                if (!el || el === document || el === window || el === document.body || el === document.documentElement) return false;
+                const tag = (el.tagName || '').toLowerCase();
+                const id = (el.id || '').toLowerCase();
+                if (tag === 'ytm-playlist-panel-renderer' || tag === 'ytd-playlist-panel-renderer' ||
+                    tag === 'ytm-engagement-panel-section-list-renderer' || tag === 'ytd-engagement-panel-section-list-renderer' ||
+                    tag === 'ytd-comments' || tag === 'ytm-comment-section-renderer' ||
+                    tag === 'ytm-section-list-renderer' || id === 'playlist' || id === 'comments' || id === 'panels' ||
+                    (el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true'))) {
+                    return true;
+                }
+                if (el.scrollHeight > el.clientHeight + 2) {
+                    const ov = window.getComputedStyle(el).overflowY;
+                    if (ov === 'auto' || ov === 'scroll' || ov === 'overlay' || el.scrollTop > 0) return true;
+                }
+                return false;
+            };
+            const isNestedScrolling = function(eventOrTarget) {
                 try {
                     const pageScrolled = (window.scrollY || 0) > 2 ||
                         (document.documentElement && document.documentElement.scrollTop > 2) ||
                         (document.body && document.body.scrollTop > 2);
                     if (pageScrolled) return true;
-                    let el = target;
+                    if (eventOrTarget && typeof eventOrTarget.composedPath === 'function') {
+                        const path = eventOrTarget.composedPath();
+                        for (let i = 0; i < path.length; i++) {
+                            if (checkNodeNested(path[i])) return true;
+                        }
+                        return false;
+                    }
+                    let el = eventOrTarget;
                     while (el && el !== document.body && el !== document.documentElement) {
-                        const tag = (el.tagName || '').toLowerCase();
-                        if (tag === 'ytm-playlist-panel-renderer' || tag === 'ytm-engagement-panel-section-list-renderer' ||
-                            tag === 'ytd-comments' || tag === 'ytm-comment-section-renderer' ||
-                            el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true')) {
-                            return true;
-                        }
-                        if (el.scrollHeight > el.clientHeight + 2) {
-                            const ov = window.getComputedStyle(el).overflowY;
-                            if (ov === 'auto' || ov === 'scroll' || el.scrollTop > 0) return true;
-                        }
+                        if (checkNodeNested(el)) return true;
                         el = el.parentElement;
                     }
                 } catch (_) {}
                 return false;
             };
             document.addEventListener('touchstart', function(e) {
-                pushScrollState(isNestedScrolling(e.target));
+                pushScrollState(isNestedScrolling(e));
             }, { capture: true, passive: true });
             document.addEventListener('touchmove', function(e) {
-                pushScrollState(isNestedScrolling(e.target));
+                pushScrollState(isNestedScrolling(e));
             }, { capture: true, passive: true });
             document.addEventListener('scroll', function(e) {
                 pushScrollState(isNestedScrolling(e.target === document ? null : e.target));
             }, { capture: true, passive: true });
             window.addEventListener('touchend', function() {
-                setTimeout(function() { pushScrollState(isNestedScrolling(null)); }, 180);
+                setTimeout(function() { pushScrollState(isNestedScrolling(null)); }, 220);
             }, { passive: true });
             const resetScrollState = function() {
                 lastNested = null;
@@ -1164,10 +1179,46 @@
         ytd-primetime-promo-renderer,
         ytd-merch-shelf-renderer,
         ytd-companion-slot-renderer,
+        ytm-companion-slot-renderer,
+        ytd-action-companion-ad-renderer,
+        ytm-ad-overlay-slot-renderer,
+        ytm-in-feed-ad-layout-renderer,
+        ytm-statement-banner-renderer,
+        ad-slot-renderer,
+        yt-mealbar-promo-renderer,
+        ytd-enforcement-message-view-model,
         #masthead-ad,
         #player-ads,
         .ytp-ad-overlay-container,
         ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+
+        /* Instant Black Ad Veil: hides 1-2s sponsored pre-roll/mid-roll visuals & Hostinger/advertiser cards while skipped */
+        .html5-video-player.ad-showing video,
+        .html5-video-player.ad-interrupting video {
+            opacity: 0 !important;
+            visibility: hidden !important;
+        }
+        .html5-video-player.ad-showing > *:not(.html5-video-container),
+        .html5-video-player.ad-interrupting > *:not(.html5-video-container),
+        .html5-video-player.ad-showing .ytp-ad-player-overlay,
+        .html5-video-player.ad-showing .ytp-ad-player-overlay-layout,
+        .html5-video-player.ad-showing .ytp-ad-module,
+        .html5-video-player.ad-showing .ytp-ad-action-interstitial,
+        .html5-video-player.ad-showing .ytp-ad-visit-advertiser-button,
+        .html5-video-player.ad-showing .ytp-ad-survey,
+        .html5-video-player.ad-showing [class*="ytp-ad"],
+        .html5-video-player.ad-showing ytm-custom-control .ytp-ad-preview-container,
+        .html5-video-player.ad-interrupting .ytp-ad-player-overlay,
+        .html5-video-player.ad-interrupting .ytp-ad-player-overlay-layout,
+        .html5-video-player.ad-interrupting .ytp-ad-module,
+        .html5-video-player.ad-interrupting [class*="ytp-ad"] {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+        .html5-video-player.ad-showing,
+        .html5-video-player.ad-interrupting {
+            background: #000000 !important;
+        }
 
         /* YouTube Mobile Topbar Open App Button & Promos */
         ytm-open-app-button,
@@ -1276,8 +1327,11 @@
            plain ad-slot selectors above. */
         ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer) { display: none !important; }
         ytm-item-section-renderer:has(ytm-ad-slot-renderer) { display: none !important; }
+        ytm-item-section-renderer:has(ad-slot-renderer) { display: none !important; }
+        ytm-item-section-renderer:has(ytm-in-feed-ad-layout-renderer) { display: none !important; }
         ytm-item-section-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
         ytm-video-with-context-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
+        ytm-video-with-context-renderer:has(.badge-style-type-ad) { display: none !important; }
         ytd-rich-item-renderer:has(ytd-ad-slot-renderer) { display: none !important; }
         ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer) { display: none !important; }
         ytd-rich-item-renderer:has(ytd-promoted-video-renderer) { display: none !important; }
@@ -1290,6 +1344,9 @@
         ytd-rich-section-renderer:has(ytd-statement-banner-renderer) { display: none !important; }
         ytd-rich-section-renderer:has(ytd-banner-promo-renderer) { display: none !important; }
         ytd-rich-section-renderer:has(ytd-primetime-promo-renderer) { display: none !important; }
+        ytd-popup-container:has(yt-mealbar-promo-renderer) { display: none !important; }
+        tp-yt-paper-dialog:has(yt-mealbar-promo-renderer) { display: none !important; }
+        tp-yt-paper-dialog:has(ytd-enforcement-message-view-model) { display: none !important; }
     `;
 
     function injectCosmetics() {
@@ -1389,10 +1446,10 @@
 
         // 1. Direct YouTube ad containers (cosmetic only)
         document.querySelectorAll(
-            'ytd-ad-slot-renderer, ytm-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ' +
+            'ytd-ad-slot-renderer, ytm-ad-slot-renderer, ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytm-in-feed-ad-layout-renderer, ' +
             'ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-web-renderer, ' +
             'ytm-promoted-video-renderer, ytm-companion-ad-renderer, ytd-banner-promo-renderer, ' +
-            'ytd-promoted-video-renderer, ytd-statement-banner-renderer, ytd-primetime-promo-renderer, ' +
+            'ytd-promoted-video-renderer, ytd-statement-banner-renderer, ytm-statement-banner-renderer, ytd-primetime-promo-renderer, ' +
             'ytd-merch-shelf-renderer, .ytp-ad-overlay-container, .ytp-ad-text-overlay, .ytp-ad-image-overlay'
         ).forEach(function(el) {
             try {
@@ -1426,67 +1483,113 @@
         }
     }
 
-    // Video ad skipper: jumps any in-stream pre-roll/mid-roll ad to its end and clicks Skip.
-    // It never changes the main stream URL and never leaves the player muted afterwards.
+    // Video ad skipper: immediately mutes & blacks out any in-stream pre-roll/mid-roll ad frame,
+    // clicks Skip / seeks past the ad, and cleanly restores sound as soon as real content starts.
     function skipYouTubeVideoAds() {
         try {
             if (document.hidden) return;
-            const player = document.querySelector('.html5-video-player');
+            const player = document.querySelector('.html5-video-player, #movie_player');
             if (!player) return;
-            const adActive = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
-            if (!adActive) return;
-            const skipBtn = document.querySelector(
-                '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, ' +
-                '.ytp-ad-skip-button-slot button, .ytp-ad-overlay-close-button'
+            const adOverlayPresent = !!player.querySelector(
+                '.ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-preview-container, ' +
+                '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern'
             );
-            if (skipBtn && typeof skipBtn.click === 'function') {
-                try { skipBtn.click(); } catch (_) {}
-            }
+            const adActive = player.classList.contains('ad-showing') ||
+                player.classList.contains('ad-interrupting') ||
+                adOverlayPresent;
             const vid = player.querySelector('video');
-            if (vid && isFinite(vid.duration) && vid.duration > 1.5 && vid.currentTime < vid.duration - 0.6) {
-                try { vid.currentTime = vid.duration - 0.4; } catch (_) {}
+            if (adActive) {
+                window.__fokkWasInAd = true;
+                // Silence any sponsored ad audio immediately
+                if (vid && !vid.muted) {
+                    try { vid.muted = true; } catch (_) {}
+                }
+                const skipButtons = player.querySelectorAll(
+                    '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, ' +
+                    '.ytp-ad-skip-button-slot button, .ytp-ad-skip-button-container button, ' +
+                    'button[id^="skip-button"], button[aria-label*="Skip Ad" i], button[aria-label*="Skip ad" i], ' +
+                    '.ytp-ad-overlay-close-button'
+                );
+                for (let i = 0; i < skipButtons.length; i++) {
+                    if (typeof skipButtons[i].click === 'function') {
+                        try { skipButtons[i].click(); } catch (_) {}
+                    }
+                }
+                if (vid && isFinite(vid.duration) && vid.duration > 0.25 && vid.currentTime < vid.duration - 0.08) {
+                    try { vid.currentTime = vid.duration - 0.04; } catch (_) {}
+                }
+                return;
             }
-            if (vid && vid.muted && !window.__fokkUserMuted) {
-                try {
-                    vid.muted = false;
-                    if (vid.volume < 0.05) vid.volume = 1;
-                } catch (_) {}
+            // Real content is active: restore audio cleanly right after an ad finishes or after page refresh
+            if (vid && !window.__fokkUserMuted) {
+                if (window.__fokkWasInAd) {
+                    window.__fokkWasInAd = false;
+                    try {
+                        vid.muted = false;
+                        if (vid.volume < 0.05) vid.volume = 1;
+                    } catch (_) {}
+                } else if (!vid.paused && vid.muted && vid.currentTime > 0.15) {
+                    try {
+                        vid.muted = false;
+                        if (vid.volume < 0.05) vid.volume = 1;
+                    } catch (_) {}
+                    const unmuteBtn = document.querySelector(
+                        'button.ytp-unmute, .ytp-unmute, button[aria-label*="Tap to unmute" i], button[aria-label*="Unmute" i]'
+                    );
+                    if (unmuteBtn && typeof unmuteBtn.click === 'function') {
+                        try { unmuteBtn.click(); } catch (_) {}
+                    }
+                }
             }
         } catch (_) {}
     }
 
     if (window.location.hostname.includes('youtube.com')) {
         window.__fokkUserMuted = false;
+        window.__fokkWasInAd = false;
         document.addEventListener('click', function(e) {
             try {
-                const btn = e.target && e.target.closest ? e.target.closest('.ytp-mute-button') : null;
+                const btn = e.target && e.target.closest ? e.target.closest(
+                    '.ytp-mute-button, button.ytm-mute-button, button[aria-label*="Mute" i], button[aria-label*="Unmute" i]'
+                ) : null;
                 if (btn) {
                     const label = (btn.getAttribute('aria-label') || btn.getAttribute('data-title-no-tooltip') || '').toLowerCase();
-                    window.__fokkUserMuted = label.indexOf('unmute') === -1;
+                    if (label.includes('unmute')) {
+                        window.__fokkUserMuted = false;
+                    } else if (label.includes('mute')) {
+                        window.__fokkUserMuted = true;
+                    }
                 }
             } catch (_) {}
         }, { capture: true, passive: true });
-        let fokkGestureSeen = false;
-        const markGesture = function() { fokkGestureSeen = true; };
-        window.addEventListener('pointerdown', markGesture, { capture: true, passive: true });
-        window.addEventListener('touchstart', markGesture, { capture: true, passive: true });
-        // Restore sound after a refresh: only when the user never muted and playback is running
-        setInterval(function() {
-            if (document.hidden || !fokkGestureSeen || window.__fokkUserMuted) return;
+
+        // Instant reaction on player class/DOM mutation or video metadata/play transitions
+        let observedPlayerEl = null;
+        let playerClassObserver = null;
+        const bindPlayerAdObserver = function() {
+            const player = document.querySelector('.html5-video-player, #movie_player');
+            if (!player || player === observedPlayerEl) return;
+            observedPlayerEl = player;
+            if (playerClassObserver) {
+                try { playerClassObserver.disconnect(); } catch (_) {}
+            }
             try {
-                const player = document.querySelector('.html5-video-player');
-                if (!player || player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) return;
-                const vid = player.querySelector('video');
-                if (vid && !vid.paused && vid.muted && vid.currentTime > 0.4) {
-                    vid.muted = false;
-                    if (vid.volume < 0.05) vid.volume = 1;
-                }
+                playerClassObserver = new MutationObserver(function() {
+                    if (!document.hidden) skipYouTubeVideoAds();
+                });
+                playerClassObserver.observe(player, {
+                    attributes: true,
+                    attributeFilter: ['class']
+                });
             } catch (_) {}
-        }, 1500);
-        // Remove a new ad card as soon as it is parsed, not on the next timer tick
+            skipYouTubeVideoAds();
+        };
+
         let fokkYtScrubTimer = null;
         try {
             new MutationObserver(function() {
+                bindPlayerAdObserver();
+                if (!document.hidden) skipYouTubeVideoAds();
                 if (fokkYtScrubTimer) return;
                 fokkYtScrubTimer = setTimeout(function() {
                     fokkYtScrubTimer = null;
@@ -1494,16 +1597,41 @@
                 }, 60);
             }).observe(document.documentElement, { childList: true, subtree: true });
         } catch (e) {}
+
+        ['playing', 'loadedmetadata', 'durationchange', 'canplay'].forEach(function(evtName) {
+            window.addEventListener(evtName, function() {
+                if (!document.hidden) {
+                    bindPlayerAdObserver();
+                    skipYouTubeVideoAds();
+                }
+            }, { capture: true, passive: true });
+        });
+
         setInterval(function() {
-            if (!document.hidden) { scrubYouTubeSponsored(); skipYouTubeVideoAds(); }
-        }, 300);
+            if (!document.hidden) {
+                bindPlayerAdObserver();
+                scrubYouTubeSponsored();
+                skipYouTubeVideoAds();
+            }
+        }, 160);
         document.addEventListener('visibilitychange', function() {
-            if (!document.hidden) { scrubYouTubeSponsored(); skipYouTubeVideoAds(); }
+            if (!document.hidden) {
+                bindPlayerAdObserver();
+                scrubYouTubeSponsored();
+                skipYouTubeVideoAds();
+            }
         }, { passive: true });
-        window.addEventListener('yt-navigate-start', scrubYouTubeSponsored, { capture: true, passive: true });
-        window.addEventListener('yt-navigate-finish', scrubYouTubeSponsored, { capture: true, passive: true });
-        window.addEventListener('yt-page-data-updated', scrubYouTubeSponsored, { capture: true, passive: true });
-        window.addEventListener('popstate', scrubYouTubeSponsored, { capture: true, passive: true });
+        const onYtRoute = function() {
+            observedPlayerEl = null;
+            window.__fokkWasInAd = false;
+            scrubYouTubeSponsored();
+            bindPlayerAdObserver();
+            skipYouTubeVideoAds();
+        };
+        window.addEventListener('yt-navigate-start', onYtRoute, { capture: true, passive: true });
+        window.addEventListener('yt-navigate-finish', onYtRoute, { capture: true, passive: true });
+        window.addEventListener('yt-page-data-updated', onYtRoute, { capture: true, passive: true });
+        window.addEventListener('popstate', onYtRoute, { capture: true, passive: true });
     }
 
     // Ad blocking on video/streaming sites uses standard network filtering (shouldInterceptRequest) + cosmetic CSS hiding —
