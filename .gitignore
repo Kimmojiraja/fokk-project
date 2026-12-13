@@ -24,3 +24,6 @@ desktop/fokk_ai_config.json
 __pycache__/
 tor_data/
 
+
+# Wrangler local cache
+.wrangler/

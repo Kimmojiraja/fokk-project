@@ -2355,8 +2355,11 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun setupRefreshControl() {
+        val pullDensity = resources.displayMetrics.density
         binding.swipeRefreshLayout.setColorSchemeColors(Color.parseColor("#00E5FF"))
-        binding.swipeRefreshLayout.setDistanceToTriggerSync((140 * resources.displayMetrics.density).toInt())
+        // Deliberate long pull only: a normal flick-scroll must never reload the page
+        binding.swipeRefreshLayout.setDistanceToTriggerSync((250 * pullDensity).toInt())
+        runCatching { binding.swipeRefreshLayout.setSlingshotDistance((100 * pullDensity).toInt()) }
         binding.swipeRefreshLayout.setOnRefreshListener {
             val wv = activeWebView
             val currentUrl = wv?.url.orEmpty()
@@ -4689,6 +4692,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.cardSuggestions.visibility = View.GONE
             }
             false
+        }
+
+        // Keep pull-to-refresh off while the page itself is scrolled down
+        webView.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (webView === activeWebView) syncRefreshLayoutWithActiveScroll()
         }
 
         val cookieManager = CookieManager.getInstance()
@@ -17409,6 +17417,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .toSet()
 
                 val badgeNoiseWords = setOf(
+                    "series", "shows", "show", "episode", "season", "studio", "network",
                     "entity", "record", "wikipedia", "wikidata", "sources", "source", "image", "images",
                     "photo", "photos", "mean", "fake", "news", "misleading", "misinformation",
                     "disinformation", "hoax", "rumor", "fact", "check", "verify", "popular", "song",
@@ -17556,6 +17565,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     )
                 }
+                parseVersusQuestion(question)?.let { sides ->
+                    container.addView(buildVersusBanner(sides.first, sides.second))
+                }
                 container.addView(visualMediaSlot)
                 val bottomVisualSlot = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -17684,6 +17696,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 var splitBotMarkdown: String? = null
                 var isRevealDone = !animate || cleanAnswerText.split(" ").size <= 8
                 var applyFinalInteractiveAnswerFn: (() -> Unit)? = null
+
+                // Show the finished answer from its first line, not its last line
+                fun scrollToAnswerStart() {
+                    val sv = sheetBinding.scrollAiChatResponses
+                    sv.post {
+                        val anchor = if (container.childCount > 1) container.getChildAt(1) else container
+                        val cLoc = IntArray(2)
+                        anchor.getLocationInWindow(cLoc)
+                        val sLoc = IntArray(2)
+                        sv.getLocationInWindow(sLoc)
+                        val target = (sv.scrollY + (cLoc[1] - sLoc[1]) - (6 * density).toInt()).coerceAtLeast(0)
+                        isAiProgrammaticScroll = true
+                        sv.smoothScrollTo(0, target)
+                        sv.postDelayed({ isAiProgrammaticScroll = false }, 450)
+                    }
+                }
 
                 fun computeBitmapAHash(bmp: Bitmap): Long {
                     val thumb = runCatching { Bitmap.createScaledBitmap(bmp, 8, 8, true) }.getOrNull() ?: return 0L
@@ -18460,10 +18488,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     (answerLooksLikeTracklist && (Regex("""\b(songs?|tracks?|albums?|soundtrack|tracklist|music|singer)\b""").containsMatchIn("$prevQMetaLower $title") || cleanAnswerText.contains("Composer", ignoreCase = true) || cleanAnswerText.contains("Singer", ignoreCase = true) || cleanAnswerText.contains("Vocalist", ignoreCase = true)))
                 )
                 val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && (
-                    Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower) ||
-                    answerHasMediaClues
-                )
+                val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ &&
+                    Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower)
                 val isBookListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery &&
                     Regex("""\b(books?|novels?|reading\s+list|author|bibliography)\b""").containsMatchIn("$qMetaLower ${ansMetaLower.take(600)}")
                 val isPodcastListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery &&
@@ -18474,7 +18500,26 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(places?|cities|countries|landmarks?|phones?|laptops?|cars?|watches?|cameras?|destinations?|stadiums?|museums?)\b""").containsMatchIn(qMetaLower)
                 val isGeneralListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery && !isVisualPlaceOrProductList &&
                     Regex("""\b(b\s?e?\s?st|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations?)?|recommendation)\b""").containsMatchIn(qMetaLower)
-                if (isComparisonDisplay || isSongListQuery || isMovieListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery || isVisualPlaceOrProductList || isGeneralListQuery) {
+
+                // Strict showcase eligibility. Cards are a bonus for named media, not a wrapper for
+                // every answer: a text answer with a clear question keeps its image strip instead.
+                val answerIsClarification = answerLower.take(420).contains("ambiguous") || answerLower.contains("could you clarify") ||
+                    answerLower.contains("which one do you mean") || answerLower.contains("could you specify") ||
+                    answerLower.contains("there are no verified")
+                val hasExplicitShowcaseNoun = Regex("""\b(movies?|films?|tv\s+series|web\s+series|watchlist|sitcom|anime|k-?drama|kdrama|franchise|trilogy|saga|songs?|tracks?|hits?|singles?|albums?|playlists?|discography|soundtrack|tracklist|singers?|vocalists?|podcasts?|books?|novels?|authors?|apps?|games?|video\s+games?|software|places?|cities|countries|landmarks?|destinations?|stadiums?|museums?|phones?|laptops?|cars?|cameras?|watches?)\b""")
+                    .containsMatchIn(qMetaLower)
+                val questionMentionsTitleCasedName = question.replace(Regex("""[^\p{L}\p{N}'’\-\s]"""), " ")
+                    .split(Regex("""\s+""")).drop(1)
+                    .count { Regex("""^[A-Z][A-Za-z0-9'’\-]{2,}$""").matches(it) } >= 1
+                val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
+                    .findAll(cleanAnswerText).count() >= 2
+                val showcaseEligible = !answerIsClarification && (
+                    isComparisonDisplay ||
+                        hasExplicitShowcaseNoun ||
+                        (questionMentionsTitleCasedName && (isMovieListQuery || isSongListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery)) ||
+                        (hasTitledLineInAnswer && (isGeneralListQuery || isVisualPlaceOrProductList))
+                    )
+                if (showcaseEligible) {
                     data class ExtractedMediaCandidate(
                         val rawTitle: String,
                         val artistHint: String,
@@ -18628,7 +18673,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else merged
                     }
 
-                    if (extractedPairs.isNotEmpty()) {
+                    // Drop meta bullets such as "Status:", "Update:" or "Verdict:" so only real titles survive
+                    val showcasePairs = extractedPairs.filter { cand ->
+                        val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
+                        if (t.length !in 2..80 || t.endsWith(".")) return@filter false
+                        val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes)$""")
+                            .matches(t.trimEnd(':', ' ', '.'))
+                        !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
+                    }
+                    if (showcasePairs.isNotEmpty() && (showcasePairs.size >= 2 || hasExplicitShowcaseNoun || questionMentionsTitleCasedName || isComparisonDisplay)) {
                         val hintStopWords = setOf(
                             "which", "what", "who", "when", "where", "why", "how", "can", "could", "would",
                             "give", "tell", "show", "list", "all", "the", "this", "that", "mean", "best",
@@ -18692,7 +18745,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             val lookupSemaphore = java.util.concurrent.Semaphore(4)
                             val resolvedRows = coroutineScope {
-                                extractedPairs.map { (rawItem, lineArtist, lineMeta, rawPremise) ->
+                                showcasePairs.map { (rawItem, lineArtist, lineMeta, rawPremise) ->
                                     async {
                                         lookupSemaphore.acquire()
                                         try {
@@ -18708,7 +18761,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     "$cleanSearchTitle $itemHint"
                                                 else -> cleanSearchTitle
                                             }
-                                            var displayTitle = rawItem.replace("\"", "").trim()
+                                            var displayTitle = rawItem
+                                                .replace(Regex("""[*_`"]"""), "")
+                                                .replace(Regex("""\s{2,}"""), " ")
+                                                .trim()
+                                                .trimStart('*', '_', '`', ' ')
                                             var subtitle = ""
                                             var artUrl = ""
                                             var previewUrl = ""
@@ -19111,7 +19168,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
 
                                         val screenW = resources.displayMetrics.widthPixels
-                                        val multiCardWidth = minOf((296 * density).toInt(), (screenW * 0.80f).toInt()).coerceAtLeast((256 * density).toInt())
+                                        val multiCardWidth = minOf((238 * density).toInt(), (screenW * 0.72f).toInt()).coerceAtLeast((196 * density).toInt())
                                         val isSquareArt = isSongListQuery || isAppListQuery || isPodcastListQuery
 
                                         displayRows.forEachIndexed { idx, item ->
@@ -19241,9 +19298,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
 
                                             val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                                radius = 16 * density
+                                                radius = 20 * density
                                                 cardElevation = 0f
-                                                setCardBackgroundColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0E1525"))
+                                                setCardBackgroundColor(Color.TRANSPARENT)
                                                 layoutParams = if (isSingleHero) {
                                                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                                         bottomMargin = (4 * density).toInt()
@@ -19258,13 +19315,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 setOnClickListener { openSpotlightDetail() }
                                             }
                                             val cardFrame = LinearLayout(this@MediaHubActivity).apply {
-                                                orientation = LinearLayout.HORIZONTAL
-                                                gravity = Gravity.CENTER_VERTICAL
-                                                setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+                                                orientation = if (isSingleHero) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                                                gravity = if (isSingleHero) Gravity.CENTER_VERTICAL else Gravity.TOP
+                                                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
                                                 background = android.graphics.drawable.GradientDrawable().apply {
-                                                    cornerRadius = 16 * density
-                                                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0E1525"))
-                                                    setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                                    cornerRadius = 20 * density
+                                                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#111A29"))
+                                                    setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#202A3C"))
                                                 }
                                             }
 
@@ -19280,10 +19337,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 else -> 138
                                             }
                                             val posterCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                                radius = 12 * density
+                                                radius = 16 * density
                                                 cardElevation = 0f
                                                 setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
-                                                layoutParams = LinearLayout.LayoutParams((artW * density).toInt(), (artH * density).toInt())
+                                                layoutParams = if (isSingleHero) {
+                                                    LinearLayout.LayoutParams((artW * density).toInt(), (artH * density).toInt())
+                                                } else {
+                                                    LinearLayout.LayoutParams(
+                                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                                        ((if (isSquareArt) 152f else 164f) * density).toInt()
+                                                    )
+                                                }
                                                 isClickable = true
                                                 isFocusable = true
                                                 setOnClickListener { openImageOrLink(item) }
@@ -19303,8 +19367,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                             // Right structured editorial details column
                                             val detailsCol = LinearLayout(this@MediaHubActivity).apply {
                                                 orientation = LinearLayout.VERTICAL
-                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                                    marginStart = (12 * density).toInt()
+                                                layoutParams = if (isSingleHero) {
+                                                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                        marginStart = (12 * density).toInt()
+                                                    }
+                                                } else {
+                                                    LinearLayout.LayoutParams(
+                                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                                    ).apply { topMargin = (10 * density).toInt() }
                                                 }
                                             }
 
@@ -19883,7 +19954,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 container.addView(turnDivider)
 
+                var answerHapticDone = false
                 applyFinalInteractiveAnswerFn = {
+                    if (!answerHapticDone) {
+                        answerHapticDone = true
+                        try {
+                            container.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        } catch (_: Exception) {}
+                    }
                     val topMd = splitTopMarkdown
                     val botMd = splitBotMarkdown
                     val sharedSeen = mutableSetOf<String>()
@@ -19916,7 +19994,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     actionRow.visibility = View.VISIBLE
                     if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                     if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
-                    if (animate) scrollChatToBottomIfNearEnd()
+                    if (animate) scrollToAnswerStart()
                 } else {
                     var currentWordIndex = 0
                     val streamedBuilder = StringBuilder()
@@ -19943,7 +20021,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             actionRow.visibility = View.VISIBLE
                             if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                             if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
-                            scrollChatToBottomIfNearEnd(smooth = true)
+                            scrollToAnswerStart()
                         }
                     }
                     activeStreamHandlers.add(Pair(streamHandler, streamRunnable))
@@ -20840,6 +20918,35 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             askAiQuestionFunc = { q -> askAiQuestion(q) }
+
+            // Thin bar that keeps the current question visible on long answers
+            val stickyQuestionBar = sheetBinding.textAiStickyQuestion
+            sheetBinding.scrollAiChatResponses.setOnScrollChangeListener(
+                object : androidx.core.widget.NestedScrollView.OnScrollChangeListener {
+                    override fun onScrollChange(
+                        v: androidx.core.widget.NestedScrollView,
+                        scrollX: Int,
+                        scrollY: Int,
+                        oldScrollX: Int,
+                        oldScrollY: Int
+                    ) {
+                        val q = chatHistory.lastOrNull()?.first.orEmpty().trim()
+                        val show = q.isNotBlank() && scrollY > (110 * resources.displayMetrics.density).toInt()
+                        if (show) {
+                            if (stickyQuestionBar.text?.toString() != q) stickyQuestionBar.text = q
+                            if (stickyQuestionBar.visibility != View.VISIBLE) {
+                                stickyQuestionBar.animate().cancel()
+                                stickyQuestionBar.alpha = 0f
+                                stickyQuestionBar.visibility = View.VISIBLE
+                                stickyQuestionBar.animate().alpha(1f).setDuration(150).start()
+                            }
+                        } else if (stickyQuestionBar.visibility == View.VISIBLE) {
+                            stickyQuestionBar.animate().cancel()
+                            stickyQuestionBar.visibility = View.GONE
+                        }
+                    }
+                }
+            )
 
             sheetBinding.btnAiNewChat.setOnClickListener {
                 activeStreamHandlers.forEach { (h, r) -> h.removeCallbacks(r) }
@@ -21879,6 +21986,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val cardBgCol = Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525")
         val tableHeaderBgCol = Color.parseColor(if (isLight) "#EEF2FF" else "#151E2E")
         val tableAltRowCol = Color.parseColor(if (isLight) "#F8FAFC" else "#0B111E")
+        val accentCol = Color.parseColor(if (isLight) "#6366F1" else "#818CF8")
 
         val normalized = markdown
             .replace("\r\n", "\n")
@@ -21896,6 +22004,10 @@ open class MediaHubActivity : AppCompatActivity() {
             if (t.startsWith("|")) t = t.substring(1)
             if (t.endsWith("|")) t = t.substring(0, t.length - 1)
             return t.split("|").map { it.trim() }
+        }
+
+        fun addToTarget(v: View) {
+            target.addView(v)
         }
 
         fun makeStyledTv(spanned: CharSequence, sizeSp: Float = 15f, isBold: Boolean = false): TextView {
@@ -21926,16 +22038,24 @@ open class MediaHubActivity : AppCompatActivity() {
             if (calloutMatch != null && !blockText.contains("\n•") && !blockText.contains("\n- ")) {
                 val labelRaw = calloutMatch.groupValues[1].trim()
                 val bodyPart = "**$labelRaw:** ${calloutMatch.groupValues[2].trim()}"
-                val tv = makeStyledTv(renderSpanned(bodyPart), 14.8f).apply {
+                val calloutCard = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 14 * density
+                        setColor(cardBgCol)
+                        setStroke((1 * density).toInt(), borderCol)
+                    }
+                    setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = (6 * density).toInt()
-                        bottomMargin = (8 * density).toInt()
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (10 * density).toInt()
                     }
                 }
-                target.addView(tv)
+                calloutCard.addView(makeStyledTv(renderSpanned(bodyPart), 14.6f))
+                addToTarget(calloutCard)
                 isFirstParagraphPending = false
                 return
             }
@@ -21943,16 +22063,16 @@ open class MediaHubActivity : AppCompatActivity() {
             // Opening lead paragraph before any heading (clean prose without side rail)
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
-                val tv = makeStyledTv(renderSpanned(blockText), 15.2f).apply {
+                val leadTv = makeStyledTv(renderSpanned(blockText), 15.8f).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (2 * density).toInt()
-                        bottomMargin = (10 * density).toInt()
+                        bottomMargin = (12 * density).toInt()
                     }
                 }
-                target.addView(tv)
+                addToTarget(leadTv)
                 return
             }
 
@@ -21963,7 +22083,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (8 * density).toInt() }
             }
-            target.addView(tv)
+            addToTarget(tv)
         }
 
         while (idx < lines.size) {
@@ -22047,7 +22167,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
                 codeCard.addView(topHeader)
                 codeCard.addView(codeScroll)
-                target.addView(codeCard)
+                addToTarget(codeCard)
                 continue
             }
 
@@ -22132,7 +22252,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     hScroll.addView(tbl)
                     tableWrap.addView(hScroll)
                     tableCard.addView(tableWrap)
-                    target.addView(tableCard)
+                    addToTarget(tableCard)
                 }
                 continue
             }
@@ -22148,18 +22268,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val rawHead = (if (trimmed.startsWith("#")) headingMatch.groupValues[2] else headingMatch.groupValues[1])
                     .replace(Regex("""\*\*"""), "")
                     .trim()
-                val hRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
+                val headRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = (if (target.childCount == 0) 2 else 12) * density.toInt()
-                        bottomMargin = (6 * density).toInt()
+                        topMargin = (if (target.childCount == 0) 2 else 18) * density.toInt()
+                        bottomMargin = (8 * density).toInt()
                     }
                 }
-                val hTv = TextView(this@MediaHubActivity).apply {
+                headRow.addView(TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
                         1 -> 18f
@@ -22168,9 +22287,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(titleCol)
-                }
-                hRow.addView(hTv)
-                target.addView(hRow)
+                })
+                headRow.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = (7 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(accentCol)
+                        alpha = 44
+                    }
+                })
+                addToTarget(headRow)
                 idx++
                 continue
             }
@@ -22234,7 +22361,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 row.addView(itemTv)
-                target.addView(row)
+                addToTarget(row)
                 idx++
                 continue
             }
@@ -22244,6 +22371,63 @@ open class MediaHubActivity : AppCompatActivity() {
             idx++
         }
         flushProseBuffer()
+    }
+
+    /** Finds the two sides of a "X vs Y" question, or null when the question is not a comparison. */
+    private fun parseVersusQuestion(question: String): Pair<String, String>? {
+        val cleaned = question
+            .replace(Regex("(?i)^(compare|which is better|what is better|difference between)\\s+"), "")
+            .replace("?", "")
+            .trim()
+        val match = Regex("(?i)^(.{2,42}?)\\s+(?:vs\\.?|versus)\\s+(.{2,42})$").find(cleaned) ?: return null
+        fun tidy(raw: String): String = raw.trim()
+            .trim(',', '.', ':', '-', ' ')
+            .replace(Regex("(?i)^(the|a|an)\\s+"), "")
+            .trim()
+        val left = tidy(match.groupValues[1])
+        val right = tidy(match.groupValues[2])
+        if (left.isBlank() || right.isBlank()) return null
+        if (left.split(" ").size > 5 || right.split(" ").size > 5) return null
+        return left to right
+    }
+
+    /** Small head-to-head banner: left name, VS, right name. */
+    private fun buildVersusBanner(left: String, right: String): View {
+        val d = resources.displayMetrics.density
+        val lightNow = isAppInLightMode()
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 16 * d
+                setColor(Color.parseColor(if (lightNow) "#F8FAFC" else "#0E1525"))
+                setStroke((1 * d).toInt(), Color.parseColor(if (lightNow) "#E2E8F0" else "#1E293B"))
+            }
+            setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = (10 * d).toInt() }
+        }
+        fun sideView(name: String, align: Int): TextView = TextView(this).apply {
+            text = name
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (lightNow) "#0F172A" else "#F8FAFC"))
+            gravity = align
+            maxLines = 2
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        card.addView(sideView(left, Gravity.START))
+        card.addView(TextView(this).apply {
+            text = "VS"
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (lightNow) "#64748B" else "#94A3B8"))
+            setPadding((10 * d).toInt(), 0, (10 * d).toInt(), 0)
+        })
+        card.addView(sideView(right, Gravity.END))
+        return card
     }
 
     private fun getSourceTrustBadge(domain: String): String {
