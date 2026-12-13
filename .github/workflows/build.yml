@@ -39,7 +39,7 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Make gradlew executable
         run: chmod +x gradlew
@@ -76,7 +76,12 @@ jobs:
             echo "$FOKK_UPLOAD_KEYSTORE_B64" | base64 --decode > /tmp/fokk_upload.jks
             export FOKK_UPLOAD_KEYSTORE_PATH=/tmp/fokk_upload.jks
           fi
-          ./gradlew assembleDirectRelease bundlePlayRelease --stacktrace 2>&1 | tee build.log
+          export GRADLE_OPTS="${GRADLE_OPTS:-} -Djava.net.preferIPv4Stack=true -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
+          if ! ./gradlew assembleDirectRelease bundlePlayRelease --stacktrace 2>&1 | tee build.log; then
+            echo "Initial Gradle run failed (possible transient Maven/Plugin Portal CDN hiccup) — retrying with --refresh-dependencies..."
+            sleep 8
+            ./gradlew assembleDirectRelease bundlePlayRelease --refresh-dependencies --stacktrace 2>&1 | tee build.log
+          fi
 
       - name: Log Build Failure
         if: failure()
