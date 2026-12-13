@@ -4634,13 +4634,59 @@ open class MediaHubActivity : AppCompatActivity() {
             safeUrl.contains("fokk_webtorrent.html")
     }
 
+    private fun isYouTubeWatchUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path?.lowercase(Locale.ROOT).orEmpty()
+        if (host == "youtu.be") return path.length > 1
+        if (host != "youtube.com" && !host.endsWith(".youtube.com")) return false
+        return path == "/watch" || path.startsWith("/watch/")
+    }
+
+    private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
+        if (isYouTubeWatchUrl(url)) return true
+        return url.orEmpty().lowercase(Locale.ROOT).contains("youtube.com/shorts")
+    }
+
     private fun isEdgeToEdgeMediaSite(url: String?): Boolean {
+        if (isYouTubeWatchUrl(url)) return false
         val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
         return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
     }
 
     private fun isFullBleedContentUrl(url: String?): Boolean =
         isFullBleedAssetUrl(url) || isEdgeToEdgeMediaSite(url)
+
+    private fun computeContentMargins(
+        activeUrl: String? = activeWebView?.url,
+        isTop: Boolean = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true),
+        isChromeHidden: Boolean = browserChromeHidden
+    ): Pair<Int, Int> {
+        if (customView != null || isFullscreenCustomView) return 0 to 0
+        val isHome = isHomePageUrl(activeUrl)
+        val isFullBleed = isFullBleedContentUrl(activeUrl)
+        val density = resources.displayMetrics.density
+        val dockGap = (8 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (52 * density).toInt()
+        val dockHeightSpace = barHeight + dockGap * 2
+        val navBottom = systemBottomInsetPx
+
+        val targetTop = when {
+            isHome -> 0
+            isTop && !isChromeHidden -> systemTopInsetPx + dockHeightSpace
+            isFullBleed -> 0
+            else -> systemTopInsetPx
+        }
+        val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
+        val dockBottom = if (!isHome && !isTop && !isChromeHidden) {
+            maxOf(navBottom, if (imeBottomInsetPx > navBottom) imeBottomInsetPx else 0) + dockHeightSpace
+        } else {
+            0
+        }
+        val targetBottom = maxOf(webIme, dockBottom)
+        return targetTop to targetBottom
+    }
 
     private fun enableEdgeToEdgeChrome() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -4708,20 +4754,23 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun syncWebViewportInsets(webView: WebView?) {
+    private fun syncWebViewportInsets(
+        webView: WebView?,
+        overrideTopMargin: Int? = null,
+        overrideBottomMargin: Int? = null
+    ) {
         if (webView == null || isFinishing || isDestroyed) return
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        val topDp = (systemTopInsetPx / density + 0.5f).toInt()
-        val bottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
+        val rawTopDp = (systemTopInsetPx / density + 0.5f).toInt()
+        val rawBottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
         val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
-        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val url = webView.url
-        val isBottomDockVisible = !isHomePageUrl(url) && !isTop && !browserChromeHidden &&
-            binding.topBar.visibility == View.VISIBLE && customView == null && !isFullscreenCustomView
-        val barHeightDp = if (binding.topBar.height > 0) (binding.topBar.height / density + 0.5f).toInt() else 52
-        val dockOffsetDp = if (isBottomDockVisible) (barHeightDp + 14) else 0
-        val totalDockDp = if (isBottomDockVisible) (bottomDp + dockOffsetDp) else 0
-        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');r.style.setProperty('--fokk-dock-offset','${dockOffsetDp}px');r.style.setProperty('--fokk-total-dock','${totalDockDp}px');r.classList.toggle('fokk-bottom-dock-on',${isBottomDockVisible});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkScanBottomControls==='function')window.__fokkScanBottomControls();})();"
+        val (computedTop, computedBottom) = computeContentMargins(url)
+        val webTop = overrideTopMargin ?: computedTop
+        val webBottom = overrideBottomMargin ?: computedBottom
+        val topDp = if (webTop >= systemTopInsetPx && systemTopInsetPx > 0) 0 else rawTopDp
+        val bottomDp = if (webBottom >= systemBottomInsetPx && systemBottomInsetPx > 0) 0 else rawBottomDp
+        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
         webView.evaluateJavascript(js, null)
     }
 
@@ -4777,9 +4826,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     ];
                     for (var i = 0; i < els.length; i++) {
                         if (els[i]) {
-                            var c = toHex(getComputedStyle(els[i]).backgroundColor);
+                            var es = getComputedStyle(els[i]);
+                            if (es.display === 'none' || es.visibility === 'hidden') continue;
+                            var c = toHex(es.backgroundColor);
                             if (c) { topHex = c; break; }
                         }
+                    }
+                    if (!topHex && (location.hostname || '').indexOf('youtube.com') >= 0 &&
+                        (location.pathname || '').indexOf('/watch') === 0) {
+                        var isDarkYt = document.documentElement && (document.documentElement.hasAttribute('dark') || document.documentElement.hasAttribute('darker-dark-theme'));
+                        if (isDarkYt) topHex = '#000000';
                     }
                     if (!topHex) {
                         var meta = document.querySelector('meta[name="theme-color"]');
@@ -4926,22 +4982,17 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
+        val (webTopMargin, webBottomMargin) = computeContentMargins(activeUrl, isTop, browserChromeHidden)
+
         (binding.layoutFindInPage.layoutParams as? FrameLayout.LayoutParams)?.let { findLp ->
-            val wantTop = (if (isFullBleed) systemTopInsetPx else 0) + (10 * density).toInt()
+            val wantTop = (if (!isHome && webTopMargin == 0) systemTopInsetPx else 0) + (10 * density).toInt()
             if (findLp.topMargin != wantTop) {
                 findLp.topMargin = wantTop
                 binding.layoutFindInPage.layoutParams = findLp
             }
         }
 
-        // YouTube & local HTML render full-bleed behind the translucent status bar; other external sites offset safely below status bar.
-        val webTopMargin = if (isFullBleed || customView != null || isFullscreenCustomView) {
-            if (!isHome && isTop && !browserChromeHidden) systemTopInsetPx + barHeight + dockGap * 2 else 0
-        } else {
-            systemTopInsetPx + if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap * 2 else 0
-        }
-        val webImeBottomMargin = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
-        updateContentMargins(webTopMargin, webImeBottomMargin, animated = false)
+        updateContentMargins(webTopMargin, webBottomMargin, animated = false)
     }
 
     private var commandBarCollapsed = false
@@ -5035,7 +5086,6 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.layoutCollapsedBar.visibility = View.GONE
 
         val isHome = isHomePageUrl(activeWebView?.url)
-        val isFullBleed = isFullBleedContentUrl(activeWebView?.url)
         if (isHome) {
             binding.topBar.visibility = View.GONE
             browserChromeHidden = false
@@ -5044,14 +5094,11 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
 
-        val dockGap = (8 * density).toInt()
-        val webBaseTop = if (isFullBleed) 0 else systemTopInsetPx
-        val webImeBottom = if (!binding.urlInput.hasFocus() && imeBottomInsetPx > systemBottomInsetPx) imeBottomInsetPx else 0
-
+        val currentUrl = activeWebView?.url
         if (visible) {
             if (!browserChromeHidden) return
             browserChromeHidden = false
-            ignoreScrollUntilMs = System.currentTimeMillis() + 250L
+            ignoreScrollUntilMs = System.currentTimeMillis() + 260L
 
             binding.topBar.animate().cancel()
             binding.topBar.visibility = View.VISIBLE
@@ -5062,16 +5109,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 .setInterpolator(android.view.animation.DecelerateInterpolator())
                 .start()
 
-            if (isTop) {
-                updateContentMargins(webBaseTop + barHeightInt + dockGap * 2, webImeBottom, animated = true)
-            } else {
-                updateContentMargins(webBaseTop, webImeBottom, animated = false)
-            }
-            syncWebViewportInsets(activeWebView)
+            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
+            updateContentMargins(targetTop, targetBottom, animated = true)
+            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
-            ignoreScrollUntilMs = System.currentTimeMillis() + 250L
+            ignoreScrollUntilMs = System.currentTimeMillis() + 260L
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
@@ -5085,12 +5129,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 .start()
 
-            if (isTop) {
-                updateContentMargins(webBaseTop, webImeBottom, animated = true)
-            } else {
-                updateContentMargins(webBaseTop, webImeBottom, animated = false)
-            }
-            syncWebViewportInsets(activeWebView)
+            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
+            updateContentMargins(targetTop, targetBottom, animated = true)
+            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
         }
     }
 
@@ -5307,6 +5348,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         binding.topBar.visibility = View.GONE
                         binding.layoutCollapsedBar.visibility = View.GONE
                         binding.cardSuggestions.visibility = View.GONE
+                    } else if (shouldAutoHideChromeOnOpen(pageUrl) && !binding.urlInput.hasFocus()) {
+                        autoHiddenMediaUrl = pageUrl
+                        setBrowserChromeVisible(false)
                     } else {
                         setBrowserChromeVisible(true)
                     }
@@ -5440,6 +5484,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (url != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                     if (!binding.urlInput.hasFocus() && !url.isNullOrBlank()) {
                         updateUrlBar(url, view?.title)
+                    }
+                    if (!isHomePageUrl(url) && !binding.urlInput.hasFocus()) {
+                        if (shouldAutoHideChromeOnOpen(url)) {
+                            if (autoHiddenMediaUrl != url) {
+                                autoHiddenMediaUrl = url
+                                setBrowserChromeVisible(false)
+                            }
+                        } else if (browserChromeHidden) {
+                            setBrowserChromeVisible(true)
+                        }
                     }
                     refreshEdgeToEdgeLayout(url)
                     syncWebViewportInsets(view)
@@ -8016,7 +8070,12 @@ open class MediaHubActivity : AppCompatActivity() {
     fun updateToolbarLayoutForUrl(url: String?, animated: Boolean = true) {
         val isHome = isHomePageUrl(url)
         val prefPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
-        if (!isHome && browserChromeHidden) {
+        if (!isHome && shouldAutoHideChromeOnOpen(url) && !binding.urlInput.hasFocus()) {
+            autoHiddenMediaUrl = url
+            browserChromeHidden = true
+            binding.topBar.animate().cancel()
+            binding.topBar.visibility = View.GONE
+        } else if (!isHome && browserChromeHidden) {
             browserChromeHidden = false
             binding.topBar.animate().cancel()
             binding.topBar.visibility = View.VISIBLE
@@ -8027,7 +8086,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun applyToolbarPosition(position: String, isHomePage: Boolean = false, animated: Boolean = false, pageUrlOverride: String? = null) {
-        val targetVisibility = if (isHomePage) View.GONE else View.VISIBLE
+        val targetVisibility = if (isHomePage || browserChromeHidden) View.GONE else View.VISIBLE
         val isTop = position.equals("top", ignoreCase = true)
 
         if (isToolbarInHomeMode == isHomePage && lastAppliedToolbarPos == position && binding.topBar.visibility == targetVisibility) {
@@ -8073,7 +8132,7 @@ open class MediaHubActivity : AppCompatActivity() {
         applyCommandBarControlTheme(isLight && activeTab?.isPrivate != true)
 
         contentMarginAnimator?.cancel()
-        binding.topBar.visibility = View.VISIBLE
+        binding.topBar.visibility = if (browserChromeHidden) View.GONE else View.VISIBLE
         binding.mainContentLayout.translationY = 0f
         tabs.forEach {
             it.webView?.clipToPadding = false
@@ -24099,7 +24158,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip) {
             val isHome = isHomePageUrl(activeWebView?.url)
-            if (isHome) {
+            if (isHome || browserChromeHidden) {
                 binding.topBar.visibility = View.GONE
             } else if (customView == null && !isFullscreenCustomView) {
                 // Only show topBar if not in fullscreen video mode
@@ -24336,7 +24395,7 @@ open class MediaHubActivity : AppCompatActivity() {
             activeWebView?.evaluateJavascript("if (typeof window.__fokk_enter_pip_view === 'function') window.__fokk_enter_pip_view();", null)
         } else {
             val isHome = isHomePageUrl(activeWebView?.url)
-            if (isHome) {
+            if (isHome || browserChromeHidden) {
                 binding.topBar.visibility = View.GONE
             } else {
                 binding.topBar.visibility = View.VISIBLE
