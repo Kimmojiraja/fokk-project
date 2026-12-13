@@ -258,7 +258,8 @@ open class MediaHubActivity : AppCompatActivity() {
         var webView: WebView? = null,
         var thumbnail: Bitmap? = null,
         var statusBarColor: Int? = null,
-        var isLightStatusBar: Boolean? = null
+        var isLightStatusBar: Boolean? = null,
+        var isLightNavBar: Boolean? = null
     )
 
     private data class PendingWebPermission(
@@ -301,11 +302,17 @@ open class MediaHubActivity : AppCompatActivity() {
     private var previousRequestedOrientation: Int? = null
     private var previousWindowWasFullscreen: Boolean? = null
     private var browserChromeHidden = false
+    private var autoHiddenMediaUrl: String? = null
+    private var topBarDragTracking = false
+    private var topBarDragStartX = 0f
+    private var topBarDragStartY = 0f
     private var systemTopInsetPx: Int = 0
     private var systemBottomInsetPx: Int = 0
     private var imeBottomInsetPx: Int = 0
     private var currentStatusBarColor: Int? = null
     private var currentLightStatusBar: Boolean? = null
+    private var currentLightNavBar: Boolean? = null
+    private var currentScrimGradientLight: Boolean? = null
     private var ignoreScrollUntilMs: Long = 0L
     private var defusersScript = ""
     private var injectionScript = ""
@@ -412,6 +419,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 com.google.android.material.R.id.design_bottom_sheet
             ) ?: return@setOnShowListener
             val behavior = BottomSheetBehavior.from(bs)
+            if (tag != "ai") {
+                val origL = bs.paddingLeft
+                val origT = bs.paddingTop
+                val origR = bs.paddingRight
+                val origB = bs.paddingBottom
+                ViewCompat.setOnApplyWindowInsetsListener(bs) { v, insets ->
+                    val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+                    v.setPadding(origL, origT, origR, origB + navBottom)
+                    insets
+                }
+                ViewCompat.requestApplyInsets(bs)
+            }
             if (expandOnShow) {
                 bs.layoutParams = bs.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
                 bs.setBackgroundColor(
@@ -2267,7 +2286,10 @@ open class MediaHubActivity : AppCompatActivity() {
         val decor = window.decorView
         val insetsController = WindowCompat.getInsetsController(window, decor)
         val lightBars = isLight && !isPrivateActive
-        insetsController.isAppearanceLightNavigationBars = lightBars
+        if (isFullBleedAssetUrl(activeWebView?.url)) {
+            currentLightNavBar = lightBars
+            insetsController.isAppearanceLightNavigationBars = lightBars
+        }
 
         // Keep system bars permanently transparent so content renders truly edge-to-edge.
         window.statusBarColor = Color.TRANSPARENT
@@ -2835,6 +2857,28 @@ open class MediaHubActivity : AppCompatActivity() {
         fun getSafeBottomDp(): Int {
             val d = activity.resources.displayMetrics.density.coerceAtLeast(1f)
             return (activity.systemBottomInsetPx / d + 0.5f).toInt()
+        }
+
+        @JavascriptInterface
+        fun onPageScrollGesture(direction: Int) {
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (sourceWebView !== activity.activeWebView) return@runOnUiThread
+                if (System.currentTimeMillis() < activity.ignoreScrollUntilMs) return@runOnUiThread
+                val currentUrl = sourceWebView.url.orEmpty()
+                if (activity.isHomePageUrl(currentUrl)) return@runOnUiThread
+                if (direction > 0) {
+                    if (!activity.browserChromeHidden && !activity.binding.urlInput.hasFocus()) {
+                        activity.setBrowserChromeVisible(false)
+                        activity.binding.cardSuggestions.visibility = View.GONE
+                    }
+                } else if (direction < 0) {
+                    val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
+                    if (activity.browserChromeHidden && !isShorts) {
+                        activity.setBrowserChromeVisible(true)
+                    }
+                }
+            }
         }
 
         @JavascriptInterface
@@ -4499,6 +4543,47 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.swipeRefreshLayout.requestDisallowInterceptTouchEvent(true)
                 }
             }
+            // Allow swiping down directly on the floating bottom pill to dismiss it effortlessly.
+            if (!isFullscreenCustomView && binding.topBar.visibility == View.VISIBLE && !binding.urlInput.hasFocus()) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val loc = IntArray(2)
+                        binding.topBar.getLocationOnScreen(loc)
+                        topBarDragTracking = ev.rawX >= loc[0] &&
+                            ev.rawX <= loc[0] + binding.topBar.width &&
+                            ev.rawY >= loc[1] &&
+                            ev.rawY <= loc[1] + binding.topBar.height
+                        topBarDragStartX = ev.rawX
+                        topBarDragStartY = ev.rawY
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (topBarDragTracking) {
+                            val dy = ev.rawY - topBarDragStartY
+                            val dx = kotlin.math.abs(ev.rawX - topBarDragStartX)
+                            val swipeThreshold = 20f * resources.displayMetrics.density
+                            if (dy > swipeThreshold && dy > dx * 1.3f) {
+                                topBarDragTracking = false
+                                val isTopBarAtTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom")
+                                    .equals("top", ignoreCase = true)
+                                if (!isTopBarAtTop) {
+                                    setBrowserChromeVisible(false)
+                                    val cancelEv = MotionEvent.obtain(ev).apply {
+                                        action = MotionEvent.ACTION_CANCEL
+                                    }
+                                    super.dispatchTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        topBarDragTracking = false
+                    }
+                }
+            } else {
+                topBarDragTracking = false
+            }
         }
         return super.dispatchTouchEvent(ev)
     }
@@ -4549,6 +4634,14 @@ open class MediaHubActivity : AppCompatActivity() {
             safeUrl.contains("fokk_webtorrent.html")
     }
 
+    private fun isEdgeToEdgeMediaSite(url: String?): Boolean {
+        val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
+        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+    }
+
+    private fun isFullBleedContentUrl(url: String?): Boolean =
+        isFullBleedAssetUrl(url) || isEdgeToEdgeMediaSite(url)
+
     private fun enableEdgeToEdgeChrome() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
@@ -4582,14 +4675,36 @@ open class MediaHubActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(binding.root)
     }
 
-    private fun applyStatusBarAppearance(color: Int, lightIcons: Boolean) {
-        if (currentStatusBarColor != color) {
+    private fun applyStatusBarAppearance(
+        color: Int,
+        lightStatusIcons: Boolean,
+        translucentFade: Boolean = false,
+        lightNavIcons: Boolean? = null
+    ) {
+        if (translucentFade) {
+            if (currentScrimGradientLight != lightStatusIcons || currentStatusBarColor != null) {
+                currentStatusBarColor = null
+                currentScrimGradientLight = lightStatusIcons
+                val topCol = if (lightStatusIcons) Color.parseColor("#B8FFFFFF") else Color.parseColor("#9E0B0B0B")
+                val midCol = if (lightStatusIcons) Color.parseColor("#44FFFFFF") else Color.parseColor("#380B0B0B")
+                binding.statusBarScrim.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(topCol, midCol, Color.TRANSPARENT)
+                )
+            }
+        } else if (currentStatusBarColor != color || currentScrimGradientLight != null) {
+            currentScrimGradientLight = null
             currentStatusBarColor = color
             binding.statusBarScrim.setBackgroundColor(color)
         }
-        if (currentLightStatusBar != lightIcons) {
-            currentLightStatusBar = lightIcons
-            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightIcons
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        if (currentLightStatusBar != lightStatusIcons) {
+            currentLightStatusBar = lightStatusIcons
+            controller.isAppearanceLightStatusBars = lightStatusIcons
+        }
+        if (lightNavIcons != null && currentLightNavBar != lightNavIcons) {
+            currentLightNavBar = lightNavIcons
+            controller.isAppearanceLightNavigationBars = lightNavIcons
         }
     }
 
@@ -4604,8 +4719,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isBottomDockVisible = !isHomePageUrl(url) && !isTop && !browserChromeHidden &&
             binding.topBar.visibility == View.VISIBLE && customView == null && !isFullscreenCustomView
         val barHeightDp = if (binding.topBar.height > 0) (binding.topBar.height / density + 0.5f).toInt() else 52
-        val dockOffsetDp = if (isBottomDockVisible) (barHeightDp + 12) else 0
-        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');r.style.setProperty('--fokk-dock-offset','${dockOffsetDp}px');r.classList.toggle('fokk-bottom-dock-on',${isBottomDockVisible});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});})();"
+        val dockOffsetDp = if (isBottomDockVisible) (barHeightDp + 14) else 0
+        val totalDockDp = if (isBottomDockVisible) (bottomDp + dockOffsetDp) else 0
+        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');r.style.setProperty('--fokk-dock-offset','${dockOffsetDp}px');r.style.setProperty('--fokk-total-dock','${totalDockDp}px');r.classList.toggle('fokk-bottom-dock-on',${isBottomDockVisible});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkScanBottomControls==='function')window.__fokkScanBottomControls();})();"
         webView.evaluateJavascript(js, null)
     }
 
@@ -4614,12 +4730,18 @@ open class MediaHubActivity : AppCompatActivity() {
         val defaultLight = isAppInLightMode() && activeTab?.isPrivate != true
         if (webView == null || isFullBleedAssetUrl(pageUrl)) {
             val fallbackColor = Color.parseColor(if (defaultLight) "#FAF9F6" else "#090D14")
-            applyStatusBarAppearance(fallbackColor, defaultLight)
+            applyStatusBarAppearance(fallbackColor, defaultLight, translucentFade = false, lightNavIcons = defaultLight)
             return
         }
+        val useTranslucentEdge = isEdgeToEdgeMediaSite(pageUrl)
         val tab = tabs.firstOrNull { it.webView === webView }
         if (tab?.statusBarColor != null && tab.isLightStatusBar != null) {
-            applyStatusBarAppearance(tab.statusBarColor!!, tab.isLightStatusBar!!)
+            applyStatusBarAppearance(
+                tab.statusBarColor!!,
+                tab.isLightStatusBar!!,
+                translucentFade = useTranslucentEdge,
+                lightNavIcons = tab.isLightNavBar ?: tab.isLightStatusBar!!
+            )
         }
         val probeJs = """
             (function() {
@@ -4642,8 +4764,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         var b = Math.min(255, parseInt(m[3], 10)).toString(16).padStart(2, '0');
                         return '#' + r + g + b;
                     }
+                    var bodyHex = '';
+                    if (document.body) bodyHex = toHex(getComputedStyle(document.body).backgroundColor);
+                    if (!bodyHex && document.documentElement) bodyHex = toHex(getComputedStyle(document.documentElement).backgroundColor);
+                    var topHex = '';
                     var els = [
                         document.querySelector('ytm-mobile-topbar-renderer'),
+                        document.querySelector('.mobile-topbar-header'),
                         document.querySelector('#masthead-container'),
                         document.querySelector('header'),
                         document.querySelector('[role="banner"]')
@@ -4651,42 +4778,46 @@ open class MediaHubActivity : AppCompatActivity() {
                     for (var i = 0; i < els.length; i++) {
                         if (els[i]) {
                             var c = toHex(getComputedStyle(els[i]).backgroundColor);
-                            if (c) return c;
+                            if (c) { topHex = c; break; }
                         }
                     }
-                    var meta = document.querySelector('meta[name="theme-color"]');
-                    if (meta && meta.content) {
-                        var mc = toHex(meta.content);
-                        if (mc) return mc;
+                    if (!topHex) {
+                        var meta = document.querySelector('meta[name="theme-color"]');
+                        if (meta && meta.content) topHex = toHex(meta.content);
                     }
-                    if (document.body) {
-                        var bc = toHex(getComputedStyle(document.body).backgroundColor);
-                        if (bc) return bc;
-                    }
-                    if (document.documentElement) {
-                        var rc = toHex(getComputedStyle(document.documentElement).backgroundColor);
-                        if (rc) return rc;
-                    }
+                    if (!topHex) topHex = bodyHex;
+                    if (!bodyHex) bodyHex = topHex;
+                    return topHex + '|' + bodyHex;
                 } catch (_) {}
                 return '';
             })();
         """.trimIndent()
         webView.evaluateJavascript(probeJs) { raw ->
             if (isFinishing || isDestroyed) return@evaluateJavascript
-            val cleaned = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
-            val colorInt = runCatching {
-                if (cleaned.startsWith("#") && (cleaned.length == 7 || cleaned.length == 9)) {
-                    Color.parseColor(cleaned)
-                } else {
-                    null
-                }
-            }.getOrNull() ?: Color.parseColor(if (defaultLight) "#FFFFFF" else "#090D14")
-            val lum = 0.299 * Color.red(colorInt) + 0.587 * Color.green(colorInt) + 0.114 * Color.blue(colorInt)
-            val isLightBg = lum > 155.0
-            tab?.statusBarColor = colorInt
-            tab?.isLightStatusBar = isLightBg
+            val parts = raw?.trim()?.removeSurrounding("\"")?.split("|").orEmpty()
+            val topStr = parts.getOrNull(0)?.trim().orEmpty()
+            val bodyStr = parts.getOrNull(1)?.trim().orEmpty()
+            val defaultHex = Color.parseColor(if (defaultLight) "#FFFFFF" else "#090D14")
+            val topColor = runCatching {
+                if (topStr.startsWith("#") && (topStr.length == 7 || topStr.length == 9)) Color.parseColor(topStr) else null
+            }.getOrNull() ?: defaultHex
+            val bodyColor = runCatching {
+                if (bodyStr.startsWith("#") && (bodyStr.length == 7 || bodyStr.length == 9)) Color.parseColor(bodyStr) else null
+            }.getOrNull() ?: topColor
+            val topLum = 0.299 * Color.red(topColor) + 0.587 * Color.green(topColor) + 0.114 * Color.blue(topColor)
+            val bodyLum = 0.299 * Color.red(bodyColor) + 0.587 * Color.green(bodyColor) + 0.114 * Color.blue(bodyColor)
+            val isLightTop = topLum > 155.0
+            val isLightBody = bodyLum > 155.0
+            tab?.statusBarColor = topColor
+            tab?.isLightStatusBar = isLightTop
+            tab?.isLightNavBar = isLightBody
             if (webView === activeWebView && !isFullBleedAssetUrl(webView.url)) {
-                applyStatusBarAppearance(colorInt, isLightBg)
+                applyStatusBarAppearance(
+                    topColor,
+                    isLightTop,
+                    translucentFade = isEdgeToEdgeMediaSite(webView.url),
+                    lightNavIcons = isLightBody
+                )
             }
         }
     }
@@ -4695,7 +4826,9 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val activeUrl = overrideUrl ?: activeWebView?.url
         val isHome = isHomePageUrl(activeUrl)
-        val isFullBleed = isFullBleedAssetUrl(activeUrl)
+        val isFullBleedAsset = isFullBleedAssetUrl(activeUrl)
+        val isEdgeMedia = isEdgeToEdgeMediaSite(activeUrl)
+        val isFullBleed = isFullBleedAsset || isEdgeMedia
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val density = resources.displayMetrics.density
         val dockMarginH = (12 * density).toInt()
@@ -4704,24 +4837,29 @@ open class MediaHubActivity : AppCompatActivity() {
         val navBottom = systemBottomInsetPx
         val bottomClearance = maxOf(navBottom, imeBottomInsetPx)
 
-        // Seamless status bar tint scrim above external sites; hidden on full-bleed Start & asset pages.
-        if (!isFullBleed && customView == null && !isFullscreenCustomView && systemTopInsetPx > 0) {
+        // Seamless status bar tint/gradient scrim above websites; hidden on full-bleed Start & asset pages.
+        if (!isFullBleedAsset && customView == null && !isFullscreenCustomView && systemTopInsetPx > 0) {
             binding.statusBarScrim.visibility = View.VISIBLE
+            val wantScrimH = if (isEdgeMedia) systemTopInsetPx + (6 * density).toInt() else systemTopInsetPx
             (binding.statusBarScrim.layoutParams as? RelativeLayout.LayoutParams)?.let { scrimLp ->
-                if (scrimLp.height != systemTopInsetPx) {
-                    scrimLp.height = systemTopInsetPx
+                if (scrimLp.height != wantScrimH) {
+                    scrimLp.height = wantScrimH
                     binding.statusBarScrim.layoutParams = scrimLp
                 }
             }
             val fallbackColor = Color.parseColor(if (isAppInLightMode() && activeTab?.isPrivate != true) "#FFFFFF" else "#090D14")
             val tintColor = activeTab?.statusBarColor ?: fallbackColor
             val lightIcons = activeTab?.isLightStatusBar ?: (isAppInLightMode() && activeTab?.isPrivate != true)
-            applyStatusBarAppearance(tintColor, lightIcons)
+            val lightNav = activeTab?.isLightNavBar ?: lightIcons
+            applyStatusBarAppearance(tintColor, lightIcons, translucentFade = isEdgeMedia, lightNavIcons = lightNav)
         } else {
             binding.statusBarScrim.visibility = View.GONE
             val lightBars = isAppInLightMode() && activeTab?.isPrivate != true
             currentLightStatusBar = lightBars
-            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = lightBars
+            currentLightNavBar = lightBars
+            val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+            ctrl.isAppearanceLightStatusBars = lightBars
+            ctrl.isAppearanceLightNavigationBars = lightBars
         }
 
         // Keep topBar floating pill insets aligned above system navigation / IME or below status bar.
@@ -4796,9 +4934,9 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Bottom toolbar keeps WebView full-bleed behind the floating glass pill and nav bar.
+        // YouTube & local HTML render full-bleed behind the translucent status bar; other external sites offset safely below status bar.
         val webTopMargin = if (isFullBleed || customView != null || isFullscreenCustomView) {
-            0
+            if (!isHome && isTop && !browserChromeHidden) systemTopInsetPx + barHeight + dockGap * 2 else 0
         } else {
             systemTopInsetPx + if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap * 2 else 0
         }
@@ -4897,7 +5035,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.layoutCollapsedBar.visibility = View.GONE
 
         val isHome = isHomePageUrl(activeWebView?.url)
-        val isFullBleed = isFullBleedAssetUrl(activeWebView?.url)
+        val isFullBleed = isFullBleedContentUrl(activeWebView?.url)
         if (isHome) {
             binding.topBar.visibility = View.GONE
             browserChromeHidden = false
@@ -5160,6 +5298,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 loadingTab?.thirdPartyRequestHosts?.clear()
                 loadingTab?.statusBarColor = null
                 loadingTab?.isLightStatusBar = null
+                if (pageUrl != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                 if (view == activeWebView) {
                     cachedAiSummaryUrl = null
                     cachedAiSummaryJson = null
@@ -5287,7 +5426,22 @@ open class MediaHubActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (!url.isNullOrBlank()) {
+                    tabs.firstOrNull { it.webView === view }?.let { tab ->
+                        if (tab.url != url && !tab.isOfflineReader) {
+                            tab.url = url
+                            tab.statusBarColor = null
+                            tab.isLightStatusBar = null
+                            tab.isLightNavBar = null
+                        }
+                    }
+                }
                 if (view === activeWebView) {
+                    if (url != autoHiddenMediaUrl) autoHiddenMediaUrl = null
+                    if (!binding.urlInput.hasFocus() && !url.isNullOrBlank()) {
+                        updateUrlBar(url, view?.title)
+                    }
+                    refreshEdgeToEdgeLayout(url)
                     syncWebViewportInsets(view)
                     syncPageStatusBarSurface(view, url)
                 }
@@ -6030,15 +6184,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val dy = scrollY - oldScrollY
                 binding.topBar.removeCallbacks(showChromeOnIdleRunnable)
 
-                // Keep the address bar and video minimize control available while a video plays.
-                if (isMediaPlaying && hasActiveVideo && binding.btnPictureInPicture.visibility == View.VISIBLE) {
-                    if (browserChromeHidden) setBrowserChromeVisible(true)
-                    return@setOnScrollChangeListener
-                }
-
                 val density = resources.displayMetrics.density
-                val scrollThreshold = (18 * density).toInt().coerceAtLeast(36)
-                val minScrollToHide = (64 * density).toInt()
+                val scrollThreshold = (10 * density).toInt().coerceAtLeast(22)
+                val minScrollToHide = (24 * density).toInt()
 
                 // On Google Images, keep the bottom bar docked to avoid flickering while tapping or inspecting thumbnails
                 if (isGoogleImageSearch) {
@@ -24858,10 +25006,17 @@ open class MediaHubActivity : AppCompatActivity() {
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
             stopPlaybackRunnable = null
             lastMediaPlayingTime = System.currentTimeMillis()
-            if (hasActiveVideo && customView == null && !isFullscreenCustomView &&
-                !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode)
+            val activeUrl = activeTab?.url.orEmpty()
+            val isMediaWatch = activeUrl.contains("youtube.com/watch") ||
+                activeUrl.contains("youtube.com/shorts") ||
+                activeUrl.contains("youtu.be/")
+            if (hasActiveVideo && isMediaWatch && customView == null && !isFullscreenCustomView &&
+                !(Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) &&
+                !binding.urlInput.hasFocus() &&
+                autoHiddenMediaUrl != activeUrl
             ) {
-                setBrowserChromeVisible(true)
+                autoHiddenMediaUrl = activeUrl
+                setBrowserChromeVisible(false)
             }
             // Keep screen on during active video/audio playback
             if (customView == null && !isFullscreenCustomView) {

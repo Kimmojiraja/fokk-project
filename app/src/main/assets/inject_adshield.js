@@ -2441,17 +2441,230 @@
     }
 
     // =========================================================================
-    // 1B. PLAY-STORE-SAFE COSMETIC GLASS & EDGE-TO-EDGE POLISH FOR YOUTUBE MOBILE
+    // 1B. PLAY-STORE-SAFE BOTTOM COMMAND BAR COLLISION GUARD + SCROLL SYNC + YOUTUBE GLASS UI
     // Pure layout/backdrop styling only (zero player/ad/stream tampering).
     // =========================================================================
-    (function installYouTubeGlassPolish() {
+    (function installEdgeToEdgeAndDockGuard() {
         try {
-            if (!isYouTube || window.self !== window.top) return;
+            if (window.self !== window.top) return;
+
+            var dockScanTimer = null;
+            var dockStyleId = '__fokk_bottom_dock_guard';
+
+            function injectDockGuardStyles() {
+                if (document.getElementById(dockStyleId)) return;
+                var style = document.createElement('style');
+                style.id = dockStyleId;
+                style.textContent =
+                    'html [data-fokk-lifted="1"] {' +
+                    '  transition: translate 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important;' +
+                    '}' +
+                    'html.fokk-bottom-dock-on [data-fokk-lifted="1"] {' +
+                    '  translate: 0 calc(-1 * var(--fokk-total-dock, calc(var(--fokk-safe-bottom, 0px) + var(--fokk-dock-offset, 66px)))) !important;' +
+                    '}' +
+                    'html.fokk-bottom-dock-on.fokk-locked-viewport-shell,' +
+                    'html.fokk-bottom-dock-on.fokk-locked-viewport-shell body {' +
+                    '  box-sizing: border-box !important;' +
+                    '  padding-bottom: var(--fokk-total-dock, calc(var(--fokk-safe-bottom, 0px) + var(--fokk-dock-offset, 66px))) !important;' +
+                    '}' +
+                    'body {' +
+                    '  scroll-padding-bottom: calc(96px + var(--fokk-safe-bottom, 0px)) !important;' +
+                    '}';
+                (document.head || document.documentElement).appendChild(style);
+            }
+
+            function readTotalDockPx() {
+                var html = document.documentElement;
+                if (!html) return 0;
+                var cs = getComputedStyle(html);
+                var raw = parseFloat(cs.getPropertyValue('--fokk-total-dock') || '');
+                if (!isNaN(raw) && raw > 0) return raw;
+                var sb = parseFloat(cs.getPropertyValue('--fokk-safe-bottom') || '0') || 0;
+                var off = parseFloat(cs.getPropertyValue('--fokk-dock-offset') || '66') || 66;
+                return sb + off;
+            }
+
+            function scanAndLiftBottomControls() {
+                try {
+                    injectDockGuardStyles();
+                    var html = document.documentElement;
+                    var body = document.body;
+                    if (!html || !body) return;
+                    var dockActive = html.classList.contains('fokk-bottom-dock-on');
+                    var dockPx = dockActive ? readTotalDockPx() : 0;
+
+                    var htmlCs = getComputedStyle(html);
+                    var bodyCs = getComputedStyle(body);
+                    var isLockedShell = !isYouTube &&
+                        (htmlCs.overflowY === 'hidden' || bodyCs.overflowY === 'hidden') &&
+                        html.scrollHeight <= (window.innerHeight + 8);
+                    html.classList.toggle('fokk-locked-viewport-shell', isLockedShell);
+
+                    var prevLifted = document.querySelectorAll('[data-fokk-lifted="1"]');
+                    for (var p = 0; p < prevLifted.length; p++) {
+                        var pe = prevLifted[p];
+                        var pcs = getComputedStyle(pe);
+                        var pr = pe.getBoundingClientRect();
+                        if ((pcs.position !== 'fixed' && pcs.position !== 'sticky') ||
+                            pcs.display === 'none' || pr.height > 175) {
+                            pe.removeAttribute('data-fokk-lifted');
+                        }
+                    }
+
+                    if (!dockActive || dockPx <= 0 || window.innerHeight <= 0) return;
+
+                    var vh = window.innerHeight;
+                    var vw = window.innerWidth || 360;
+                    var dangerTop = vh - Math.max(100, dockPx + 8);
+                    var seen = new Set();
+                    var candidateList = [];
+
+                    function collectFixedCandidate(node) {
+                        var cur = node;
+                        for (var d = 0; d < 8 && cur && cur !== html && cur !== body; d++) {
+                            if (!seen.has(cur)) {
+                                seen.add(cur);
+                                candidateList.push(cur);
+                            }
+                            if (cur.parentElement) {
+                                cur = cur.parentElement;
+                            } else {
+                                var root = cur.getRootNode && cur.getRootNode();
+                                cur = (root && root.host) ? root.host : null;
+                            }
+                        }
+                    }
+
+                    // 1. Hit-test actual bottom-band screen coordinates to catch obfuscated SPAs & Watch drawers in O(depth).
+                    if (typeof document.elementsFromPoint === 'function') {
+                        var sampleXs = [vw * 0.25, vw * 0.5, vw * 0.8];
+                        var sampleYs = [vh - 14, vh - 44, vh - 76];
+                        for (var xi = 0; xi < sampleXs.length; xi++) {
+                            for (var yi = 0; yi < sampleYs.length; yi++) {
+                                if (sampleYs[yi] < 0) continue;
+                                var hits = document.elementsFromPoint(sampleXs[xi], sampleYs[yi]);
+                                for (var hi = 0; hi < hits.length && hi < 8; hi++) {
+                                    collectFixedCandidate(hits[hi]);
+                                }
+                            }
+                        }
+                    }
+
+                    // 2. Supplement with semantic bottom bars & YouTube player/playlist renderers.
+                    var queried = document.querySelectorAll(
+                        'ytm-pivot-bar-renderer, ytm-playlist-panel-renderer, .playlist-controls, ' +
+                        'ytm-miniplayer-bar-renderer, ytm-bottom-ui-container, tp-yt-paper-toast, ' +
+                        'footer, nav, [role="toolbar"], [role="navigation"], [role="contentinfo"], ' +
+                        '[class*="playlist" i], [class*="bottom-bar" i], [class*="sticky-footer" i]'
+                    );
+                    for (var q = 0; q < queried.length && q < 150; q++) {
+                        if (!seen.has(queried[q])) {
+                            seen.add(queried[q]);
+                            candidateList.push(queried[q]);
+                        }
+                    }
+
+                    for (var i = 0; i < candidateList.length; i++) {
+                        var el = candidateList[i];
+                        if (!el || el === html || el === body) continue;
+                        if (el.id && el.id.indexOf('__fokk') === 0) continue;
+                        if (el.parentElement && el.parentElement.closest('[data-fokk-lifted="1"]')) continue;
+
+                        var cs = getComputedStyle(el);
+                        if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+                        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) continue;
+
+                        var r = el.getBoundingClientRect();
+                        if (r.width < 36 || r.height < 22 || r.height > 175) continue;
+
+                        var already = el.getAttribute('data-fokk-lifted') === '1';
+                        var baseBottom = r.bottom + (already ? dockPx : 0);
+                        var baseTop = r.top + (already ? dockPx : 0);
+
+                        if (baseBottom >= dangerTop && baseTop >= (vh - 210) && baseTop <= vh) {
+                            var childLifted = el.querySelectorAll('[data-fokk-lifted="1"]');
+                            for (var c = 0; c < childLifted.length; c++) {
+                                childLifted[c].removeAttribute('data-fokk-lifted');
+                            }
+                            el.setAttribute('data-fokk-lifted', '1');
+                        } else if (already) {
+                            el.removeAttribute('data-fokk-lifted');
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            window.__fokkScanBottomControls = function() {
+                if (dockScanTimer) return;
+                dockScanTimer = requestAnimationFrame(function() {
+                    dockScanTimer = null;
+                    scanAndLiftBottomControls();
+                });
+            };
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', window.__fokkScanBottomControls, { once: true });
+            } else {
+                window.__fokkScanBottomControls();
+            }
+            window.addEventListener('resize', window.__fokkScanBottomControls, { passive: true });
+            setTimeout(window.__fokkScanBottomControls, 500);
+            setTimeout(window.__fokkScanBottomControls, 1400);
+
+            var dockObserver = new MutationObserver(function() {
+                if (document.documentElement.classList.contains('fokk-bottom-dock-on')) {
+                    window.__fokkScanBottomControls();
+                }
+            });
+            dockObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+            // Sync inner container & touch scroll gestures with native command pill hide/show.
+            var touchStartY = 0;
+            var touchStartX = 0;
+            var gestureSent = false;
+            var startInnerScrollTop = 0;
+            function findScrollParentTop(target) {
+                var node = target;
+                while (node && node !== document && node !== document.body && node !== document.documentElement) {
+                    if (node.scrollTop > 0) return node.scrollTop;
+                    node = node.parentElement;
+                }
+                return 0;
+            }
+            document.addEventListener('touchstart', function(e) {
+                if (!e.touches || e.touches.length !== 1) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+                gestureSent = false;
+                startInnerScrollTop = findScrollParentTop(e.target);
+            }, { capture: true, passive: true });
+
+            document.addEventListener('touchmove', function(e) {
+                if (gestureSent || !e.touches || e.touches.length !== 1) return;
+                if (!window.FokkShieldBridge || typeof window.FokkShieldBridge.onPageScrollGesture !== 'function') return;
+                var dy = touchStartY - e.touches[0].clientY;
+                var dx = touchStartX - e.touches[0].clientX;
+                if (Math.abs(dy) < 26 || Math.abs(dy) <= Math.abs(dx) * 1.35) return;
+                if (dy > 26) {
+                    gestureSent = true;
+                    try { window.FokkShieldBridge.onPageScrollGesture(1); } catch (_) {}
+                } else if (dy < -36 && ((window.scrollY || 0) > 10 || startInnerScrollTop > 10)) {
+                    gestureSent = true;
+                    try { window.FokkShieldBridge.onPageScrollGesture(-1); } catch (_) {}
+                }
+            }, { capture: true, passive: true });
+
+            if (!isYouTube) return;
 
             function syncYtColorSchemeClass() {
                 try {
                     var html = document.documentElement;
                     if (!html) return;
+                    var isShorts = (window.location.pathname || '').indexOf('/shorts') === 0;
+                    html.classList.toggle('fokk-yt-shorts', isShorts);
+                    var hdr = document.querySelector('.mobile-topbar-header, ytm-mobile-topbar-renderer');
+                    var isFixedHdr = !!(hdr && getComputedStyle(hdr).position === 'fixed');
+                    html.classList.toggle('fokk-yt-fixed-header', !isShorts && isFixedHdr);
                     var isDark = html.hasAttribute('dark') ||
                         html.hasAttribute('darker-dark-theme') ||
                         html.getAttribute('dark') === 'true';
@@ -2467,12 +2680,26 @@
                     html.classList.toggle('fokk-yt-light', !isDark);
                 } catch (_) {}
             }
+            window.__fokkSyncYtTop = syncYtColorSchemeClass;
 
-            function injectGlassStylesheet() {
+            function injectYouTubeGlassStylesheet() {
                 if (document.getElementById('__fokk_yt_glass_ui')) return;
                 var style = document.createElement('style');
                 style.id = '__fokk_yt_glass_ui';
                 style.textContent =
+                    'html.fokk-yt-fixed-header:not(.fokk-yt-shorts) ytm-app {' +
+                    '  padding-top: var(--fokk-safe-top, 0px) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) .mobile-topbar-header,' +
+                    'html:not(.fokk-yt-shorts) ytm-mobile-topbar-renderer:not(:has(.mobile-topbar-header)) {' +
+                    '  padding-top: var(--fokk-safe-top, 0px) !important;' +
+                    '  height: calc(48px + var(--fokk-safe-top, 0px)) !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) #player-container-id,' +
+                    'html:not(.fokk-yt-shorts) ytm-player#player-container-id {' +
+                    '  top: var(--fokk-safe-top, 0px) !important;' +
+                    '}' +
                     'html.fokk-yt-dark ytm-mobile-topbar-renderer,' +
                     'html.fokk-yt-dark .mobile-topbar-header,' +
                     'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
@@ -2518,23 +2745,20 @@
                     '  bottom: 0 !important;' +
                     '  height: calc(48px + var(--fokk-safe-bottom, 0px)) !important;' +
                     '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;' +
-                    '  transform: translateY(0) !important;' +
-                    '  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.18s ease, padding-bottom 0.18s ease !important;' +
-                    '  will-change: transform !important;' +
+                    '  translate: 0 0 !important;' +
+                    '  transition: translate 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.18s ease, padding-bottom 0.18s ease !important;' +
+                    '  will-change: translate !important;' +
                     '}' +
                     'html.fokk-bottom-dock-on ytm-pivot-bar-renderer {' +
                     '  height: 48px !important;' +
                     '  padding-bottom: 0px !important;' +
-                    '  transform: translateY(calc(-1 * (var(--fokk-safe-bottom, 0px) + var(--fokk-dock-offset, 64px)))) !important;' +
-                    '}' +
-                    'ytm-app, body {' +
-                    '  scroll-padding-bottom: calc(96px + var(--fokk-safe-bottom, 0px)) !important;' +
+                    '  translate: 0 calc(-1 * var(--fokk-total-dock, calc(var(--fokk-safe-bottom, 0px) + var(--fokk-dock-offset, 66px)))) !important;' +
                     '}';
                 (document.head || document.documentElement).appendChild(style);
             }
 
             syncYtColorSchemeClass();
-            injectGlassStylesheet();
+            injectYouTubeGlassStylesheet();
 
             var obs = new MutationObserver(function(mutations) {
                 for (var i = 0; i < mutations.length; i++) {
@@ -2546,9 +2770,19 @@
             });
             obs.observe(document.documentElement, { attributes: true, attributeFilter: ['dark', 'darker-dark-theme'] });
 
+            window.addEventListener('yt-navigate-finish', function() {
+                syncYtColorSchemeClass();
+                window.__fokkScanBottomControls();
+            }, { passive: true });
+            window.addEventListener('popstate', function() {
+                syncYtColorSchemeClass();
+                window.__fokkScanBottomControls();
+            }, { passive: true });
+
             document.addEventListener('DOMContentLoaded', function() {
                 syncYtColorSchemeClass();
-                injectGlassStylesheet();
+                injectYouTubeGlassStylesheet();
+                window.__fokkScanBottomControls();
             }, { once: true });
         } catch (_) {}
     })();
