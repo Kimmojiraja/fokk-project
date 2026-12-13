@@ -618,6 +618,10 @@ object FokkAiEngine {
         // Normalize leaked triple-asterisk emphasis ("***Title***") to clean bold
         s = s.replace(Regex("""\*{3,}([^*\n]{1,120}?)\*{3,}"""), "**$1**")
         s = s.replace(Regex("""(?m)^[ \t]*\*{2,}[ \t]*$"""), "")
+        // Drop a lone bold opener that never closes on its line ("**Status: ..." -> "Status: ...")
+        s = s.lines().joinToString("\n") { line ->
+            if (Regex("""\*\*""").findAll(line).count() % 2 == 1) line.replaceFirst("**", "") else line
+        }
         s = s.replace(Regex("""(?<=[\p{L}\p{N})\]])\*{3,}"""), "")
         s = s.replace(Regex("""\bPage\s+Content\b\.?"""), "")
         s = s.replace(Regex("""(?im)^\s*(?:\*{0,2}|#{1,4}\s*)(?:Confirmed|Partially Confirmed|Unverified|Refuted|Verdict|Status)\s*:\s*(?:\*{0,2}|Reported Claim\s*/\s*Speculation\s*\n+)?"""), "")
@@ -1121,7 +1125,7 @@ object FokkAiEngine {
                     append("\nPage Content:\n$relevantPageContext\n")
                 }
                 if (pageHost.contains("youtube.com", ignoreCase = true) || pageHost.contains("youtu.be", ignoreCase = true)) {
-                    append("\nVIDEO TAKEAWAYS: Skip sponsors/filler, give crisp bullet takeaways, and include `[MM:SS]` timestamps when chapters/transcripts provide them.\n")
+                    append("\nVIDEO TAKEAWAYS: Skip sponsors/filler. Give the takeaways as prose sentences, not a bullet list, and put `[MM:SS]` timestamps inline when chapters/transcripts provide them.\n")
                 }
             } else {
                 append("CONTEXT: Open-domain research & synthesis query.\n\n")
@@ -1149,19 +1153,20 @@ object FokkAiEngine {
             }
             append("\nPRESENTATION & STRUCTURE (MANDATORY):\n")
             append("- Direct Lead Verdict (2–3 sentences): Open immediately with the core answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:').\n")
-            append("- Clean Scannable Structure (ZERO prose walls, ZERO duplicate lists): Always break multi-point answers into focused `###` sections with concise paragraphs (max 3 sentences per paragraph) and single-line bullets (`- **Label:** detail`). NEVER output the same list twice (e.g. never repeat movies as bullets AND again as a numbered `1..10` recap!).\n")
-            append("- Adapt Intelligently to Query Type:\n")
-            append("  • Single Movie / Series / Album / Song / Game Critique ('is X good to watch?', 'tell me about Y'): Lead Verdict (premise, years/seasons or runtime, critical standing) + `### Why It Stands Out` (concrete strengths—writing, performances, direction) + `### Caveats & Who Might Skip` (honest pacing/tone warnings) + `### Quick Facts & Watch Order` (creator/cast, related sequels/spin-offs, streaming where known).\n")
-            append("  • Franchises, Filmographies, Tracklists & Recommendations: Lead Overview + grouped `###` sections (`### Main Films`, `### Spin-offs & TV Series`, `### Box Office & Themes`). List each title ONCE cleanly as `- **Exact Title (Year):** Format/runtime & lead cast — 1 crisp sentence premise.` NEVER put creative media titles inside a Markdown table.\n")
-            append("  • Comparisons (`vs`, `compare`), Specs, Pricing & Standings: Decisive verdict lead + compact Markdown Table (`| Metric | Option A | Option B |`) + `### Key Trade-offs`.\n")
-            append("  • Product Reviews, Fact-Checks, News, Finance, Science & Tutorials: Straight verdict + `### Confirmed Facts` vs `### Unverified / Watch Out For` (or `### Pros` / `### Cons` or numbered `1. **Step:**` + fenced code blocks).\n")
+            append("- Flowing Prose (MANDATORY): Write connected paragraphs, not lists. Never use `-`, `*`, `•` or numbered lists, and never write `**Label:** detail` lines. Most answers need no heading at all: let the prose carry the structure. Add a `###` heading only when the answer covers four or more clearly separate topics, and make that heading 1–4 plain words with no bold, no colon and no full stop. Keep every paragraph to 2–4 sentences.\n")
+            append("- Lists Only On Request: Zero list markers by default. Use a short list only when the user asks for a list, steps, options, prices or a direct comparison, and then use plain `1.` steps or one-line `-` items with no bold labels. A factual question, a critique, a news answer or a follow-up never needs a list. A request for the best, top or recommended titles does count as a list request.\n")
+            append("- Adapt the Content to Query Type (keep the prose form):\n")
+            append("  • Single Movie / Series / Album / Song / Game Critique ('is X good to watch?', 'tell me about Y'): Lead verdict, then prose on what it does well and prose on who should skip it, with cast, runtime and where to watch inside the sentences.\n")
+            append("  • Franchises, Filmographies, Tracklists & Recommendations: One short overview paragraph, then one line per title: `- **Exact Title (Year)** — one short sentence on what it is`. Each line must start with a real title, never with a theme, a label or a section name. Never repeat the same title twice, and never put titles in a Markdown table. These lines also feed the artwork cards, so a wrong line becomes a wrong card.\n")
+            append("  • Comparisons (`vs`, `compare`), Specs, Pricing & Standings: Decisive verdict first, then one short paragraph per option, then one paragraph on the trade-offs. No table unless the user asks for one.\n")
+            append("  • Product Reviews, Fact-Checks, News, Finance, Science & Tutorials: Straight verdict, then prose that keeps confirmed facts and open questions in separate paragraphs. Use a fenced code block only for real code.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` brackets.\n")
             } else {
                 append("- Citations: Place inline `[1]`, `[2]` cleanly right before/with sentence-ending punctuation (no space before `.`, e.g. `...in 2015[1].` or `...in 2015 [1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
             }
             append("- Rich, concrete detail: every section must earn its place with specific names, dates, numbers, ratings, runtime, cast, or trade-offs. No vague lines like 'it is popular' without evidence.\n")
-            append("- Typography: ZERO emojis; bold only `###` headings, table headers, and short `Label:` lead-ins (use `*Title*` italics sparingly where helpful, never quote-spam every word). Never emit `***triple asterisks***` or stray `**` markers. End non-trivial ambiguity with one concise **Bottom Line** sentence.\n")
+            append("- Typography: ZERO emojis. Bold is only for `###` headings and the closing `**Bottom Line**` lead-in, never for labels or names inside a sentence. Italics (`*Title*`) are only for exact titles of films, songs, albums, books and games, for foreign words, and for at most two emphasis words, never for a whole sentence. Never emit `***triple asterisks***` or stray `**`/`*` markers. Add one short `**Bottom Line**` line only for a critique, a comparison or a debatable claim where the reader needs a final verdict. Never add it to news, facts, definitions, how-to answers or short replies, and never repeat the same point in it.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` (zero `[brackets]`).")
         }
 
@@ -1296,7 +1301,7 @@ object FokkAiEngine {
             return list
         }
         if (!qLower.contains("takeaway") && !qLower.contains("summary")) {
-            list.add("What are the key takeaways in 3 bullet points?")
+            list.add("What are the key takeaways?")
         }
         if (!qLower.contains("context") && !qLower.contains("background")) {
             list.add("What is the broader background or context here?")

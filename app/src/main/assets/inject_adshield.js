@@ -1147,11 +1147,7 @@
         div[class*="consent_overlay"],
         div[id*="sp_message_container"],
 
-        /* YouTube Web Ads & Sponsored Cards */
-        ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer),
-        ytm-item-section-renderer:has(ytm-ad-slot-renderer),
-        ytm-item-section-renderer:has([aria-label*="Sponsored" i]),
-        ytm-video-with-context-renderer:has([aria-label*="Sponsored" i]),
+        /* YouTube Web Ads & Sponsored Cards (plain selectors only, always valid) */
         ytm-compact-promoted-item-renderer,
         div.ytm-promoted-sparkles-web-renderer,
         ytm-promoted-sparkles-web-renderer,
@@ -1164,12 +1160,12 @@
         ytd-banner-promo-renderer,
         ytd-ad-slot-renderer,
         ytd-in-feed-ad-layout-renderer,
-        ytd-rich-item-renderer:has(ytd-ad-slot-renderer),
-        ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer),
-        ytd-rich-item-renderer:has([aria-label*="Sponsored" i]),
-        ytd-rich-item-renderer:has(.badge-style-type-ad),
-        ytd-video-renderer:has([aria-label*="Sponsored" i]),
-        ytd-video-renderer:has(.badge-style-type-ad),
+        ytd-statement-banner-renderer,
+        ytd-primetime-promo-renderer,
+        ytd-merch-shelf-renderer,
+        ytd-companion-slot-renderer,
+        #masthead-ad,
+        #player-ads,
         .ytp-ad-overlay-container,
         ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
 
@@ -1274,6 +1270,26 @@
         html.fokk-pip-active [data-fokk-pip-hidden="true"] {
             display: none !important;
         }
+
+        /* YouTube structural ad wrappers. These need :has() (Chrome 105+), so they
+           sit in their own rule: an old WebView drops only this rule, never the
+           plain ad-slot selectors above. */
+        ytm-item-section-renderer:has(ytm-promoted-sparkles-web-renderer) { display: none !important; }
+        ytm-item-section-renderer:has(ytm-ad-slot-renderer) { display: none !important; }
+        ytm-item-section-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
+        ytm-video-with-context-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
+        ytd-rich-item-renderer:has(ytd-ad-slot-renderer) { display: none !important; }
+        ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer) { display: none !important; }
+        ytd-rich-item-renderer:has(ytd-promoted-video-renderer) { display: none !important; }
+        ytd-rich-item-renderer:has(ytd-display-ad-renderer) { display: none !important; }
+        ytd-rich-item-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
+        ytd-rich-item-renderer:has(.badge-style-type-ad) { display: none !important; }
+        ytd-video-renderer:has([aria-label*="Sponsored" i]) { display: none !important; }
+        ytd-video-renderer:has(.badge-style-type-ad) { display: none !important; }
+        ytd-compact-video-renderer:has(.badge-style-type-ad) { display: none !important; }
+        ytd-rich-section-renderer:has(ytd-statement-banner-renderer) { display: none !important; }
+        ytd-rich-section-renderer:has(ytd-banner-promo-renderer) { display: none !important; }
+        ytd-rich-section-renderer:has(ytd-primetime-promo-renderer) { display: none !important; }
     `;
 
     function injectCosmetics() {
@@ -1467,9 +1483,20 @@
                 }
             } catch (_) {}
         }, 1500);
+        // Remove a new ad card as soon as it is parsed, not on the next timer tick
+        let fokkYtScrubTimer = null;
+        try {
+            new MutationObserver(function() {
+                if (fokkYtScrubTimer) return;
+                fokkYtScrubTimer = setTimeout(function() {
+                    fokkYtScrubTimer = null;
+                    if (!document.hidden) scrubYouTubeSponsored();
+                }, 60);
+            }).observe(document.documentElement, { childList: true, subtree: true });
+        } catch (e) {}
         setInterval(function() {
             if (!document.hidden) { scrubYouTubeSponsored(); skipYouTubeVideoAds(); }
-        }, 700);
+        }, 300);
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden) { scrubYouTubeSponsored(); skipYouTubeVideoAds(); }
         }, { passive: true });
