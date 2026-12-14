@@ -3761,6 +3761,9 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun isAppBackgrounded(): Boolean = !activity.isActivityResumed
+
+        @JavascriptInterface
         fun isExternalAudioPlaying(): Boolean {
             if (System.currentTimeMillis() - activity.lastManualBgPlayMs < 6_000L) return false
             val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -6258,6 +6261,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 transport.webView = popupWebView
                 message.sendToTarget()
                 updateTabCounter()
+                enforceLiveWebViewBudget()
                 return true
             }
 
@@ -6662,8 +6666,49 @@ open class MediaHubActivity : AppCompatActivity() {
         applyDesktopMode(webView, tab.isDesktop)
         tabs.add(tab)
         switchToTab(tabs.size - 1)
+        enforceLiveWebViewBudget()
         loadUrlInWebView(webView, initialUrl)
         updateTabCounter()
+        persistSession()
+    }
+
+    /** Background audio tabs stay live so the memory guard never cuts a song. */
+    private fun isBackgroundAudioTab(url: String?): Boolean {
+        val host = runCatching { Uri.parse(url.orEmpty()).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return false
+        return BACKGROUND_AUDIO_HOSTS.any { host == it || host.endsWith("." + it) }
+    }
+
+    /**
+     * Keeps the number of live page processes bounded so many open tabs cannot get the app
+     * killed for low memory. Only background tabs are suspended, and their URL and title are
+     * kept, so the tab reloads exactly where it was when the user opens it again.
+     */
+    private fun enforceLiveWebViewBudget() {
+        var liveCount = tabs.count { it.webView != null }
+        if (liveCount <= MAX_LIVE_WEBVIEWS) return
+        val candidates = tabs.withIndex()
+            .filter { (idx, tab) ->
+                idx != activeTabIndex && idx != secondaryTabIndex && tab.webView != null &&
+                    !tab.isHibernated && !isBackgroundAudioTab(tab.url)
+            }
+            .sortedBy { it.value.lastActiveTime }
+        for ((_, tab) in candidates) {
+            if (liveCount <= MAX_LIVE_WEBVIEWS) break
+            val wv = tab.webView ?: continue
+            tab.url = wv.url?.takeIf { isWebUrl(it) || it.startsWith("file:///android_asset/") } ?: tab.url
+            tab.title = wv.title?.takeIf(String::isNotBlank) ?: tab.title
+            cancelPendingWebPermission(wv)
+            cancelPendingLocationPermission(wv)
+            runCatching { wv.stopLoading() }
+            runCatching { binding.tabContainer.removeView(wv) }
+            pageUrlsByWebView.remove(wv)
+            runCatching { wv.destroy() }
+            tab.webView = null
+            tab.isSuspended = true
+            tab.suspendedForMemory = true
+            tab.shouldLoadOnSelect = true
+            liveCount -= 1
+        }
         persistSession()
     }
 
@@ -9605,7 +9650,12 @@ open class MediaHubActivity : AppCompatActivity() {
         try {
             val file = getTabThumbFile(tab.id)
             if (file.exists() && file.length() > 0) {
-                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / (sample * 2) >= THUMBNAIL_TARGET_WIDTH_PX) sample *= 2
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
                 if (bmp != null && isBitmapValid(bmp)) {
                     return bmp
                 } else {
@@ -25442,6 +25492,9 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
+        // Hold audio focus while backgrounded so the system keeps our web audio alive, and so a
+        // real external player (calls, music apps) still reports AUDIOFOCUS_LOSS to us.
+        if (isMediaPlaying) requestMediaAudioFocus()
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
@@ -25589,6 +25642,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        // A second arm pass covers the case where the page paused itself during the
+        // Home/app-switch transition, after the onPause arm scan already ran.
+        if (!backgroundPlaybackArmed) armWebMediaForBackground()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
         if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed) && !pausedByAudioFocusLoss) {
@@ -30835,6 +30891,12 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_SESSION_TABS = "key_session_tabs_v1"
         private const val PREF_SESSION_ACTIVE_TAB = "key_session_active_tab_v1"
         private const val MAX_RESTORED_TABS = 50
+        private const val MAX_LIVE_WEBVIEWS = 8
+        private val BACKGROUND_AUDIO_HOSTS = setOf(
+            "youtube.com", "youtu.be", "music.youtube.com", "spotify.com",
+            "soundcloud.com", "twitch.tv", "vimeo.com", "dailymotion.com", "rumble.com"
+        )
+        private const val THUMBNAIL_TARGET_WIDTH_PX = 320
         private const val MAX_REPORTED_HOSTS = 12
         private const val MAX_DOWNLOAD_FILENAME_LENGTH = 180
         private const val MEDIA_RECENT_ACTIVITY_WINDOW_MS = 5_000L

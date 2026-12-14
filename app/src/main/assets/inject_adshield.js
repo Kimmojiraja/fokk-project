@@ -807,14 +807,43 @@
             }
         }
     }, true);
+    function fokkAppIsBackgrounded() {
+        try {
+            if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isAppBackgrounded === 'function') {
+                return !!window.FokkMediaBridge.isAppBackgrounded();
+            }
+        } catch (e) {}
+        return false;
+    }
+    function fokkInBackgroundTransition() {
+        if (window.__fokk_is_background) return true;
+        if (document.visibilityState === 'hidden') return true;
+        if (fokkAppIsBackgrounded()) return true;
+        return false;
+    }
     document.addEventListener('pause', function(event) {
         const media = event.target;
         if (!(media instanceof HTMLMediaElement)) return;
         if (!window.__fokk_is_background) {
-            // Page is already hidden (Home, app switch, screen off) but native background mode is
-            // still arming. The site paused itself, the user did not: keep it resumable.
-            if (document.visibilityState === 'hidden' && !media.ended) {
+            // The site can pause its own media before Chromium reports the page as hidden and
+            // before native background mode arrives. When the app is leaving (Home, app switch,
+            // screen off) that pause is site-initiated, so keep the media resumable.
+            if (!media.ended && fokkInBackgroundTransition()) {
+                media._fokkWasPlaying = true;
+                media._fokkUserPaused = false;
                 fokkBackgroundMedia.add(media);
+                if (fokkAppIsBackgrounded() || document.visibilityState === 'hidden') {
+                    setTimeout(function() {
+                        if (window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.isConnected) return;
+                        if (!fokkInBackgroundTransition()) return;
+                        if (media.paused) {
+                            try {
+                                const p = media.play();
+                                if (p && typeof p.catch === 'function') p.catch(function() {});
+                            } catch (e) {}
+                        }
+                    }, 80);
+                }
                 return;
             }
             media._fokkWasPlaying = false;
@@ -824,7 +853,7 @@
             const nowMs = Date.now();
             const elapsedBgMs = nowMs - (window.__fokk_bg_started_at || 0);
             const elapsedManualMs = nowMs - (window.__fokk_manual_play_at || 0);
-            if (elapsedBgMs < 2500 || elapsedManualMs < 6000) {
+            if (elapsedBgMs < 5000 || elapsedManualMs < 6000) {
                 // Instant 0ms recovery during Home/app-switch transition or right after user tapped Play in notification
                 setTimeout(function() {
                     if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
@@ -1768,12 +1797,18 @@
             }, { capture: true, passive: true });
         });
 
-        setInterval(function() {
+        let fokkYtSweepDelay = 800;
+        const fokkYtSweepStart = Date.now();
+        const fokkYtSweep = function() {
             if (!document.hidden) {
                 scrubYouTubeSponsored();
                 restoreYouTubeAudioOnResume();
             }
-        }, 800);
+            // Slow down after the first 90 s so an idle player stops doing constant work.
+            if (Date.now() - fokkYtSweepStart > 90000) fokkYtSweepDelay = 3000;
+            setTimeout(fokkYtSweep, fokkYtSweepDelay);
+        };
+        setTimeout(fokkYtSweep, fokkYtSweepDelay);
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden) {
                 scrubYouTubeSponsored();
