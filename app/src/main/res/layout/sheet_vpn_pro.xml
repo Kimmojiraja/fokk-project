@@ -300,7 +300,7 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 4: TMB AI Deep Forensics -->
+        <!-- Pillar 4: Oryn AI Deep Forensics -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -313,7 +313,7 @@
                 android:layout_height="24dp"
                 android:src="@drawable/ic_shield_check"
                 app:tint="#A78BFA"
-                android:contentDescription="TMB AI Deep Forensics" />
+                android:contentDescription="Oryn AI Deep Forensics" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -325,7 +325,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="TMB AI — Deep Fact-Check &amp; Audits"
+                    android:text="Oryn AI — Deep Fact-Check &amp; Audits"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />

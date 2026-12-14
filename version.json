@@ -1,6 +1,6 @@
 {
-    "changelog": "- YouTube Watch Polish: Eliminated scroll touch-flash highlights across video feeds/playlists and made Mix & playlist sheets snap completely flush up to the bottom of the video player so metadata never peeks behind the sheet.\n- AI Entity & Music Card Accuracy: Fixed year-mismatched Verified entity pills (e.g. Titanic 1997 vs 1953) and prioritized original artist tracks over acoustic/guitar cover results.\n- AI Typography & Varied Layouts: Refined modern sans-serif typography, tighter editorial spacing, and per-intent format blueprints (thematic bullets, credit tables, comparison grids, and clear ### headlines) across queries.",
-    "versionCode": 340,
-    "versionName": "3.2.13",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.13/app-direct-release.apk"
+    "changelog": "- Oryn AI Rebrand & Dual-Theme Logo: Renamed TMB AI to Oryn AI across the bottom bar, browser menu card, webpage command card, Ask Oryn AI sheet, history, dialogs, and prompts, featuring the new dark-emerald and light-slate A-ribbon emblems.\n- Calm Oryn AI Thinking Indicator: Replaced the blue music-bar loader with a refined breathing Oryn logo, quiet emerald status dot, and smooth mint-to-silver gradient shimmer across thinking stages.",
+    "versionCode": 341,
+    "versionName": "3.2.14",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.14/app-direct-release.apk"
 }

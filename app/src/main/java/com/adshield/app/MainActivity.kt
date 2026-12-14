@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle("ondwave Pro — \$4.99 / month")
             .setMessage(
                 "ondwave Pro includes:\n\n" +
-                "• TMB AI: higher daily limits & real-time truth audits\n" +
+                "• Oryn AI: higher daily limits & real-time truth audits\n" +
                 "• Fokk Epoch: expanded page monitors & snapshots\n" +
                 "• Epoch Pulse: live 3rd-party killer & bloat mute\n" +
                 "• Multi-device access: 2 Pro keys for up to 2 devices\n" +

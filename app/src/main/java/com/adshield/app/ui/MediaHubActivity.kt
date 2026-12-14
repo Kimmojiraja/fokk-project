@@ -2362,7 +2362,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.btnNavFavorite.imageTintList = ColorStateList.valueOf(secondary)
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
         binding.btnNavAi.setBackgroundResource(if (isLight) R.drawable.bg_nav_ai_pill_light else R.drawable.bg_nav_ai_pill)
-        binding.imgNavAiIcon.setImageResource(R.drawable.ic_nav_ai_wave)
+        binding.imgNavAiIcon.setImageResource(if (isLight) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave)
         binding.imgNavAiIcon.imageTintList = null
         binding.btnAiSummary.setImageResource(aiLogoRes)
         binding.btnAiSummary.imageTintList = null
@@ -7742,7 +7742,7 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.cardSuggestions.radius = 0f
         refreshEdgeToEdgeLayout()
 
-        // 1. Studio Command Header Row (Engine Pill + Ask TMB AI Pill + Close)
+        // 1. Studio Command Header Row (Engine Pill + Ask Oryn AI Pill + Close)
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -7790,9 +7790,9 @@ open class MediaHubActivity : AppCompatActivity() {
             ).apply { marginStart = (8 * density).toInt() }
             setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#132336"))
+                setColor(Color.parseColor(if (isLight) "#E6F7F2" else "#102420"))
                 cornerRadius = 20f * density
-                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#A7F3D0" else "#1D423A"))
             }
             setOnClickListener {
                 val q = binding.urlInput.text?.toString()?.trim().orEmpty()
@@ -7810,8 +7810,8 @@ open class MediaHubActivity : AppCompatActivity() {
             imageTintList = null
         })
         askAiPill.addView(TextView(this).apply {
-            text = "Ask AI"
-            setTextColor(accentColor)
+            text = "Ask Oryn AI"
+            setTextColor(Color.parseColor(if (isLight) "#047857" else "#34D399"))
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setPadding((6 * density).toInt(), 0, 0, 0)
@@ -8860,7 +8860,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     aiChatSessions[key] = AiChatSession(
                         sessionKey = key,
                         url = sObj.optString("url", ""),
-                        title = sObj.optString("title", "TMB AI"),
+                        title = sObj.optString("title", "Oryn AI"),
                         summaryJson = sObj.optString("summaryJson", "{}"),
                         pageContext = sObj.optString("pageContext", ""),
                         turns = turns
@@ -8993,8 +8993,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnTabAiHistory.setTextColor(selTxt)
                 sheetBinding.btnTabBrowsingHistory.background = null
                 sheetBinding.btnTabBrowsingHistory.setTextColor(unselTxt)
-                sheetBinding.editHistorySearch.hint = "Search TMB AI history..."
-                sheetBinding.textHistoryEmpty.text = "No TMB AI history yet"
+                sheetBinding.editHistorySearch.hint = "Search Oryn AI history..."
+                sheetBinding.textHistoryEmpty.text = "No Oryn AI history yet"
             }
         }
 
@@ -9242,7 +9242,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             setOnClickListener {
                                 confirmDestructiveAction(
                                     title = "Delete AI Analysis?",
-                                    message = "Remove \"$title\" from your TMB AI history?",
+                                    message = "Remove \"$title\" from your Oryn AI history?",
                                     positiveLabel = "Delete"
                                 ) {
                                     deleteAiHistoryItem(id)
@@ -9275,7 +9275,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         row.setOnLongClickListener {
                             confirmDestructiveAction(
                                 title = "Delete AI Analysis?",
-                                message = "Remove \"$title\" from your TMB AI history?",
+                                message = "Remove \"$title\" from your Oryn AI history?",
                                 positiveLabel = "Delete"
                             ) {
                                 deleteAiHistoryItem(id)
@@ -9339,13 +9339,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             } else {
                 confirmDestructiveAction(
-                    title = "Clear TMB AI History?",
-                    message = "This will permanently delete all saved TMB AI checks from your history.",
+                    title = "Clear Oryn AI History?",
+                    message = "This will permanently delete all saved Oryn AI checks from your history.",
                     positiveLabel = "Clear All"
                 ) {
                     localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
                     loadList()
-                    Toast.makeText(this, "TMB AI history cleared", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Oryn AI history cleared", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -15165,7 +15165,7 @@ open class MediaHubActivity : AppCompatActivity() {
             setBackgroundColor(strokeCol)
         })
 
-        // Decent bottom bar: Delete & Open side-by-side on left, TMB AI logo on right
+        // Decent bottom bar: Delete & Open side-by-side on left, Oryn AI logo on right
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -15200,7 +15200,7 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
             imageTintList = null
-            contentDescription = "Ask TMB AI"
+            contentDescription = "Ask Oryn AI"
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener {
                 viewerDialog.dismiss()
@@ -16545,7 +16545,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val publisherName = when {
                 sourceHost.isNotBlank() && !sourceHost.equals("fokk.ai", ignoreCase = true) ->
                     FokkSearchAggregator.cleanPublisherName(sourceHost)
-                source.equals("TMB AI", ignoreCase = true) || source.equals("Fokk", ignoreCase = true) || source.isBlank() ->
+                source.equals("Oryn AI", ignoreCase = true) || source.equals("TMB AI", ignoreCase = true) || source.equals("Fokk", ignoreCase = true) || source.isBlank() ->
                     "Open Web"
                 else -> source
             }
@@ -16763,7 +16763,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val modeLabel = when (currentAiMode) {
                     0 -> "· Summary"
-                    1 -> "· Ask AI"
+                    1 -> "· Ask Oryn AI"
                     else -> "· Truth & Bias"
                 }
                 sheetBinding.textAiHeaderModeSubtitle.text = modeLabel
@@ -16861,7 +16861,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 currentAiMode = mode
                 sheetBinding.textAiHeaderModeSubtitle.text = when (mode) {
                     0 -> "· Summary"
-                    1 -> "· Ask AI"
+                    1 -> "· Ask Oryn AI"
                     else -> "· Truth & Bias"
                 }
                 if (isAiTabsCollapsed) {
@@ -17388,7 +17388,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val hLower = sourceHost.lowercase(Locale.ROOT)
             val uLower = activeUrl.lowercase(Locale.ROOT)
             val tLower = title.lowercase(Locale.ROOT)
-            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
+            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
             val isMusicPage = hLower.contains("spotify") || hLower.contains("soundcloud") || hLower.contains("music.youtube") ||
                 ((hLower.contains("youtube") || hLower.contains("youtu.be")) && Regex("""\b(song|lyrics|official\s+video|music\s+video|audio|mv|ost|remix|cover|album|singer|featu?ring|ft\.?)\b""").containsMatchIn(tLower))
             val isVideoPage = hLower.contains("youtube") || hLower.contains("youtu.be") || hLower.contains("vimeo") || hLower.contains("twitch")
@@ -17447,7 +17447,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnCloseSummary.setOnClickListener { sheetDialog.dismiss() }
             sheetBinding.btnAiMoreMenu.setOnClickListener { anchor ->
                 val popup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
-                popup.menu.add(0, 5, 0, "Ask AI")
+                popup.menu.add(0, 5, 0, "Ask Oryn AI")
                 popup.menu.add(0, 6, 1, "Page Summary")
                 popup.menu.add(0, 7, 2, "Truth & Bias")
                 popup.menu.add(0, 1, 3, "Clean Page Nuisances")
@@ -17515,7 +17515,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetBinding.btnCopySummary.setOnClickListener {
                 val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("TMB AI Summary", buildReadableBriefText()))
+                clipboard.setPrimaryClip(ClipData.newPlainText("Oryn AI Summary", buildReadableBriefText()))
                 Toast.makeText(this, "Summary copied", Toast.LENGTH_SHORT).show()
                 sheetBinding.btnCopySummary.text = "Copied!"
                 sheetBinding.btnCopySummary.setIconResource(R.drawable.ic_check)
@@ -17529,7 +17529,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val shareText = buildReadableBriefText()
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "TMB AI: $title")
+                    putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $title")
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 startActivity(Intent.createChooser(sendIntent, "Share Intelligence Briefing"))
@@ -17911,7 +17911,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Clean, Uncluttered Ask AI Response Renderer (Logo + "TMB AI" only, zero percentage/verdict spam)
+            // Clean, Uncluttered Ask Oryn AI Response Renderer (Logo + "Oryn AI" only, zero percentage/verdict spam)
             fun renderChatAnswerCard(
                 container: LinearLayout,
                 question: String,
@@ -17930,7 +17930,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Compute combined sources early so interactive inline citations can reference them
                 val allSources = mutableListOf<BrowserSearchResult>()
                 val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
-                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
+                val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val qRendLower = question.lowercase(Locale.ROOT)
                 val pageHasDeixisInQ = Regex("""\b(this|that|it|above|page|article|post|video|clip|song|track|guy|him|her|these|those|summarize|summary|takeaways?|lyrics?|who\s+is|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qRendLower)
                 val titleOverlapWords = title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
@@ -17948,7 +17948,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
                 }
 
-                // 1. Minimal Clean Header: TMB AI logo + "TMB AI" (no score, no verdict, no source count)
+                // 1. Minimal Clean Header: Oryn AI logo + "Oryn AI" (no score, no verdict, no source count)
                 val aiHeaderRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -18679,7 +18679,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     .distinctBy { it.lowercase(Locale.ROOT) }
                                     .take(4)
 
-                                val isHomeOrBrandTitle = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("ondwave", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || title.equals("Fokk", ignoreCase = true)
+                                val isHomeOrBrandTitle = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("ondwave", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || title.equals("Fokk", ignoreCase = true)
                                 val fallbackVisualTitle = if (!isHomeOrBrandTitle && title.isNotBlank()) title else cleanIntentQuestion.take(80)
                                 val visuals = FokkSearchAggregator.fetchVisualEvidence(
                                     entities = visualEntities,
@@ -19455,7 +19455,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("TMB AI Answer", cleanCopyAndSpeechText))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Oryn AI Answer", cleanCopyAndSpeechText))
                     Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                     iv.setImageResource(R.drawable.ic_check)
                     iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
@@ -19505,13 +19505,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 actionRow.addView(speedBadge)
 
                 actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
-                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "TMB AI Research" }}"
+                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "Oryn AI Research" }}"
                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "TMB AI: $question")
+                        putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $question")
                         putExtra(Intent.EXTRA_TEXT, shareBody)
                     }
-                    startActivity(Intent.createChooser(sendIntent, "Share TMB AI Answer"))
+                    startActivity(Intent.createChooser(sendIntent, "Share Oryn AI Answer"))
                 })
 
                 actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
@@ -20469,7 +20469,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         setPadding(0, (14 * density).toInt(), 0, 0)
                                                     }
                                                     modalActions.addView(TextView(this@MediaHubActivity).apply {
-                                                        text = "Ask TMB AI"
+                                                        text = "Ask Oryn AI"
                                                         textSize = 12.5f
                                                         setTypeface(null, Typeface.BOLD)
                                                         setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
@@ -21298,61 +21298,107 @@ open class MediaHubActivity : AppCompatActivity() {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
-                val waveRow = LinearLayout(this@MediaHubActivity).apply {
+                val statusPill = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (16 * density).toInt()).apply {
-                        marginEnd = (10 * density).toInt()
+                    setPadding((11 * density).toInt(), (6 * density).toInt(), (13 * density).toInt(), (6 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#0F1A18"))
+                        cornerRadius = 999f
+                        setStroke(
+                            (1 * density).toInt().coerceAtLeast(1),
+                            Color.parseColor(if (isLight) "#CBD5E1" else "#1E3530")
+                        )
                     }
                 }
-                val barColors = listOf("#6366F1", "#818CF8", "#38BDF8")
-                val waveAnims = barColors.mapIndexed { idx, hex ->
-                    val bar = View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((3 * density).toInt(), (14 * density).toInt()).apply {
-                            marginEnd = (3 * density).toInt()
-                        }
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(Color.parseColor(hex))
-                            cornerRadius = 2f * density
-                        }
+
+                val statusDot = View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams((6 * density).toInt(), (6 * density).toInt()).apply {
+                        marginEnd = (8 * density).toInt()
                     }
-                    waveRow.addView(bar)
-                    android.animation.ObjectAnimator.ofFloat(bar, "scaleY", 0.32f, 1.0f).apply {
-                        duration = 520L
-                        startDelay = idx * 140L
-                        repeatMode = android.animation.ValueAnimator.REVERSE
-                        repeatCount = android.animation.ValueAnimator.INFINITE
-                        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                        start()
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (isLight) "#059669" else "#34D399"))
                     }
                 }
 
                 val thinkingTv = TextView(this@MediaHubActivity).apply {
-                    text = "Analyzing..."
-                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
-                    textSize = 13.5f
-                    setTypeface(null, Typeface.BOLD)
+                    text = "Thinking..."
+                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                    textSize = 13.0f
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    letterSpacing = 0.01f
                 }
+
+                statusPill.addView(statusDot)
+                statusPill.addView(thinkingTv)
 
                 val pulseAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
                     thinkingLogo,
-                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.55f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.88f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.88f)
+                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.84f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.94f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.94f)
                 ).apply {
-                    duration = 700L
+                    duration = 950L
                     repeatMode = android.animation.ValueAnimator.REVERSE
                     repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
                     start()
                 }
-                val statusStages = listOf("Analyzing...", "Searching live web...", "Verifying sources...", "Synthesizing answer...")
+                val dotAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                    statusDot,
+                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.32f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.78f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.78f)
+                ).apply {
+                    duration = 820L
+                    repeatMode = android.animation.ValueAnimator.REVERSE
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                    start()
+                }
+                val shimmerBaseColor = Color.parseColor(if (isLight) "#64748B" else "#78859B")
+                val shimmerPeakColor = Color.parseColor(if (isLight) "#059669" else "#34D399")
+                val shimmerCoreColor = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+                val shimmerAnim = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
+                    duration = 1550L
+                    repeatMode = ValueAnimator.RESTART
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { va ->
+                        val w = thinkingTv.width.toFloat()
+                        if (w > 1f) {
+                            val progress = (va.animatedValue as? Float) ?: 0f
+                            val center = w * progress
+                            val span = (w * 0.45f).coerceAtLeast(36f * density)
+                            thinkingTv.paint.shader = android.graphics.LinearGradient(
+                                center - span,
+                                0f,
+                                center + span,
+                                0f,
+                                intArrayOf(shimmerBaseColor, shimmerPeakColor, shimmerCoreColor, shimmerPeakColor, shimmerBaseColor),
+                                floatArrayOf(0f, 0.30f, 0.50f, 0.70f, 1f),
+                                android.graphics.Shader.TileMode.CLAMP
+                            )
+                            thinkingTv.invalidate()
+                        }
+                    }
+                    start()
+                }
+
+                val statusStages = listOf("Thinking...", "Checking live sources...", "Verifying details...", "Drafting answer...")
                 var stageIdx = 0
                 val stageHandler = Handler(Looper.getMainLooper())
-                lateinit var stageRunnable: Runnable
+                var stageRunnable: Runnable? = null
+                fun stopThinkingUi() {
+                    stageRunnable?.let { stageHandler.removeCallbacks(it) }
+                    pulseAnim.cancel()
+                    dotAnim.cancel()
+                    shimmerAnim.cancel()
+                }
                 stageRunnable = Runnable {
                     if (thinkingRow.parent == null || !sheetDialog.isShowing) {
-                        pulseAnim.cancel()
-                        waveAnims.forEach { it.cancel() }
+                        stopThinkingUi()
                         return@Runnable
                     }
                     stageIdx = (stageIdx + 1) % statusStages.size
@@ -21360,13 +21406,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         thinkingTv.text = statusStages[stageIdx]
                         thinkingTv.animate().alpha(1f).setDuration(180L).start()
                     }.start()
-                    stageHandler.postDelayed(stageRunnable, 1300L)
+                    stageRunnable?.let { stageHandler.postDelayed(it, 1300L) }
                 }
-                stageHandler.postDelayed(stageRunnable, 1100L)
+                stageRunnable?.let { stageHandler.postDelayed(it, 1100L) }
+                thinkingRow.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {}
+                    override fun onViewDetachedFromWindow(v: View) {
+                        stopThinkingUi()
+                    }
+                })
 
                 thinkingRow.addView(thinkingLogo)
-                thinkingRow.addView(waveRow)
-                thinkingRow.addView(thinkingTv)
+                thinkingRow.addView(statusPill)
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
 
@@ -21381,7 +21432,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // General, structural page-referential intent routing (non-hardcoded)
-                val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
+                val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
                 val isPureSummaryRequest = Regex(
                     """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract)\b"""
@@ -22045,7 +22096,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (!sheetDialog.isShowing) return@runOnUiThread
                                     if (!hasReceivedStreamChunk) {
                                         hasReceivedStreamChunk = true
-                                        pulseAnim.cancel()
+                                        stopThinkingUi()
                                         while (turnContainer.childCount > 1) {
                                             turnContainer.removeViewAt(turnContainer.childCount - 1)
                                         }
@@ -22158,7 +22209,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val attachedLabel = stagedAttachmentType
                 clearStagedAttachment()
 
-                val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
+                val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val wantsVisibleVisual = attachedBmp == null && !isInternalNow && Regex(
                     """\b(?:this|the|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme)\b""",
                     RegexOption.IGNORE_CASE
@@ -22307,7 +22358,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 try {
                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask TMB AI anything...")
+                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask Oryn AI anything...")
                         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                     }
                     aiVoiceRecognitionLauncher.launch(intent)
@@ -22454,7 +22505,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             // Context Scope Indicator (Item 3: This Page vs Universal Web)
-            val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || sourceHost.isBlank()
+            val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || sourceHost.isBlank()
             if (isInternalScope) {
                 sheetBinding.textChatScopeLabel.text = "Universal Web Search"
                 sheetBinding.dotChatScopeIndicator.backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
@@ -22471,7 +22522,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Background Live Corroboration & Deep AI Synthesis
             val pageCtx = lastAiPageContext.take(9000)
-            val anchoredQuery = if (title.isNotBlank() && !title.equals("TMB AI", ignoreCase = true)) {
+            val anchoredQuery = if (title.isNotBlank() && !title.equals("Oryn AI", ignoreCase = true) && !title.equals("TMB AI", ignoreCase = true)) {
                 title.take(120)
             } else {
                 ""
@@ -22649,7 +22700,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             renderFollowUpSection(currentQuestions)
                         }
 
-                        // Cache and persist in TMB AI History & active Chat Session
+                        // Cache and persist in Oryn AI History & active Chat Session
                         cachedAiSummaryUrl = activeUrl
                         val updatedJson = JSONObject(summaryJson).apply {
                             put("url", activeUrl)
@@ -22737,7 +22788,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showAiQuotaExceededDialog() {
         AlertDialog.Builder(this)
-            .setTitle("TMB AI Free Tier Limit")
+            .setTitle("Oryn AI Free Tier Limit")
             .setMessage("You have reached your 5 free AI queries for today. Upgrade to ondwave Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own Google Gemini, Groq, or OpenRouter API key.")
             .setPositiveButton("Upgrade to Pro") { _, _ ->
                 showVpnProDialog()
@@ -22772,7 +22823,7 @@ open class MediaHubActivity : AppCompatActivity() {
         container.addView(input)
 
         AlertDialog.Builder(this)
-            .setTitle("TMB AI Engine & API Key")
+            .setTitle("Oryn AI Engine & API Key")
             .setView(container)
             .setPositiveButton("Save Key") { _, _ ->
                 val entered = input.text.toString().trim()
@@ -22782,7 +22833,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             .setNeutralButton("Reset Default") { _, _ ->
                 FokkAiEngine.saveCustomApiKey(this, "")
-                Toast.makeText(this, "Reset to built-in TMB AI tier", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Reset to built-in Oryn AI tier", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -23284,7 +23335,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     /**
-     * Renders finalized TMB AI markdown as clean modular native Android blocks:
+     * Renders finalized Oryn AI markdown as clean modular native Android blocks:
      * Lead Spotlight callout, styled section headers, native TableLayout cards,
      * fenced code cards with 1-tap copy, pros/catch/fact-check highlight cards,
      * and properly hanging-indented bullet/numbered items (zero orphan dots).
@@ -23826,7 +23877,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val wv = activeWebView ?: return
         val url = wv.url.orEmpty()
         if (url.isBlank() || isHomePageUrl(url)) return
-        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask TMB AI")
+        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Oryn AI")
         aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
         aiItem?.setOnMenuItemClickListener {
             wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
@@ -24453,16 +24504,16 @@ open class MediaHubActivity : AppCompatActivity() {
         if (webView == null || url.isNullOrBlank() || url.contains("fokk_start.html")) {
             lastAiPageContext = ""
             val introJson = org.json.JSONObject().apply {
-                put("title", "TMB AI")
+                put("title", "Oryn AI")
                 put("source", "Open Web")
                 put("sourceHost", "")
                 put("readingTime", "1 min read")
                 put("wordCount", 120)
-                put("executiveSummary", "TMB AI delivers private, zero-latency summaries of articles, news stories, and technical pages entirely on your device. Ask any question about the current page in real time.")
+                put("executiveSummary", "Oryn AI delivers private, zero-latency summaries of articles, news stories, and technical pages entirely on your device. Ask any question about the current page in real time.")
                 put("bullets", org.json.JSONArray().apply {
                     put("Open any webpage or article in ondwave.")
                     put("Tap the AI button to get an instant executive briefing.")
-                    put("Ask follow-up questions in the Ask AI tab.")
+                    put("Ask follow-up questions in the Ask Oryn AI tab.")
                     put("Listen to summaries aloud or save them for offline research.")
                 })
                 put("metrics", org.json.JSONArray().apply {
@@ -24472,7 +24523,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     put("3-Layer :: Source & bias audit")
                 })
                 put("followUpQuestions", org.json.JSONArray().apply {
-                    put("How does TMB AI verify claims across independent sources?")
+                    put("How does Oryn AI verify claims across independent sources?")
                 })
             }
             showAiSummarySheet(introJson.toString(), initialTab)
@@ -24651,7 +24702,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 put("url", url)
                 put("readingTime", "1 min read")
                 put("wordCount", 100)
-                put("executiveSummary", if (highlighted != null) "Highlighted text:\n\"$highlighted\"\n\nTap a prompt below to explain or fact-check it." else "Ask AI is ready. Inquire about $pageTitle or ask any question.")
+                put("executiveSummary", if (highlighted != null) "Highlighted text:\n\"$highlighted\"\n\nTap a prompt below to explain or fact-check it." else "Ask Oryn AI is ready. Inquire about $pageTitle or ask any question.")
                 put("bullets", org.json.JSONArray().apply {
                     if (highlighted != null) {
                         put("Selected excerpt: \"${highlighted.take(140)}\"")
@@ -24740,7 +24791,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     if (length() == 0) {
                         put("Loaded directly from $pageHost.")
-                        put("Tap 'Ask AI' to query or analyze this article.")
+                        put("Tap 'Ask Oryn AI' to query or analyze this article.")
                     }
                 }
                 val fallbackObj = org.json.JSONObject().apply {

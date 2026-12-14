@@ -340,7 +340,7 @@
                 android:src="@drawable/ic_fokk_ai_logo"
                 android:scaleType="fitCenter"
                 android:visibility="gone"
-                android:contentDescription="TMB AI" />
+                android:contentDescription="Oryn AI" />
 
             <ImageButton
                 android:id="@+id/btnClearUrl"
@@ -479,7 +479,7 @@
                 android:background="@drawable/bg_nav_ai_pill"
                 android:clickable="true"
                 android:focusable="true"
-                android:contentDescription="TMB AI Assistant">
+                android:contentDescription="Oryn AI Assistant">
 
                 <ImageView
                     android:id="@+id/imgNavAiIcon"
