@@ -18575,7 +18575,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val cand = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
                                         if (cand.lowercase(Locale.ROOT) !in visualStopTokens && !Regex("""^\d""").containsMatchIn(cand)) cand else null
                                     }
-                                val isSingleSongAboutQ = isSongListQuery && isSiteYouTube &&
+                                val isSingleSongAboutQ = isSiteYouTube && visualContextHint == "song" &&
                                     !Regex("""\b(?:other|more|all|list|best|top|discography|albums?|songs|tracks|hits)\b""").containsMatchIn(qModeLower)
                                 val capitalizedTopicNames = if (isSingleSongAboutQ) {
                                     // Lock single-track YouTube Q&A tightly to query/title entities, never random crew/label prose words
