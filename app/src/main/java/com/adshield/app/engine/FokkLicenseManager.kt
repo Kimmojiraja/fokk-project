@@ -45,8 +45,8 @@ object FokkLicenseManager {
     )
 
     fun isProEnabled(context: Context): Boolean {
+        val vpnPrefs = context.getSharedPreferences("fokk_vpn_prefs", Context.MODE_PRIVATE)
         if (!REQUIRE_PAID_PRO_LICENSE) {
-            val vpnPrefs = context.getSharedPreferences("fokk_vpn_prefs", Context.MODE_PRIVATE)
             return vpnPrefs.getBoolean("pro_mode_enabled", true)
         }
         val prefs = context.getSharedPreferences(PREFS_LICENSE, Context.MODE_PRIVATE)
@@ -58,7 +58,7 @@ object FokkLicenseManager {
             }
             return false
         }
-        return true
+        return vpnPrefs.getBoolean("pro_mode_enabled", true)
     }
 
     fun getStatus(context: Context): LicenseStatus {

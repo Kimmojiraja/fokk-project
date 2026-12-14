@@ -87,7 +87,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Dedicated Privacy Mesh &amp; AI Truth Engine"
+                        android:text="ondwave Epoch, Higher Oryn AI &amp; Pro Vault"
                         android:textColor="#94A3B8"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -138,7 +138,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Dedicated routing and AI verification enabled"
+                        android:text="All Pro Oryn AI, Epoch &amp; Vault features active"
                         android:textColor="#E0E7FF"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -159,13 +159,13 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:layout_marginBottom="12dp"
-            android:text="PRO PRIVACY PILLARS"
+            android:text="INCLUDED IN ONDWAVE PRO"
             android:textColor="#64748B"
             android:textSize="11.5sp"
             android:textStyle="bold"
             android:letterSpacing="0.08" />
 
-        <!-- Pillar 1: ondwave Mesh Pro -->
+        <!-- Pillar 1: ondwave Epoch & Pulse -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -176,9 +176,9 @@
             <ImageView
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:src="@drawable/ic_fokk_relay"
-                app:tint="#38BDF8"
-                android:contentDescription="ondwave Mesh Pro" />
+                android:src="@drawable/ic_fokk_epoch_watermark"
+                app:tint="#10B981"
+                android:contentDescription="ondwave Epoch and Pulse" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -190,7 +190,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ondwave Mesh Pro — Fast Private Routing"
+                    android:text="ondwave Epoch &amp; Pulse"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Dual-hop IP masking and country switching at high speed without CAPTCHAs or broken pages."
+                    android:text="Expanded page monitors (1h background checks), saved snapshots with Ask Oryn AI, and live 3rd-party tracker muting."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -210,7 +210,7 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 2: YouTube SponsorBlock -->
+        <!-- Pillar 2: 2-Device On-Device Keys -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -221,9 +221,9 @@
             <ImageView
                 android:layout_width="24dp"
                 android:layout_height="24dp"
-                android:src="@drawable/ic_youtube"
-                app:tint="#10B981"
-                android:contentDescription="YouTube SponsorBlock" />
+                android:src="@drawable/ic_vpn_key"
+                app:tint="#38BDF8"
+                android:contentDescription="Multi-Device License Keys" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -235,7 +235,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="YouTube SponsorBlock — Auto-Skip Promos"
+                    android:text="Zero-Account Multi-Device Keys"
                     android:textColor="#F8FAFC"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -244,7 +244,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Automatically skips in-video sponsor reads and self-promotions on YouTube."
+                    android:text="Higher Oryn AI daily usage (150/day) and 2 on-device license activations across up to 2 devices."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -345,115 +345,25 @@
             android:layout_height="1dp"
             android:background="#1E293B" />
 
-        <!-- Pillar 5: Stealth & Anti-Fingerprint Suite -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingVertical="12dp">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:src="@drawable/ic_shield_check"
-                app:tint="#34D399"
-                android:contentDescription="Anti-Fingerprint &amp; Network Safety" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="14dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Stealth, Ghost DNS &amp; Safety Scan"
-                    android:textColor="#F8FAFC"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Blocks WebRTC IP leaks, rotates encrypted DNS, and checks Wi-Fi safety."
-                    android:textColor="#94A3B8"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Split-Trust Security Architecture Banner -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/bg_stat_chip"
-            android:orientation="vertical"
-            android:padding="12dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:src="@drawable/ic_shield_check"
-                    app:tint="#10B981"
-                    android:contentDescription="Security Check" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Split-Trust Zero-Knowledge Architecture"
-                    android:textColor="#10B981"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Dual-Hop Oblivious Chaining cryptographically separates your real IP from visited sites. Hop 1 shields identity; Hop 2 connects to the web. Zero single entity knows both who you are and where you browse. Encrypted DNS-over-HTTPS built in."
-                android:textColor="#94A3B8"
-                android:textSize="11sp"
-                android:lineSpacingExtra="1.5dp" />
-        </LinearLayout>
-
         <!-- Freemium Guarantee Note -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:layout_marginBottom="8dp"
-            android:text="All core features (AdShield ad blocking, native media streaming, WebTorrent, dual split screen, and optimal auto-mesh) remain 100% free forever."
+            android:text="All core features (AdShield ad blocking, Stealth, Ghost DNS, Safety Scan, WebTorrent, dual split screen, and starter Oryn AI &amp; Epoch) remain 100% free forever."
             android:textColor="#64748B"
             android:textSize="11.5sp"
             android:lineSpacingExtra="2dp" />
 
-        <!-- Select Pro Country Location Button -->
+        <!-- Legacy gateway picker button kept hidden for view binding compatibility -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSelectProCountry"
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="16dp"
-            android:text="Choose Privacy Mesh Gateway"
-            android:textColor="#FFFFFF"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            app:icon="@drawable/ic_globe"
-            app:iconTint="#FFFFFF"
-            app:backgroundTint="#1E293B"
-            app:strokeColor="#334155"
-            app:strokeWidth="1dp"
-            app:cornerRadius="12dp" />
+            android:visibility="gone"
+            android:text="Choose Privacy Mesh Gateway" />
 
         <!-- Done / Dismiss Button -->
         <com.google.android.material.button.MaterialButton

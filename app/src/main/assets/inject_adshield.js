@@ -121,6 +121,34 @@
                 lastNested = active;
                 try { window.FokkShieldBridge.setInnerScrollActive(active); } catch (_) {}
             };
+            const isPanelVisible = function(el) {
+                if (!el || el.nodeType !== 1) return false;
+                if (el.hasAttribute && el.hasAttribute('hidden')) return false;
+                const visAttr = el.getAttribute ? (el.getAttribute('visibility') || '') : '';
+                if (visAttr === 'ENGAGEMENT_PANEL_VISIBILITY_HIDDEN' || visAttr === 'ENGAGEMENT_PANEL_VISIBILITY_MINIMIZED') {
+                    return false;
+                }
+                const cs = window.getComputedStyle(el);
+                if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.05) {
+                    return false;
+                }
+                const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                return !!(rect && rect.height > 120 && rect.width > 120 && rect.bottom > 0 && rect.top < window.innerHeight);
+            };
+            const hasOpenOverlayOrPanel = function() {
+                try {
+                    const panels = document.querySelectorAll(
+                        'ytm-engagement-panel-section-list-renderer, ytd-engagement-panel-section-list-renderer, ' +
+                        'ytm-playlist-panel-renderer, ytd-playlist-panel-renderer, .watch-playlist-panel, ' +
+                        'ytm-bottom-sheet-renderer, .bottom-sheet-container, tp-yt-paper-dialog, dialog[open], [role="dialog"][aria-modal="true"]'
+                    );
+                    for (let i = 0; i < panels.length; i++) {
+                        if (isPanelVisible(panels[i])) return true;
+                    }
+                } catch (_) {}
+                return false;
+            };
+            let lastTouchedScroller = null;
             const checkNodeNested = function(el) {
                 if (!el || el === document || el === window || el === document.body || el === document.documentElement) return false;
                 const tag = (el.tagName || '').toLowerCase();
@@ -130,11 +158,14 @@
                     tag === 'ytd-comments' || tag === 'ytm-comment-section-renderer' ||
                     tag === 'ytm-section-list-renderer' || id === 'playlist' || id === 'comments' || id === 'panels' ||
                     (el.getAttribute && (el.getAttribute('role') === 'dialog' || el.getAttribute('aria-modal') === 'true'))) {
-                    return true;
+                    return isPanelVisible(el) || (el.scrollHeight > el.clientHeight + 2 && el.scrollTop > 0);
                 }
                 if (el.scrollHeight > el.clientHeight + 2) {
                     const ov = window.getComputedStyle(el).overflowY;
-                    if (ov === 'auto' || ov === 'scroll' || ov === 'overlay' || el.scrollTop > 0) return true;
+                    if (ov === 'auto' || ov === 'scroll' || ov === 'overlay' || el.scrollTop > 0) {
+                        lastTouchedScroller = el;
+                        return true;
+                    }
                 }
                 return false;
             };
@@ -143,7 +174,10 @@
                     const pageScrolled = (window.scrollY || 0) > 2 ||
                         (document.documentElement && document.documentElement.scrollTop > 2) ||
                         (document.body && document.body.scrollTop > 2);
-                    if (pageScrolled) return true;
+                    if (pageScrolled || hasOpenOverlayOrPanel()) return true;
+                    if (lastTouchedScroller && lastTouchedScroller.isConnected && lastTouchedScroller.scrollTop > 2) {
+                        return true;
+                    }
                     if (eventOrTarget && typeof eventOrTarget.composedPath === 'function') {
                         const path = eventOrTarget.composedPath();
                         for (let i = 0; i < path.length; i++) {
@@ -160,6 +194,9 @@
                 return false;
             };
             document.addEventListener('touchstart', function(e) {
+                if (lastTouchedScroller && e.target && (!lastTouchedScroller.contains || !lastTouchedScroller.contains(e.target))) {
+                    lastTouchedScroller = null;
+                }
                 pushScrollState(isNestedScrolling(e));
             }, { capture: true, passive: true });
             document.addEventListener('touchmove', function(e) {
@@ -169,12 +206,29 @@
                 pushScrollState(isNestedScrolling(e.target === document ? null : e.target));
             }, { capture: true, passive: true });
             window.addEventListener('touchend', function() {
-                setTimeout(function() { pushScrollState(isNestedScrolling(null)); }, 220);
+                setTimeout(function() { pushScrollState(isNestedScrolling(null)); }, 320);
             }, { passive: true });
             const resetScrollState = function() {
+                lastTouchedScroller = null;
                 lastNested = null;
                 pushScrollState(isNestedScrolling(null));
             };
+            if (window.MutationObserver && document.documentElement) {
+                let panelSyncScheduled = false;
+                new MutationObserver(function() {
+                    if (panelSyncScheduled) return;
+                    panelSyncScheduled = true;
+                    setTimeout(function() {
+                        panelSyncScheduled = false;
+                        pushScrollState(isNestedScrolling(null));
+                    }, 120);
+                }).observe(document.documentElement, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ['visibility', 'hidden', 'aria-hidden', 'open']
+                });
+            }
             window.addEventListener('pageshow', resetScrollState, { passive: true });
             window.addEventListener('yt-navigate-finish', resetScrollState, { capture: true, passive: true });
             window.addEventListener('hashchange', resetScrollState, { passive: true });
@@ -745,7 +799,10 @@
         if (media instanceof HTMLMediaElement && !media.ended) {
             media._fokkWasPlaying = true;
             media._fokkUserPaused = false;
-            if (window.__fokk_is_background) {
+            media._fokkFocusPaused = false;
+            if (!window.__fokk_is_background) {
+                window.__fokk_paused_by_focus = false;
+            } else {
                 fokkBackgroundMedia.add(media);
             }
         }
@@ -900,6 +957,12 @@
     window.__fokk_returnToForeground = function() {
         window.__fokk_is_background = false;
         window.__fokk_paused_by_focus = false;
+        fokkBackgroundMedia.forEach(function(media) {
+            if (media) media._fokkFocusPaused = false;
+        });
+        document.querySelectorAll('audio, video').forEach(function(media) {
+            media._fokkFocusPaused = false;
+        });
     };
     window.__fokk_endBackgroundPlayback = function() {
         window.__fokk_paused_by_focus = false;

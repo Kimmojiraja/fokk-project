@@ -12,7 +12,7 @@
         android:background="@color/background_dark">
 
         <!-- Pull down at the top of a page to reload it. Full-bleed 100% viewport. -->
-        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        <com.adshield.app.ui.FokkSwipeRefreshLayout
             android:id="@+id/swipeRefreshLayout"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
@@ -83,7 +83,7 @@
                     android:layout_weight="1"
                     android:visibility="gone" />
             </LinearLayout>
-        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+        </com.adshield.app.ui.FokkSwipeRefreshLayout>
 
         <ProgressBar
             android:id="@+id/progressBar"

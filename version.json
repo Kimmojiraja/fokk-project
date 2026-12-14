@@ -1,6 +1,6 @@
 {
-    "changelog": "- YouTube Watch & Shorts Polish: Forced Mix/playlist sheets flush to the bottom of the video player so metadata never peeks behind them, and added safe-area clearances so Shorts top back/search icons and bottom captions never overlap system bars.\n- Controllable System Media Player & Cover Art: Switched notification controls to background service dispatch with AudioFocus management, real video/track duration + live playback progress sync, and direct YouTube/Web artwork extraction.\n- Oryn AI Multi-Platform Discovery & Entity Fixes: Fixed disambiguated Wikipedia badge collisions (e.g. Maroon vs Maroon 5), eliminated false thematic bullet iTunes lookups, and launched 'You may like these' / 'You may also read' / 'Explore next' discovery cards across music, video, news, social, and web pages.",
-    "versionCode": 342,
-    "versionName": "3.2.15",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.15/app-direct-release.apk"
+    "changelog": "- Reliable Home Menu Opening: Bound WebView JS bridges once per tab so returning from AI pages or wallpapers never detaches the 3-dots or bottom menu buttons, cleared stale typing/visual overlays, and added a native fallback watchdog.\n- Deliberate Pull-to-Refresh Threshold: Added a 48dp strict-vertical pull gate in FokkSwipeRefreshLayout and persistent open-panel detection so scrolling YouTube comments and Mix/playlist drawers never triggers accidental refreshes.\n- YouTube Foreground Auto-Pause Fix: Stopped competing Activity AudioFocus requests and foreground focus-loss pauses while WebView manages active playback in the foreground.\n- Updated ondwave Pro Sheets & HTML Pro Toggle: Removed discontinued Mesh and SponsorBlock claims across the Pro surfaces, kept verified Epoch, higher Oryn AI limits, and Offline Stream Vault, and added the Pro On/Off toggle card to the HTML Pro page.",
+    "versionCode": 343,
+    "versionName": "3.2.16",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.16/app-direct-release.apk"
 }
