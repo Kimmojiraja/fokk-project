@@ -402,6 +402,10 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val activeCurrent = activeBottomSheetDialog
         val isSameSheetStillShowing = activeCurrent != null && activeCurrent.isShowing && activeBottomSheetTag == tag
+        // The browser menu is opened from a WebView tap (touchend + delayed click + optional
+        // fokk:// fallback). A repeat request for the sheet that is already open must not dismiss
+        // and re-show it: that shows as the sheet closing and opening again in a millisecond.
+        if (tag == "menu" && isSameSheetStillShowing) return false
         // Only drop true millisecond double-taps (<220ms for menu, <350ms for other sheets).
         val minIntervalMs = if (tag == "menu") 220L else 350L
         if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < minIntervalMs) return false
@@ -25407,6 +25411,13 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!bgAudio) return
         val currentTab = activeTab
         val webView = activeWebView
+        // Enter page background mode before the async media scan below. Sites pause their own
+        // media during the Home/app-switch transition; that pause must not be recorded as a
+        // user pause, or background playback has nothing left to resume.
+        webView?.evaluateJavascript(
+            "(function(){window.__fokk_bg_started_at=Date.now();window.__fokk_is_background=true;})();",
+            null
+        )
         if (!isMediaPlaying && !force) {
             // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(

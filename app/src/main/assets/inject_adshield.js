@@ -811,6 +811,12 @@
         const media = event.target;
         if (!(media instanceof HTMLMediaElement)) return;
         if (!window.__fokk_is_background) {
+            // Page is already hidden (Home, app switch, screen off) but native background mode is
+            // still arming. The site paused itself, the user did not: keep it resumable.
+            if (document.visibilityState === 'hidden' && !media.ended) {
+                fokkBackgroundMedia.add(media);
+                return;
+            }
             media._fokkWasPlaying = false;
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
