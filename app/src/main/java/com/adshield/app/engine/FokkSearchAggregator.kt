@@ -828,6 +828,8 @@ object FokkSearchAggregator {
         if (cleanQuery.isBlank()) return@withContext emptyList()
 
         val isInternalPage = pageTitle.equals("Fokk", ignoreCase = true) ||
+                pageTitle.equals("Oryn AI", ignoreCase = true) ||
+                pageTitle.equals("TMB AI", ignoreCase = true) ||
                 pageTitle.equals("Fokk AI", ignoreCase = true) ||
                 pageHost.contains("localhost") ||
                 pageHost.contains("fokk") ||

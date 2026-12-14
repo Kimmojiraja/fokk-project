@@ -148,7 +148,7 @@
                 android:contentDescription="Downloads" />
         </LinearLayout>
 
-        <!-- TMB AI HERO CARD — Matches reference image; clicking opens real AI sheet with real logo -->
+        <!-- ORYN AI HERO CARD — Matches reference image; clicking opens real AI sheet with real logo -->
         <FrameLayout
             android:id="@+id/btnMenuAskAi"
             android:layout_width="match_parent"
@@ -169,7 +169,7 @@
                 android:src="@drawable/ic_nav_ai_wave"
                 android:alpha="0.86"
                 android:scaleType="fitCenter"
-                android:contentDescription="TMB AI" />
+                android:contentDescription="Oryn AI" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -181,7 +181,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="TMB AI"
+                    android:text="Oryn AI"
                     android:textColor="#DDD6FE"
                     android:textSize="10sp"
                     android:textStyle="bold"
@@ -191,7 +191,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Ask TMB AI"
+                    android:text="Ask Oryn AI"
                     android:textColor="#FFFFFF"
                     android:textSize="18sp"
                     android:textStyle="bold"
