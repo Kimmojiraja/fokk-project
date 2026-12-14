@@ -16244,29 +16244,59 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutResumeChatBanner.visibility = View.GONE
             }
 
-            // Proper keyboard & system navigation bar insets (prevents bottom clipping and composer overlap)
+            // Proper keyboard & system navigation bar insets (prevents bottom clipping and double IME padding above keyboard)
+            var lastAppliedBottomPad = -1
+            var lastAppliedNavBottom = -1
+            fun syncAiSheetBottomInsets(insets: WindowInsetsCompat?) {
+                val navBottom = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+                val rawImeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
+                val effectiveImeOverlap = if (rawImeBottom > 0) {
+                    val visRect = android.graphics.Rect()
+                    sheetBinding.root.getWindowVisibleDisplayFrame(visRect)
+                    val rootLoc = IntArray(2)
+                    sheetBinding.root.getLocationOnScreen(rootLoc)
+                    val rootBottomOnScreen = rootLoc[1] + sheetBinding.root.height
+                    if (sheetBinding.root.height > 0 && visRect.bottom > 0) {
+                        (rootBottomOnScreen - visRect.bottom).coerceIn(0, rawImeBottom)
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                }
+                val bottomPad = if (rawImeBottom > 0) effectiveImeOverlap else navBottom
+                if (bottomPad != lastAppliedBottomPad) {
+                    lastAppliedBottomPad = bottomPad
+                    sheetBinding.layoutAiComposerDock.setPadding(
+                        (16 * density).toInt(),
+                        (8 * density).toInt(),
+                        (16 * density).toInt(),
+                        (10 * density).toInt() + bottomPad
+                    )
+                }
+                if (navBottom != lastAppliedNavBottom) {
+                    lastAppliedNavBottom = navBottom
+                    sheetBinding.layoutSummaryInnerContent.setPadding(
+                        (18 * density).toInt(),
+                        (14 * density).toInt(),
+                        (18 * density).toInt(),
+                        (32 * density).toInt() + navBottom
+                    )
+                    sheetBinding.layoutAuditInnerContent.setPadding(
+                        (18 * density).toInt(),
+                        (14 * density).toInt(),
+                        (18 * density).toInt(),
+                        (32 * density).toInt() + navBottom
+                    )
+                }
+            }
             ViewCompat.setOnApplyWindowInsetsListener(sheetBinding.root) { _, insets ->
-                val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-                val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-                val bottomPad = maxOf(imeBottom, navBottom)
-                sheetBinding.layoutAiComposerDock.setPadding(
-                    (16 * density).toInt(),
-                    (8 * density).toInt(),
-                    (16 * density).toInt(),
-                    (10 * density).toInt() + bottomPad
-                )
-                sheetBinding.layoutSummaryInnerContent.setPadding(
-                    (18 * density).toInt(),
-                    (14 * density).toInt(),
-                    (18 * density).toInt(),
-                    (32 * density).toInt() + navBottom
-                )
-                sheetBinding.layoutAuditInnerContent.setPadding(
-                    (18 * density).toInt(),
-                    (14 * density).toInt(),
-                    (18 * density).toInt(),
-                    (32 * density).toInt() + navBottom
-                )
+                syncAiSheetBottomInsets(insets)
+                if (insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0) {
+                    sheetBinding.root.post {
+                        syncAiSheetBottomInsets(ViewCompat.getRootWindowInsets(sheetBinding.root))
+                    }
+                }
                 insets
             }
 
@@ -18451,7 +18481,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         if (imgUrl.isBlank() && src.domain.contains("wikipedia.org", ignoreCase = true)) {
                                             val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
                                             val wikiWords = cleanWiki.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
-                                            val queryAndTitleTokens = (cleanIntentQuestion + " " + title).lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
+                                            val extraAnswerHint = if (!isNonVisualOrUnverifiedQuery) " ${answer.take(350)}" else ""
+                                            val queryAndTitleTokens = (cleanIntentQuestion + " " + title + extraAnswerHint).lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
                                             val wikiRelevant = wikiWords.isNotEmpty() && wikiWords.any { it in queryAndTitleTokens } &&
                                                 !Regex("""(?i)\b(disambiguation|list of|people from)\b""").containsMatchIn(src.title + " " + src.snippet)
                                             if (wikiRelevant) {
@@ -18502,6 +18533,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             lowerImgUrl.contains("avatar") ||
                                             lowerImgUrl.contains("default-share") ||
                                             lowerImgUrl.contains("placeholder") ||
+                                            lowerImgUrl.contains("silhouette") ||
+                                            lowerImgUrl.contains("blank-profile") ||
+                                            lowerImgUrl.contains("no-photo") ||
+                                            lowerImgUrl.contains("mystery-man") ||
+                                            lowerImgUrl.contains("mystery-player") ||
                                             lowerImgUrl.contains("badge") ||
                                             lowerImgUrl.contains("pixel") ||
                                             lowerImgUrl.contains("site-icon") ||
@@ -18518,20 +18554,44 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val aspect = if (bmp != null) maxOf(bmp.width, bmp.height).toFloat() / minDim else 99f
                                             if (bmp != null && bmp.width >= 200 && bmp.height >= 120 && aspect <= 3.2f) {
                                                 var hasVariance = false
+                                                var leftBlack = 0
+                                                var leftBright = 0
+                                                var rightBlack = 0
+                                                var rightBright = 0
                                                 val firstPx = bmp.getPixel(bmp.width / 2, bmp.height / 2)
-                                                outer@ for (gx in 1..4) {
-                                                    for (gy in 1..4) {
-                                                        val px = bmp.getPixel((bmp.width * gx) / 5, (bmp.height * gy) / 5)
-                                                        if (kotlin.math.abs(Color.red(px) - Color.red(firstPx)) +
-                                                            kotlin.math.abs(Color.green(px) - Color.green(firstPx)) +
-                                                            kotlin.math.abs(Color.blue(px) - Color.blue(firstPx)) > 24
-                                                        ) {
-                                                            hasVariance = true
-                                                            break@outer
+                                                for (side in 0..1) {
+                                                    for (gx in 0..4) {
+                                                        val xf = if (side == 0) 0.08f + gx * 0.08f else 0.60f + gx * 0.08f
+                                                        val pxX = (bmp.width * xf).toInt().coerceIn(0, bmp.width - 1)
+                                                        for (gy in 0..5) {
+                                                            val yf = 0.16f + gy * 0.13f
+                                                            val pxY = (bmp.height * yf).toInt().coerceIn(0, bmp.height - 1)
+                                                            val px = bmp.getPixel(pxX, pxY)
+                                                            val r = Color.red(px)
+                                                            val g = Color.green(px)
+                                                            val b = Color.blue(px)
+                                                            if (kotlin.math.abs(r - Color.red(firstPx)) +
+                                                                kotlin.math.abs(g - Color.green(firstPx)) +
+                                                                kotlin.math.abs(b - Color.blue(firstPx)) > 24
+                                                            ) {
+                                                                hasVariance = true
+                                                            }
+                                                            val isPitchBlack = r <= 12 && g <= 12 && b <= 12
+                                                            val isBright = (r + g + b) >= 180
+                                                            if (side == 0) {
+                                                                if (isPitchBlack) leftBlack++
+                                                                if (isBright) leftBright++
+                                                            } else {
+                                                                if (isPitchBlack) rightBlack++
+                                                                if (isBright) rightBright++
+                                                            }
                                                         }
                                                     }
                                                 }
-                                                if (hasVariance) {
+                                                val isSplitSilhouettePlaceholder =
+                                                    (leftBlack >= 9 && rightBlack <= 2 && rightBright >= 9) ||
+                                                    (rightBlack >= 9 && leftBlack <= 2 && leftBright >= 9)
+                                                if (hasVariance && !isSplitSilhouettePlaceholder) {
                                                     aiInlineBitmapCache.put(src.url, bmp)
                                                     val cleanWikiEntity = if (cleanDom.contains("wikipedia.org", true)) {
                                                         src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "")
@@ -21159,7 +21219,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     attachedBmp = attachedBmp,
                     docName = attachedLabel,
                     attachmentLabel = attachedLabel ?: "Attached Image"
-                )
+                ).apply { tag = cleanQuery.trim() }
 
                 // Premium animated thinking indicator (breathing emblem + 3-bar phase wave + status sweep)
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
@@ -21296,8 +21356,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val prevTurnWasPageAnchored = chatHistory.lastOrNull()?.first?.let { prevQ ->
                     Regex("""\b(?:this|that|it|summarize|summary|tldr|explain|post|page|article)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
                 } ?: false
-                val isShortFollowUpPattern = qTokens.size <= 5 && qContentTokens.size <= 1 &&
-                    Regex("""\b(?:who|when|why|where|cast|artists?|lyrics?|budget|rating|release|score|more|else|produced|directed)\b""").containsMatchIn(qLower)
+                val isShortFollowUpPattern = qTokens.size <= 5 && qContentTokens.size <= 2 &&
+                    Regex("""\b(?:who|when|why|where|cast|artists?|lyrics?|budget|rating|release|score|scored?|goals?|stats?|age|club|team|contract|injury|career|trophies?|more|else|produced|directed)\b""").containsMatchIn(qLower)
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
@@ -21509,7 +21569,70 @@ open class MediaHubActivity : AppCompatActivity() {
                     val replyAnchorYear = if (!hasExplicitYearInUserTurns && lastAssistantReply.isNotBlank()) {
                         Regex("""\b(202[4-9]|2030)\b""").find(lastAssistantReply.take(350))?.groupValues?.get(1).orEmpty()
                     } else ""
-                    val entityCandidates = (capitalizedEntities + lowercaseSubjectWords + sequelOrNumberTokens + listOfNotNull(replyAnchorYear.takeIf { it.isNotBlank() }))
+                    fun extractFocalEntityFromReply(replyText: String, queryLower: String): String {
+                        if (replyText.isBlank()) return ""
+                        val rawLead = replyText.take(600)
+                        val boldedMatches = Regex("""\*\*([^*]{2,45})\*\*""")
+                            .findAll(rawLead)
+                            .map { it.groupValues[1].trim() }
+                            .toSet()
+                        val lead = rawLead
+                            .replace(Regex("""\[[^\]]*]"""), " ")
+                            .replace(Regex("""[*_`#]"""), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        if (lead.isBlank()) return ""
+                        val nonEntityCaps = setOf(
+                            "the", "this", "that", "these", "those", "here", "there", "what", "when", "where", "who", "why", "how",
+                            "bottom", "line", "background", "summary", "premier", "league", "champions", "twitter", "instagram",
+                            "facebook", "youtube", "reddit", "tiktok", "following", "however", "meanwhile", "overall", "confirmed",
+                            "reported", "source", "sources", "post", "article", "video", "comment", "statement"
+                        )
+                        val entityRegex = Regex("""(?<!\S)(\p{Lu}[\p{L}'’\-]{1,}(?:\s+(?:van|von|de|del|da|di|la|dos|el|al|\p{Lu}[\p{L}'’\-]{1,})){0,2})""")
+                        val matches = entityRegex.findAll(lead).toList()
+                        if (matches.isEmpty()) return ""
+                        val scores = linkedMapOf<String, Int>()
+                        val displayForLower = mutableMapOf<String, String>()
+                        val asksSingularPerson = Regex("""\b(?:he|him|his|she|her|hers)\b""").containsMatchIn(queryLower)
+                        val praisePrefixRegex = Regex("""(?i)\b(?:praising|lauding|celebrating|hailing|backing|highlighting|discussing|featuring|starring|quoting|about|regarding)\s+$""")
+                        val speakerSuffixRegex = Regex("""(?i)^(?:(?:'s|’s)?\s*(?:comment|remarks?|statement|quote|post)\b|\s*[:\-]|\s+(?:praising|said|wrote|posted|reported|explained|quoting|stated|shared|reacted|noted)\b)""")
+                        for (m in matches) {
+                            val rawVal = m.groupValues[1]
+                                .replace(Regex("""(?i)(?:'s|’s)$"""), "")
+                                .trim(' ', '.', ',', ':', ';', '"', '\'', ')', '(', '!', '?')
+                            if (rawVal.length < 3) continue
+                            val wordsInCand = rawVal.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                            val trimmedWords = wordsInCand.dropWhile { it.lowercase(Locale.ROOT) in nonEntityCaps }
+                            if (trimmedWords.isEmpty()) continue
+                            val cand = trimmedWords.joinToString(" ")
+                            val candLower = cand.lowercase(Locale.ROOT)
+                            if (candLower in nonEntityCaps) continue
+                            displayForLower.putIfAbsent(candLower, cand)
+                            var score = if (trimmedWords.size >= 2) 6 else 1
+                            val prefixCtx = lead.substring(0, m.range.first).takeLast(32)
+                            val suffixCtx = lead.substring((m.range.last + 1).coerceAtMost(lead.length)).take(32)
+                            if (praisePrefixRegex.containsMatchIn(prefixCtx)) score += 10
+                            if (speakerSuffixRegex.containsMatchIn(suffixCtx)) score -= 8
+                            if (boldedMatches.any { it.equals(cand, ignoreCase = true) }) score += 4
+                            if (asksSingularPerson && trimmedWords.size >= 2) score += 2
+                            val firstTok = trimmedWords.first().lowercase(Locale.ROOT)
+                            val mentionCount = Regex("""\b${Regex.escape(firstTok)}\b""", RegexOption.IGNORE_CASE).findAll(lead).count()
+                            if (mentionCount >= 2) score += (mentionCount.coerceAtMost(4) * 2)
+                            val prev = scores[candLower]
+                            if (prev == null || score > prev) scores[candLower] = score
+                        }
+                        val bestKey = scores.maxByOrNull { it.value }?.key ?: return ""
+                        return displayForLower[bestKey].orEmpty()
+                    }
+                    val replyFocalEntity = if (capitalizedEntities.isEmpty() && lastAssistantReply.isNotBlank() && isAnaphoric) {
+                        extractFocalEntityFromReply(lastAssistantReply, qLower)
+                    } else ""
+                    val baseEntities = if (capitalizedEntities.isNotEmpty()) {
+                        capitalizedEntities
+                    } else {
+                        listOfNotNull(replyFocalEntity.takeIf { it.isNotBlank() })
+                    }
+                    val entityCandidates = (baseEntities + (if (replyFocalEntity.isNotBlank()) emptyList() else lowercaseSubjectWords) + sequelOrNumberTokens + listOfNotNull(replyAnchorYear.takeIf { it.isNotBlank() }))
                         .distinctBy { it.lowercase(Locale.ROOT) }
                         .take(6)
 
@@ -21576,10 +21699,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         isExplicitCorrection -> strippedQuery.take(120)
                         effectiveAnchor.isNotBlank() && !strippedQuery.contains(effectiveAnchor, ignoreCase = true) -> {
-                            val dedupedSuffix = strippedQuery.split(Regex("""\s+"""))
-                                .filter { w -> w.isNotBlank() && !effectiveAnchor.split(Regex("""\s+""")).any { it.equals(w, ignoreCase = true) } }
-                                .joinToString(" ")
-                            if (dedupedSuffix.isNotBlank()) "$effectiveAnchor $dedupedSuffix".take(120) else effectiveAnchor.take(120)
+                            val pronounRegex = Regex("""\b(?:he|him|his|she|her|hers|they|them|their|theirs)\b""", RegexOption.IGNORE_CASE)
+                            if (pronounRegex.containsMatchIn(strippedQuery)) {
+                                strippedQuery
+                                    .replace(pronounRegex, effectiveAnchor)
+                                    .replace(Regex("""\s+"""), " ")
+                                    .trim()
+                                    .take(120)
+                            } else {
+                                val anchorWords = effectiveAnchor.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                                val dedupedSuffix = strippedQuery.split(Regex("""\s+"""))
+                                    .filter { w -> w.isNotBlank() && !anchorWords.any { it.equals(w, ignoreCase = true) } }
+                                    .joinToString(" ")
+                                if (dedupedSuffix.isNotBlank()) "$effectiveAnchor $dedupedSuffix".take(120) else effectiveAnchor.take(120)
+                            }
                         }
                         effectiveAnchor.isNotBlank() -> {
                             val prevQ = history.lastOrNull()?.first.orEmpty()
@@ -21719,8 +21852,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .ifBlank { baseCand }
                         } else baseCand
                     } else ""
+                    val hasExplicitPageDeixis = Regex("""\b(this\s+(?:page|site|website|article|post|video|clip|song|movie|tweet|thread)|the\s+(?:post|article|video|page)|above|on\s+here)\b""").containsMatchIn(qLower)
+                    val resolvedEntityFollowUp = historySnapshot.isNotEmpty() &&
+                        !isPureSummaryRequest &&
+                        !hasExplicitPageDeixis &&
+                        !resolvedQuery.equals(cleanQuery, ignoreCase = true)
                     val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(320), "", "")
+                    resolvedEntityFollowUp && (isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) ->
+                        Triple(resolvedQuery.take(320), "", "")
                     isEntityCatalogExpansion && expandedCreatorName.isNotBlank() -> {
                         val catalogNoun = when {
                             Regex("""\b(movies?|films?|series|shows?|filmography)\b""").containsMatchIn(qLower) -> "popular movies filmography"
@@ -21748,7 +21888,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(320), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean)\b""").containsMatchIn(qLower)
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|box office|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean)\b""").containsMatchIn(qLower) ||
+                    (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower))
                 val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
@@ -21989,8 +22130,34 @@ open class MediaHubActivity : AppCompatActivity() {
                         oldScrollX: Int,
                         oldScrollY: Int
                     ) {
-                        val q = chatHistory.lastOrNull()?.first.orEmpty().trim()
-                        val show = q.isNotBlank() && scrollY > (110 * resources.displayMetrics.density).toInt()
+                        val responsesBox = sheetBinding.layoutAiChatResponses
+                        val baseTop = responsesBox.top
+                        val probeY = scrollY + (14 * density).toInt()
+                        var matchedTurnTop = 0
+                        var matchedQuestion = ""
+                        for (ci in 0 until responsesBox.childCount) {
+                            val child = responsesBox.getChildAt(ci)
+                            if (child.visibility != View.VISIBLE) continue
+                            val tagQ = (child.tag as? String)?.trim().orEmpty()
+                            if (tagQ.isBlank()) continue
+                            val cTop = baseTop + child.top
+                            val cBottom = baseTop + child.bottom
+                            if (probeY in cTop..cBottom) {
+                                matchedTurnTop = cTop
+                                matchedQuestion = tagQ
+                                break
+                            }
+                            if (cTop <= probeY) {
+                                matchedTurnTop = cTop
+                                matchedQuestion = tagQ
+                            }
+                        }
+                        val q = if (matchedQuestion.isNotBlank()) {
+                            matchedQuestion
+                        } else if (responsesBox.childCount <= 1) {
+                            chatHistory.lastOrNull()?.first.orEmpty().trim()
+                        } else ""
+                        val show = q.isNotBlank() && scrollY > matchedTurnTop + (52 * density).toInt()
                         if (show) {
                             if (stickyQuestionBar.text?.toString() != q) stickyQuestionBar.text = q
                             if (stickyQuestionBar.visibility != View.VISIBLE) {
@@ -22018,6 +22185,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 clearStagedAttachment()
                 sheetBinding.editAiUserQuestion.text?.clear()
                 sheetBinding.layoutAiChatResponses.removeAllViews()
+                stickyQuestionBar.animate().cancel()
+                stickyQuestionBar.text = ""
+                stickyQuestionBar.visibility = View.GONE
+                sheetBinding.scrollAiChatResponses.scrollTo(0, 0)
                 sheetBinding.layoutChatEmptyState.visibility = View.VISIBLE
                 sheetBinding.scrollAiQuickPromptChips.visibility = View.VISIBLE
                 sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
@@ -22044,7 +22215,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         queryText = savedTurn.question,
                         attachedBmp = savedBmp,
                         attachmentLabel = "Attached Image"
-                    )
+                    ).apply { tag = savedTurn.question.trim() }
                     sheetBinding.layoutAiChatResponses.addView(turnBox)
                     renderChatAnswerCard(
                         container = turnBox,
@@ -22814,7 +22985,10 @@ open class MediaHubActivity : AppCompatActivity() {
         val out = StringBuilder()
         var i = 0
         val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
-        val placeholderCellRegex = Regex("""^(?:\s*|—|–|-+|\.{2,}|…|N/?A)$""", RegexOption.IGNORE_CASE)
+        val placeholderCellRegex = Regex(
+            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)\.?|Unavailable|Pending)$""",
+            RegexOption.IGNORE_CASE
+        )
 
         fun parseRow(line: String): List<String> {
             var trimmed = line.trim()
@@ -22835,15 +23009,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!rowLine.contains("|") || rowLine.trim().isEmpty()) break
                     if (!sepRegex.matches(rowLine)) {
                         val parsed = parseRow(rowLine)
-                        if (parsed.any { !placeholderCellRegex.matches(it) }) {
+                        val hasRealDataCells = if (parsed.size >= 2) {
+                            parsed.drop(1).any { !placeholderCellRegex.matches(it) }
+                        } else {
+                            parsed.any { !placeholderCellRegex.matches(it) }
+                        }
+                        if (hasRealDataCells) {
                             rows.add(parsed)
                         }
                     }
                     i++
                 }
-                if (rows.isEmpty()) {
-                    out.append(headers.joinToString(" · ")).append("\n")
-                } else {
+                if (rows.isNotEmpty()) {
                     rows.forEachIndexed { rowIdx, row ->
                         if (headers.size == 2 && row.size >= 2) {
                             out.append("<font color=\"$accentColor\">&#8226;</font>&nbsp; <b><font color=\"$boldColor\">")
@@ -23080,7 +23257,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val lines = normalized.split("\n")
         val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
-        val placeholderCellRegex = Regex("""^(?:\s*|—|–|-+|\.{2,}|…|N/?A)$""", RegexOption.IGNORE_CASE)
+        val placeholderCellRegex = Regex(
+            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)\.?|Unavailable|Pending)$""",
+            RegexOption.IGNORE_CASE
+        )
         fun parseTableRow(line: String): List<String> {
             var t = line.trim()
             if (t.startsWith("|")) t = t.substring(1)
@@ -23268,13 +23448,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!rl.contains("|") || rl.trim().isEmpty()) break
                     if (!sepRegex.matches(rl)) {
                         val parsed = parseTableRow(rl)
-                        if (parsed.any { !placeholderCellRegex.matches(it) }) rows.add(parsed)
+                        val hasRealDataCells = if (parsed.size >= 2) {
+                            parsed.drop(1).any { !placeholderCellRegex.matches(it) }
+                        } else {
+                            parsed.any { !placeholderCellRegex.matches(it) }
+                        }
+                        if (hasRealDataCells) rows.add(parsed)
                     }
                     idx++
                 }
                 if (rows.isNotEmpty()) {
-                    // Clean editorial horizontal-divider table (fits 3-4 cols inline cleanly without outer box clutter; horizontal scroll only for 5+ cols)
-                    val fitsViewportCleanly = headers.size <= 4
+                    // Render every table inside a touch-friendly HorizontalScrollView so headings and data columns
+                    // stay cleanly on a single line (no downward word breaks like "Sou\nrce") and glide smoothly right.
+                    val hPadPx = (10 * density).toInt()
                     val tableHolder = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = LinearLayout.LayoutParams(
@@ -23286,10 +23472,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                     val tbl = android.widget.TableLayout(this@MediaHubActivity).apply {
-                        isStretchAllColumns = fitsViewportCleanly
-                        isShrinkAllColumns = fitsViewportCleanly
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        isStretchAllColumns = true
+                        isShrinkAllColumns = false
+                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         )
                     }
@@ -23301,11 +23487,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             textSize = 12f
                             setTypeface(null, Typeface.BOLD)
                             setTextColor(titleCol)
-                            maxLines = 2
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                            val startPad = if (fitsViewportCleanly && hIdx == 0) 2 else (8 * density).toInt()
-                            setPadding(startPad, (8 * density).toInt(), (8 * density).toInt(), (9 * density).toInt())
-                            if (!fitsViewportCleanly) maxWidth = (175 * density).toInt()
+                            setSingleLine(true)
+                            maxLines = 1
+                            ellipsize = null
+                            val startPad = if (hIdx == 0) 2 else hPadPx
+                            setPadding(startPad, (8 * density).toInt(), hPadPx, (9 * density).toInt())
                         })
                     }
                     tbl.addView(hRow)
@@ -23321,11 +23507,19 @@ open class MediaHubActivity : AppCompatActivity() {
                         val tr = android.widget.TableRow(this@MediaHubActivity)
                         for (cIdx in headers.indices) {
                             val cellRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
-                            val startPad = if (fitsViewportCleanly && cIdx == 0) 2 else (8 * density).toInt()
+                            val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
+                            val keepSingleLine = plainCellLen <= 46
+                            val startPad = if (cIdx == 0) 2 else hPadPx
                             tr.addView(makeStyledTv(renderSpanned(cellRaw), 13.2f, isBold = (cIdx == 0)).apply {
-                                setLineSpacing(3 * density, 1.08f)
-                                setPadding(startPad, (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
-                                if (!fitsViewportCleanly) maxWidth = (205 * density).toInt()
+                                if (keepSingleLine) {
+                                    setSingleLine(true)
+                                    maxLines = 1
+                                } else {
+                                    setLineSpacing(3 * density, 1.08f)
+                                    maxLines = 3
+                                    maxWidth = (280 * density).toInt()
+                                }
+                                setPadding(startPad, (10 * density).toInt(), hPadPx, (10 * density).toInt())
                             })
                         }
                         tbl.addView(tr)
@@ -23335,16 +23529,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         tbl.addView(divider)
                     }
-                    if (fitsViewportCleanly) {
-                        tableHolder.addView(tbl)
-                    } else {
-                        val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                            isHorizontalScrollBarEnabled = false
-                            overScrollMode = View.OVER_SCROLL_NEVER
+                    val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                        isFillViewport = true
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        isNestedScrollingEnabled = true
+                        var dragStartX = 0f
+                        var dragStartY = 0f
+                        setOnTouchListener { v, ev ->
+                            when (ev.actionMasked) {
+                                android.view.MotionEvent.ACTION_DOWN -> {
+                                    dragStartX = ev.x
+                                    dragStartY = ev.y
+                                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                                }
+                                android.view.MotionEvent.ACTION_MOVE -> {
+                                    val dx = kotlin.math.abs(ev.x - dragStartX)
+                                    val dy = kotlin.math.abs(ev.y - dragStartY)
+                                    v.parent?.requestDisallowInterceptTouchEvent(dx >= dy * 0.55f || dx > 6f)
+                                }
+                                android.view.MotionEvent.ACTION_UP,
+                                android.view.MotionEvent.ACTION_CANCEL -> {
+                                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                                }
+                            }
+                            false
                         }
-                        hScroll.addView(tbl)
-                        tableHolder.addView(hScroll)
                     }
+                    hScroll.addView(tbl)
+                    tableHolder.addView(hScroll)
                     addToTarget(tableHolder)
                 }
                 continue
