@@ -3122,6 +3122,7 @@
                     panel.style.removeProperty('bottom');
                     panel.style.removeProperty('height');
                     panel.style.removeProperty('max-height');
+                    panel.style.removeProperty('margin-top');
                     panel.style.removeProperty('transform');
                     panel.style.removeProperty('z-index');
                 }
@@ -3297,7 +3298,7 @@
                         var hasMountedPlayer = !!(pr && pr.height > 80);
                         var chipAnchorTop = hasMountedPlayer ? Math.max(safeTopPx, Math.round(pr.bottom)) : safeTopPx;
                         var sheetTop = (hasMountedPlayer && pr.bottom > safeTopPx + 80)
-                            ? Math.round(pr.bottom)
+                            ? Math.max(safeTopPx, Math.floor(pr.bottom))
                             : Math.round(vw * 9 / 16 + safeTopPx);
 
                         lastYtPlayerBottom = setRootCssIfChanged(html, '--fokk-yt-player-bottom', sheetTop + 'px', lastYtPlayerBottom);
@@ -3326,19 +3327,45 @@
                             }
                         }
 
-                        // Snap expanded fixed Watch engagement/playlist sheets cleanly from sheetTop down to bottom:0
-                        // (including Mix sheets mounted inside ytm-single-column-watch-next-results-renderer or half-height sheets),
-                        // and keep inline scrollable Track #1 unclipped if auto-scrolled behind its top edge on mount.
-                        var panels = document.querySelectorAll(
-                            'ytm-engagement-panel-section-list-renderer, ytm-playlist-panel-renderer, .watch-playlist-panel, [panel-identifier]'
-                        );
+                        // Collect fixed/bottom-sheet overlay candidates AND climb from open ytm-playlist-panel-renderer
+                        // into any outer fixed Mix/bottom-sheet wrapper so the sheet always covers cleanly up to playerBottom.
+                        var panelSet = new Set();
+                        document.querySelectorAll(
+                            'ytm-engagement-panel-section-list-renderer, ytm-playlist-panel-renderer, .watch-playlist-panel, [panel-identifier], ytm-bottom-sheet-renderer, .bottom-sheet-container, [role="dialog"]'
+                        ).forEach(function(p) { panelSet.add(p); });
+                        document.querySelectorAll('ytm-playlist-panel-renderer, .watch-playlist-panel').forEach(function(pl) {
+                            if (pl.closest && pl.closest('ytm-slim-video-metadata-section-renderer, ytm-item-section-renderer')) return;
+                            var pCs = getComputedStyle(pl);
+                            if (pCs.display === 'none' || pCs.visibility === 'hidden') return;
+                            var cur = pl.parentElement;
+                            for (var up = 0; up < 6 && cur && cur !== document.body && cur !== document.documentElement; up++) {
+                                var tagUp = (cur.tagName || '').toLowerCase();
+                                if (tagUp === 'ytm-app' || tagUp === 'ytm-watch-flexy' || tagUp === 'ytm-single-column-watch-next-results-renderer') break;
+                                var upCs = getComputedStyle(cur);
+                                var upRect = cur.getBoundingClientRect();
+                                if (upCs.position === 'fixed') {
+                                    if (upRect.top <= 4 && upRect.height >= vh - 8 && cur.firstElementChild) {
+                                        var innerDrawer = cur.querySelector('.bottom-sheet-layout, [class*="bottom-sheet" i], ytm-playlist-panel-renderer') || pl.parentElement;
+                                        if (innerDrawer && innerDrawer !== cur) panelSet.add(innerDrawer);
+                                    } else {
+                                        panelSet.add(cur);
+                                    }
+                                    break;
+                                }
+                                if (cur.classList && (cur.classList.contains('bottom-sheet-layout') || cur.classList.contains('bottom-sheet-container'))) {
+                                    panelSet.add(cur);
+                                }
+                                cur = cur.parentElement;
+                            }
+                        });
+                        var panels = Array.from(panelSet);
                         for (var i = 0; i < panels.length; i++) {
                             var panel = panels[i];
                             if (panel.closest && panel.closest('ytm-slim-video-metadata-section-renderer')) {
                                 clearSingleAdjustedPanel(panel);
                                 continue;
                             }
-                            if (panel.parentElement && panel.parentElement.closest('ytm-engagement-panel-section-list-renderer, ytm-playlist-panel-renderer, .watch-playlist-panel, [panel-identifier], [data-fokk-yt-sheet="1"]')) {
+                            if (panel.parentElement && panel.parentElement.closest('ytm-engagement-panel-section-list-renderer, .watch-playlist-panel, [panel-identifier], [data-fokk-yt-sheet="1"]')) {
                                 clearSingleAdjustedPanel(panel);
                                 continue;
                             }
@@ -3354,7 +3381,21 @@
                             }
 
                             var isPlaylistPanel = panel.tagName && (panel.tagName.toLowerCase() === 'ytm-playlist-panel-renderer' || panel.classList.contains('watch-playlist-panel'));
-                            if (cs.position !== 'fixed') {
+                            var isBottomSheetNode = (panel.tagName && panel.tagName.toLowerCase().indexOf('bottom-sheet') !== -1) ||
+                                (panel.classList && (panel.classList.contains('bottom-sheet-layout') || panel.classList.contains('bottom-sheet-container'))) ||
+                                panel.getAttribute('role') === 'dialog';
+                            var inFixedOverlay = cs.position === 'fixed';
+                            if (!inFixedOverlay && isBottomSheetNode) {
+                                var pAnc = panel.parentElement;
+                                for (var pa = 0; pa < 4 && pAnc && pAnc !== document.body; pa++) {
+                                    if (getComputedStyle(pAnc).position === 'fixed') {
+                                        inFixedOverlay = true;
+                                        break;
+                                    }
+                                    pAnc = pAnc.parentElement;
+                                }
+                            }
+                            if (!inFixedOverlay) {
                                 clearSingleAdjustedPanel(panel);
                                 if (isPlaylistPanel && rect.height > 120) {
                                     var plScroller = panel.querySelector('.playlist-items, lazy-list, .watch-playlist-list');
@@ -3387,7 +3428,10 @@
                                 continue;
                             }
                             var alreadySheet = panel.getAttribute('data-fokk-yt-sheet') === '1';
-                            var isExpandedDrawer = rect.height > 175 && rect.top < (vh * 0.80);
+                            var isBackdropHostWithChild = isBottomSheetNode &&
+                                rect.top <= 4 && rect.height >= (vh - 8) &&
+                                !!panel.querySelector('.bottom-sheet-layout, ytm-playlist-panel-renderer');
+                            var isExpandedDrawer = !isBackdropHostWithChild && rect.height > 175 && rect.top < (vh * 0.80);
                             if (alreadySheet || isExpandedDrawer) {
                                 if (!alreadySheet || Math.abs(Math.round(rect.top) - sheetTop) > 2) {
                                     panel.setAttribute('data-fokk-yt-sheet', '1');
@@ -3395,6 +3439,7 @@
                                     panel.style.setProperty('bottom', '0px', 'important');
                                     panel.style.setProperty('height', 'auto', 'important');
                                     panel.style.setProperty('max-height', 'none', 'important');
+                                    panel.style.setProperty('margin-top', '0px', 'important');
                                     panel.style.setProperty('transform', 'none', 'important');
                                     panel.style.setProperty('z-index', '2050', 'important');
 
@@ -3554,6 +3599,29 @@
                     'html.fokk-yt-watch [data-fokk-yt-sticky-chip="1"] {' +
                     '  top: var(--fokk-yt-chip-watch-top, var(--fokk-safe-top, 0px)) !important;' +
                     '  z-index: 6 !important;' +
+                    '}' +
+                    'html.fokk-yt-dark, html.fokk-yt-dark *, html.fokk-yt-light, html.fokk-yt-light * {' +
+                    '  -webkit-tap-highlight-color: transparent !important;' +
+                    '}' +
+                    'html.fokk-yt-dark ytm-video-with-context-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark ytm-rich-item-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark ytm-compact-video-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark ytm-playlist-panel-video-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark ytm-reel-item-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark ytm-shorts-lockup-view-model yt-touch-feedback-shape,' +
+                    'html.fokk-yt-dark .yt-spec-touch-feedback-shape__fill,' +
+                    'html.fokk-yt-dark tp-yt-paper-ripple,' +
+                    'html.fokk-yt-light ytm-video-with-context-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light ytm-rich-item-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light ytm-compact-video-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light ytm-playlist-panel-video-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light ytm-reel-item-renderer yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light ytm-shorts-lockup-view-model yt-touch-feedback-shape,' +
+                    'html.fokk-yt-light .yt-spec-touch-feedback-shape__fill,' +
+                    'html.fokk-yt-light tp-yt-paper-ripple {' +
+                    '  display: none !important;' +
+                    '  opacity: 0 !important;' +
+                    '  transition: none !important;' +
                     '}' +
                     'html.fokk-yt-watch ytm-playlist-panel-renderer:not([data-fokk-yt-sheet="1"]) {' +
                     '  overflow: visible !important;' +

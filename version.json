@@ -1,6 +1,6 @@
 {
-    "changelog": "- AI Chat Layout & Search Accuracy: Fixed giant keyboard BottomSheet gap, accurate per-turn sticky question header when scrolling up, pronoun follow-up resolution on social posts, smooth horizontally scrollable single-line AI tables, empty placeholder table removal, split silhouette image rejection, Bottom Line colon formatting, and duplicate closing recap removal.\n- YouTube Watch Playlists & Category Chip Scrolling: Fixed Mix/playlist sheet clipping & background playlist track-transition logic, implemented queue next-track stepping, and fixed choppy scroll / floating category chip overlap over comments.",
-    "versionCode": 339,
-    "versionName": "3.2.12",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.12/app-direct-release.apk"
+    "changelog": "- YouTube Watch Polish: Eliminated scroll touch-flash highlights across video feeds/playlists and made Mix & playlist sheets snap completely flush up to the bottom of the video player so metadata never peeks behind the sheet.\n- AI Entity & Music Card Accuracy: Fixed year-mismatched Verified entity pills (e.g. Titanic 1997 vs 1953) and prioritized original artist tracks over acoustic/guitar cover results.\n- AI Typography & Varied Layouts: Refined modern sans-serif typography, tighter editorial spacing, and per-intent format blueprints (thematic bullets, credit tables, comparison grids, and clear ### headlines) across queries.",
+    "versionCode": 340,
+    "versionName": "3.2.13",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.13/app-direct-release.apk"
 }

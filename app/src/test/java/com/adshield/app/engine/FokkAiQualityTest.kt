@@ -105,6 +105,16 @@ class FokkAiQualityTest {
     }
 
     @Test
+    fun `buildQueryFormatBlueprint selects distinct layouts per intent`() {
+        val songBp = FokkAiEngine.buildQueryFormatBlueprint("What does this song mean", "m.youtube.com")
+        val sportsBp = FokkAiEngine.buildQueryFormatBlueprint("Popular fights of Jon Jones")
+        val vsBp = FokkAiEngine.buildQueryFormatBlueprint("iPhone 16 vs Galaxy S25 review")
+        assertTrue(songBp.contains("Thematic & Credits Breakdown"))
+        assertTrue(sportsBp.contains("Records & Tactical Breakdown"))
+        assertTrue(vsBp.contains("Decision & Verdict"))
+    }
+
+    @Test
     fun `cleanPublisherName formats Indian outlets and sports sources cleanly`() {
         assertEquals("HerZindagi", FokkSearchAggregator.cleanPublisherName("www.herzindagi.com"))
         assertEquals("Indian Express", FokkSearchAggregator.cleanPublisherName("indianexpress.com"))

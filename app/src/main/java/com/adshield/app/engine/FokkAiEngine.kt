@@ -1108,6 +1108,38 @@ object FokkAiEngine {
         return null
     }
 
+    /**
+     * Selects a distinct, modular editorial structure suited to each question type so every
+     * response has clear visual hierarchy instead of uniform prose paragraphs.
+     */
+    internal fun buildQueryFormatBlueprint(userQuery: String, pageHost: String = ""): String {
+        val q = userQuery.lowercase(Locale.ROOT)
+        val isListOrCatalog = Regex("""\b(other\s+(?:songs?|tracks?|hits?|movies?|films?)|top\s+\d+|best\s+\d+|list|how\s+many\s+parts|parts?|installments?|sequels?|filmography|discography|tracklist|watch\s+order|recommend)\b""").containsMatchIn(q)
+        val isComparisonOrReview = Regex("""\b(vs\.?|versus|compare|comparison|worth\s+it|worth\s+watching|should\s+i\s+(?:buy|watch)|pros\s+and\s+cons|review|good\s+or\s+bad)\b""").containsMatchIn(q)
+        val isHowToOrCode = Regex("""\b(how\s+to|steps?|guide|tutorial|install|setup|set\s+up|fix|debug|code|script|command|algorithm)\b""").containsMatchIn(q)
+        val isSportsOrStats = Regex("""\b(fights?|bouts?|highlights?|career|stats?|records?|trophies?|scored?|goals?|match|fixtures?|stats|standings|ufc|nba|ipl|premier\s+league)\b""").containsMatchIn(q)
+        val isSongOrWorkMeaning = Regex("""\b(song|lyrics?|track|meaning|mean|symbolism|theme|themes|ending|explained|plot)\b""").containsMatchIn(q) && !isListOrCatalog
+        val isSocialOrFactCheck = FokkSearchAggregator.isSocialDomain(pageHost) ||
+            Regex("""\b(post|tweet|fact[\s-]?check|verify|true\s+or\s+false|rumou?r|news|happened)\b""").containsMatchIn(q)
+
+        return when {
+            isListOrCatalog ->
+                "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table.\n"
+            isComparisonOrReview ->
+                "  • Chosen Format (Decision & Verdict): Open with a decisive 2-sentence verdict + `==key insight==`, follow with ONE compact comparison/verdict Markdown Table (`| Aspect | Detail / Winner |` or specs, omitting empty placeholder rows) OR clean `- **Pros:**` / `- **The Catch:**` callouts, and finish under `### Who Should Choose It` + `**Bottom Line:**`.\n"
+            isHowToOrCode ->
+                "  • Chosen Format (Actionable Walkthrough): Open with a 1-sentence goal summary, add `### Step-by-Step` with numbered `1.` steps and fenced code blocks where useful, then `### Key Tips & Pitfalls` with concise bullets.\n"
+            isSportsOrStats ->
+                "  • Chosen Format (Records & Tactical Breakdown): Open with a 2-sentence lead + `==key insight==`, include ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` when concrete verified bouts/fixtures exist (NEVER output a placeholder table of `—` or `No goal cited` rows—use bullets instead when exact dates are unconfirmed), plus a short `### Why It Stands Out` analysis + `**Bottom Line:**`.\n"
+            isSongOrWorkMeaning ->
+                "  • Chosen Format (Thematic & Credits Breakdown): Open with a 2-sentence meaning lead + `==key insight==`, organize `### Core Meaning & Symbolism` as 2–3 punchy thematic bullets (`- **Motif / Lyric** — concise insight`), and follow with `### Production, Story & Recognition` combining a compact 2-column Markdown facts table (`| Credit / Milestone | Details |` for artist, writers, release/film, awards when known) with a brief closing sentence + `**Bottom Line:**`.\n"
+            isSocialOrFactCheck ->
+                "  • Chosen Format (Verification & Context Brief): Open with a crisp 2-sentence direct answer + `==key insight==`, add `### Context & Timeline` using dated bullet points distinguishing confirmed reporting from unverified speculation, and close cleanly with `**Bottom Line:**`.\n"
+            else ->
+                "  • Chosen Format (Modular Brief): Open with a sharp 2-sentence answer + `==key insight==`, divide into 2–3 clean `###` headings alternating short 2-sentence insights with scannable `- **Key Point** — explanation` bullets (or a compact fact table where numeric/attribute comparisons apply), ending with `**Bottom Line:**`.\n"
+        }
+    }
+
     suspend fun queryInteractiveResearch(
         context: Context,
         userQuery: String,
@@ -1166,6 +1198,7 @@ object FokkAiEngine {
             "${yrNow - 1}-${yrNow % 100}"
         }
 
+        val dynamicFormatBlueprint = buildQueryFormatBlueprint(userQuery, pageHost)
         val systemPrompt = buildString {
             append("You are TMB AI — a flagship, Claude-caliber research & decision intelligence engine. Device date & time: $fullDateTimeStr (year: $yrNow; current sports season: $currentSeasonStr). Always align every timeline, age, and 'current/latest/upcoming' phrasing to $fullDateTimeStr.\n\n")
             append("CORE STANDARDS:\n")
@@ -1214,19 +1247,17 @@ object FokkAiEngine {
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nPRESENTATION & STRUCTURE (MANDATORY):\n")
-            append("- Direct Lead Verdict (2–3 sentences): Open immediately with the decisive answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Highlight ONE decisive factual clause in the lead with `==key insight==` (no more than 12 words) and bold up to three key entities so a reader grasps the answer in one glance.\n")
-            append("- Scannable Editorial Structure (Unique Rhythm, Zero Repetition): Cover each fact ONCE (never repeat production credits, release dates, or plot basics across multiple paragraphs, and NEVER leak phrases like 'YouTube description' or 'provided sources'). Keep paragraphs crisp (2–3 sentences). Use 2–3 clean `###` headings (2–4 plain words, no bold/colon/period inside headings) to organize multi-part answers.\n")
-            append("- Adapt Intelligently to Query Type (Rich Highlights Tables + Clean Breakdowns):\n")
-            append("  • Entity Expansion on a Creator/Artist Page ('other songs', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify who the creator/artist is, then answer their catalog directly from LIVE WEB SOURCES & Apple Music catalog data—NEVER say only one song exists.\n")
-            append("  • Notable Moments, Career Highlights, Fighters/Athletes, Discographies, Specs, Pricing & Comparisons: Include ONE crisp native Markdown Table (3–4 compact columns like `| Work/Bout | Year/Event | Result/Role | Significance |`, 4–6 concrete rows) PLUS short `###` commentary unpacking why they stand out. NEVER output an empty or placeholder table (`—`, `No goal cited`, `TBD`, `N/A`) when specific match dates or figures are missing—omit the table completely and explain the gap cleanly in prose.\n")
-            append("  • Franchises, Multi-Part Sagas ('how many parts'), Filmographies, Tracklists & Recommendations: Lead overview + one crisp line per entry: `- **Exact Title (Year)** — format/creator & 1 concise sentence`. Never duplicate the same list twice, and never put creative titles in a table.\n")
-            append("  • Single Movie / Series / Song / Review / Fact-Check / How-To: Direct verdict + focused `###` sections (e.g. `### Themes & Reception`, `### Creative Team & Release`), or numbered `1.` steps + fenced code blocks for tutorials.\n")
+            append("- Direct Lead Verdict (2 sentences max): Open immediately with the decisive answer, verdict, or core meaning—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Highlight ONE decisive factual clause in the lead with `==key insight==` (no more than 12 words) and bold key entities naturally so the core answer jumps out in one glance.\n")
+            append("- Crisp Headlines & Anti-Wall-of-Text Rule: NEVER write 3+ plain prose paragraphs in a row! Every answer longer than 4 sentences MUST include at least 2 clean `###` section headings (2–4 plain words, no bold/colon inside headings), short 2-sentence paragraphs (~35–45 words max), and rich modular structure (scannable `- **Label** — insight` bullets or a compact Markdown table matched to the topic). Cover each fact ONCE (zero filler, zero 'YouTube description' or 'provided sources' leaks).\n")
+            append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
+            append(dynamicFormatBlueprint)
+            append("  • Creator/Artist Catalog Expansion ('other songs', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify who the creator/artist is, then answer their catalog directly from LIVE WEB SOURCES & Apple Music catalog data—NEVER say only one song exists.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` brackets.\n")
             } else {
                 append("- Citations: Place numeric inline citations `[1]`, `[2]` tucked cleanly right before punctuation with ZERO space before `.` or `,` (e.g. `...in 2024[1].`); never write domain names like `[Instagram]` or `[Wikipedia]`, 'Source [1] says', or trailing `Sources:` footers.\n")
             }
-            append("- Typography: ZERO emojis. Bold only `###` headings, `- **Exact Title (Year)**` list leads, and up to three key names/figures in the lead. End analytical or broad topics with either one concise `**Bottom Line:**` line OR a brief interactive follow-up invite (`Would you like to dive deeper into...`), never both.\n")
+            append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. End analytical or broad topics with either one concise `**Bottom Line:**` line OR a brief interactive follow-up invite (`Would you like to dive deeper into...`), never both.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
         }
 
