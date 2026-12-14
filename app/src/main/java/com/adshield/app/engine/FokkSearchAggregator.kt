@@ -41,6 +41,20 @@ data class VisualEvidenceItem(
 )
 
 /**
+ * Verified related music track returned by Oryn AI discovery ("You may like these").
+ */
+data class RecommendedTrackItem(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val year: String,
+    val durationStr: String,
+    val artworkUrl: String,
+    val previewUrl: String,
+    val openUrl: String
+)
+
+/**
  * Fokk AI Intelligence Aggregator — multi-source, ranked, cross-corroborated web intelligence.
  *
  * Sources & Methodology:
@@ -3021,6 +3035,125 @@ object FokkSearchAggregator {
         val intersection = (a intersect b).size
         val union = (a union b).size
         return intersection.toFloat() / union.toFloat()
+    }
+
+    /**
+     * Fetches curated, artwork-backed track recommendations related to an active song/artist
+     * using the free iTunes Search catalog (zero API key required), excluding covers/karaoke
+     * and the currently playing track itself.
+     */
+    suspend fun fetchSimilarMusicRecommendations(
+        songTitle: String,
+        artistName: String,
+        max: Int = 5
+    ): List<RecommendedTrackItem> = withContext(Dispatchers.IO) {
+        val cleanArtist = artistName
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val cleanSong = songTitle
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""\b(?:official\s+video|music\s+video|lyrics?|audio|hd|4k)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanArtist.isBlank() && cleanSong.isBlank()) return@withContext emptyList()
+
+        val coverFilter = Regex(
+            """\b(?:cover|guitar|acoustic|piano|violin|cello|saxophone|flute|instrumental|karaoke|tribute|lullaby|music\s+box|made\s+famous|originally\s+performed|8-?bit|sped\s+up|slowed|reverb|nightcore)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val artistTokens = cleanArtist.lowercase(Locale.ROOT)
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 2 && !isFunctionalStopWord(it) }
+            .distinct()
+        val songNormLow = cleanSong.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+
+        fun queryItunesSongs(term: String, limit: Int): Pair<List<RecommendedTrackItem>, String> {
+            if (term.isBlank()) return emptyList<RecommendedTrackItem>() to ""
+            var conn: HttpURLConnection? = null
+            val out = mutableListOf<RecommendedTrackItem>()
+            var detectedGenre = ""
+            try {
+                val url = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=song&country=US&limit=$limit"
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                    connectTimeout = 2400
+                    readTimeout = 2400
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val arr = JSONObject(body).optJSONArray("results") ?: return emptyList<RecommendedTrackItem>() to ""
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val track = obj.optString("trackName", "").trim()
+                        val artist = obj.optString("artistName", "").trim()
+                        val album = obj.optString("collectionName", "").trim()
+                        if (track.isBlank() || artist.isBlank()) continue
+                        if (coverFilter.containsMatchIn("$track $artist $album")) continue
+                        if (detectedGenre.isBlank()) {
+                            detectedGenre = obj.optString("primaryGenreName", "").trim()
+                        }
+                        val trackNorm = track.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "")
+                            .lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                        if (songNormLow.length >= 3 && (trackNorm == songNormLow || trackNorm.startsWith("$songNormLow "))) {
+                            continue
+                        }
+                        val art = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "600x600bb")
+                        if (!art.startsWith("http")) continue
+                        val year = obj.optString("releaseDate", "").take(4)
+                        val durMs = obj.optLong("trackTimeMillis", 0L)
+                        val durStr = if (durMs > 30_000L) {
+                            val secs = (durMs / 1000L).toInt()
+                            "${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
+                        } else ""
+                        val preview = obj.optString("previewUrl", "").trim()
+                        val ytUrl = "https://m.youtube.com/results?search_query=${Uri.encode("$artist - $track")}"
+                        out.add(RecommendedTrackItem(track, artist, album, year, durStr, art, preview, ytUrl))
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                conn?.disconnect()
+            }
+            return out to detectedGenre
+        }
+
+        val seenKeys = mutableSetOf<String>()
+        val results = mutableListOf<RecommendedTrackItem>()
+
+        if (cleanArtist.isNotBlank()) {
+            val (artistPool, detectedGenre) = queryItunesSongs(cleanArtist, 14)
+            val strictlyMatched = artistPool.filter { item ->
+                val aLow = item.artist.lowercase(Locale.ROOT)
+                artistTokens.isNotEmpty() && artistTokens.all { tok -> aLow.contains(tok) }
+            }
+            for (item in strictlyMatched) {
+                val key = item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                if (seenKeys.add(key)) {
+                    results.add(item)
+                    if (results.size >= (max - 1).coerceAtLeast(3)) break
+                }
+            }
+            if (results.size < max && detectedGenre.isNotBlank()) {
+                val peerQuery = if (cleanSong.isNotBlank()) "$detectedGenre hits pop ballad" else "$detectedGenre top hits"
+                val (peerPool, _) = queryItunesSongs(peerQuery, 8)
+                for (item in peerPool) {
+                    if (results.size >= max) break
+                    val aLow = item.artist.lowercase(Locale.ROOT)
+                    if (artistTokens.isNotEmpty() && artistTokens.all { aLow.contains(it) }) continue
+                    val key = "${item.title.lowercase(Locale.ROOT)}|${aLow}"
+                    if (seenKeys.add(key)) results.add(item)
+                }
+            }
+        } else {
+            val (songPool, _) = queryItunesSongs(cleanSong, 10)
+            for (item in songPool) {
+                if (results.size >= max) break
+                val key = item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                if (seenKeys.add(key)) results.add(item)
+            }
+        }
+        results.take(max)
     }
 
 }

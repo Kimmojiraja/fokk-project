@@ -11,7 +11,9 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.media.session.MediaSession
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import com.adshield.app.AdShieldApp
 import com.adshield.app.R
@@ -33,6 +35,11 @@ class FokkMediaPlaybackService : Service() {
         const val NOTIFICATION_ID = 4004
         const val ACTION_START = "com.adshield.app.action.START_MEDIA_FOREGROUND"
         const val ACTION_STOP = "com.adshield.app.action.STOP_MEDIA_FOREGROUND"
+        const val ACTION_TOGGLE = "com.adshield.app.action.MEDIA_TOGGLE"
+        const val ACTION_REWIND_10 = "com.adshield.app.action.MEDIA_REWIND_10"
+        const val ACTION_FORWARD_10 = "com.adshield.app.action.MEDIA_FORWARD_10"
+        const val ACTION_NEXT = "com.adshield.app.action.MEDIA_NEXT"
+        const val ACTION_PREV = "com.adshield.app.action.MEDIA_PREV"
         const val EXTRA_TITLE = "extra_media_title"
         const val EXTRA_HOST = "extra_media_host"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
@@ -42,6 +49,9 @@ class FokkMediaPlaybackService : Service() {
 
         @Volatile
         var activeArtBitmap: Bitmap? = null
+
+        @Volatile
+        var mediaControlHandler: ((String) -> Unit)? = null
 
         fun start(context: Context, title: String, host: String, isPlaying: Boolean) {
             val intent = Intent(context, FokkMediaPlaybackService::class.java).apply {
@@ -77,9 +87,16 @@ class FokkMediaPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        val action = intent?.action
+        if (action == ACTION_STOP) {
             releaseAndStop()
             return START_NOT_STICKY
+        }
+        if (action == ACTION_TOGGLE || action == ACTION_REWIND_10 || action == ACTION_FORWARD_10 || action == ACTION_NEXT || action == ACTION_PREV) {
+            Handler(Looper.getMainLooper()).post {
+                mediaControlHandler?.invoke(action)
+            }
+            return START_STICKY
         }
 
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Media Playing"
@@ -117,17 +134,14 @@ class FokkMediaPlaybackService : Service() {
     }
 
     private fun buildMediaNotification(title: String, host: String, isPlaying: Boolean): Notification {
-        val playIntent = Intent(this, MediaHubActivity::class.java).apply {
-            action = MediaHubActivity.ACTION_MEDIA_TOGGLE
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val playIntent = Intent(this, FokkMediaPlaybackService::class.java).apply {
+            action = ACTION_TOGGLE
         }
-        val rewIntent = Intent(this, MediaHubActivity::class.java).apply {
-            action = MediaHubActivity.ACTION_MEDIA_REWIND_10
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val rewIntent = Intent(this, FokkMediaPlaybackService::class.java).apply {
+            action = ACTION_REWIND_10
         }
-        val fwdIntent = Intent(this, MediaHubActivity::class.java).apply {
-            action = MediaHubActivity.ACTION_MEDIA_FORWARD_10
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val fwdIntent = Intent(this, FokkMediaPlaybackService::class.java).apply {
+            action = ACTION_FORWARD_10
         }
         val contentIntent = Intent(this, MediaHubActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -137,9 +151,9 @@ class FokkMediaPlaybackService : Service() {
             action = ACTION_STOP
         }
         val pFlags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
-        val pPlay = PendingIntent.getActivity(this, 101, playIntent, pFlags)
-        val pRew = PendingIntent.getActivity(this, 102, rewIntent, pFlags)
-        val pFwd = PendingIntent.getActivity(this, 103, fwdIntent, pFlags)
+        val pPlay = PendingIntent.getService(this, 101, playIntent, pFlags)
+        val pRew = PendingIntent.getService(this, 102, rewIntent, pFlags)
+        val pFwd = PendingIntent.getService(this, 103, fwdIntent, pFlags)
         val pContent = PendingIntent.getActivity(this, 100, contentIntent, pFlags)
         val pStop = PendingIntent.getService(this, 104, stopIntent, pFlags)
 
