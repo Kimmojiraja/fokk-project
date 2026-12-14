@@ -169,8 +169,114 @@ body {
 .price-main {
   font-size: 32px;
   font-weight: 900;
-  color: #FFFFFF;
+  color: var(--text-primary);
   letter-spacing: -0.5px;
+}
+
+/* Pro Active/Inactive Switch Card */
+.pro-status-card {
+  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 50%, #7C3AED 100%);
+  border-radius: 16px;
+  padding: 16px 18px;
+  margin-bottom: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.28);
+  transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.pro-status-card.inactive {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: none;
+}
+
+body.theme-light .pro-status-card.inactive,
+body.light-theme .pro-status-card.inactive {
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.pro-status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pro-status-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.2px;
+}
+
+.pro-status-sub {
+  font-size: 12px;
+  color: #E0E7FF;
+  line-height: 1.35;
+}
+
+.pro-status-card.inactive .pro-status-title {
+  color: var(--text-primary);
+}
+
+.pro-status-card.inactive .pro-status-sub {
+  color: var(--text-secondary);
+}
+
+.pro-switch {
+  position: relative;
+  display: inline-block;
+  width: 52px;
+  height: 30px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.pro-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.pro-slider {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.42);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.pro-status-card.inactive .pro-slider {
+  background: rgba(100, 116, 139, 0.25);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.pro-slider::before {
+  content: "";
+  position: absolute;
+  height: 22px;
+  width: 22px;
+  left: 3px;
+  top: 2.5px;
+  background: #CBD5E1;
+  border-radius: 50%;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.pro-switch input:checked + .pro-slider {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.pro-switch input:checked + .pro-slider::before {
+  transform: translateX(21px);
+  background: #FFFFFF;
 }
 
 .price-sub {
@@ -273,7 +379,7 @@ body {
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 12.5px;
-  color: #FFFFFF;
+  color: var(--text-primary);
   font-family: monospace;
   letter-spacing: 0.5px;
 }
@@ -391,8 +497,20 @@ body {
     <span class="header-badge">Sustainable Model &amp; Sponsoring</span>
     <h1 class="header-title">ondwave Pro &amp; Support</h1>
     <p class="header-desc">
-      No built-in ads. Zero telemetry. Zero user monetization. Core browsing, AdShield, ondwave Mesh, and basic Oryn AI remain 100% free forever — sustained directly by ondwave Pro memberships and community sponsors. (Android v3.2.8 is our primary release; Desktop builds are in early Alpha / development.)
+      No built-in ads. Zero telemetry. Zero user monetization. Core browsing, AdShield, stealth protections, and starter Oryn AI &amp; Epoch remain 100% free forever — sustained directly by ondwave Pro memberships and community sponsors.
     </p>
+  </div>
+
+  <!-- Live Pro Mode Toggle Card -->
+  <div class="pro-status-card inactive" id="proStatusCard">
+    <div class="pro-status-text">
+      <div class="pro-status-title" id="proToggleHeader">ondwave Pro Inactive</div>
+      <div class="pro-status-sub" id="proToggleSub">Standard free mode active</div>
+    </div>
+    <label class="pro-switch" aria-label="Toggle ondwave Pro">
+      <input type="checkbox" id="proModeSwitch">
+      <span class="pro-slider"></span>
+    </label>
   </div>
 
   <!-- ondwave Pro Section -->
@@ -406,18 +524,22 @@ body {
       </div>
       <div class="price-alt">Annual Pass: $39.99 / year (Save 33%) &bull; 2 Devices Included</div>
       <p class="section-text">
-        Every ondwave Pro plan unlocks full-power intelligence, live page monitoring, and real-time privacy control while funding independent development:
+        Every ondwave Pro plan unlocks extended Oryn AI limits, ondwave Epoch &amp; Pulse controls, and Offline Stream Vault while funding independent development:
       </p>
     </div>
 
     <div class="feature-rows">
       <div class="feature-line">
         <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-        <div><strong>Oryn AI Engine:</strong> Higher daily AI limits, real-time fact verification, 3-layer source audits, and instant Ask Oryn AI on any saved Epoch snapshot.</div>
+        <div><strong>Oryn AI Engine:</strong> Higher daily AI limits (150/day), real-time fact verification, 3-layer source audits, and instant Ask Oryn AI on any saved Epoch snapshot.</div>
       </div>
       <div class="feature-line">
         <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
-        <div><strong>Fokk Epoch &amp; Pulse:</strong> Expanded page monitors with 1-hour background checks, expanded page snapshots, live 3rd-party connection killer, and heavy bloat muting.</div>
+        <div><strong>ondwave Epoch &amp; Pulse:</strong> Expanded page monitors with 1-hour background checks, expanded page snapshots, live 3rd-party connection killer, and heavy bloat muting.</div>
+      </div>
+      <div class="feature-line">
+        <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+        <div><strong>Offline Stream &amp; Audio Vault:</strong> Save web video and audio streams from supported pages inside Media Hub for offline playback.</div>
       </div>
       <div class="feature-line">
         <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
@@ -528,23 +650,49 @@ function validateFokkKey(raw) {
   const input = document.getElementById('proKeyInput');
   const btn = document.getElementById('btnActivateKey');
   const statusEl = document.getElementById('activationStatus');
+  const proCard = document.getElementById('proStatusCard');
+  const proSwitch = document.getElementById('proModeSwitch');
+  const proHeader = document.getElementById('proToggleHeader');
+  const proSub = document.getElementById('proToggleSub');
 
   function applyStatus(st) {
-    const isActive = !!(st && st.active && st.licenseKey);
+    const hasLicense = !!(st && (st.licensed || st.active) && st.licenseKey);
+    const isProOn = !!(st && (typeof st.proEnabled === 'boolean' ? st.proEnabled : st.active));
+    if (proSwitch) {
+      proSwitch.checked = isProOn;
+    }
+    if (proCard) {
+      proCard.classList.toggle('inactive', !isProOn);
+    }
+    if (proHeader) {
+      proHeader.textContent = isProOn ? 'ondwave Pro Active' : 'ondwave Pro Inactive';
+    }
+    if (proSub) {
+      if (isProOn && hasLicense && st.expiresAt) {
+        const exp = new Date(st.expiresAt).toLocaleDateString();
+        proSub.textContent = 'Active (' + (st.activeDevices || 1) + '/' + (st.maxDevices || 2) + ' devices) · Expires ' + exp;
+      } else if (isProOn) {
+        proSub.textContent = 'All Pro Oryn AI, Epoch & Vault features active';
+      } else if (hasLicense) {
+        proSub.textContent = 'Pro paused · Toggle switch to turn on';
+      } else {
+        proSub.textContent = 'Standard free mode active';
+      }
+    }
     if (input) {
-      input.value = isActive ? st.licenseKey : '';
-      input.disabled = isActive;
+      input.value = hasLicense ? st.licenseKey : '';
+      input.disabled = hasLicense;
     }
     if (btn) {
       btn.disabled = false;
-      btn.textContent = isActive ? 'Deactivate' : 'Activate';
-      btn.style.color = isActive ? '#EF4444' : '';
-      btn.style.borderColor = isActive ? 'rgba(239,68,68,0.4)' : '';
+      btn.textContent = hasLicense ? 'Deactivate' : 'Activate';
+      btn.style.color = hasLicense ? '#EF4444' : '';
+      btn.style.borderColor = hasLicense ? 'rgba(239,68,68,0.4)' : '';
     }
-    if (statusEl && isActive && st.expiresAt) {
+    if (statusEl && hasLicense && st.expiresAt) {
       const exp = new Date(st.expiresAt).toLocaleDateString();
       statusEl.className = 'activation-status success';
-      statusEl.textContent = 'Pro active (' + (st.activeDevices || 1) + '/' + (st.maxDevices || 2) + ' devices) · Expires ' + exp;
+      statusEl.textContent = 'Pro key ' + (isProOn ? 'active' : 'paused') + ' (' + (st.activeDevices || 1) + '/' + (st.maxDevices || 2) + ' devices) · Expires ' + exp;
     }
   }
 
@@ -553,23 +701,68 @@ function validateFokkKey(raw) {
     try { initialStatus = JSON.parse(window.FokkShieldBridge.getProLicenseStatus()); } catch (e) {}
   }
   if (!initialStatus && localStorage.getItem('fokk_pro_status') === 'active') {
-    initialStatus = { active: true, licenseKey: localStorage.getItem('fokk_pro_key') || 'FOKK-PRO-ACTIVE' };
+    const prefOn = localStorage.getItem('fokk_pro_enabled');
+    initialStatus = { active: true, licensed: true, proEnabled: prefOn !== 'false', licenseKey: localStorage.getItem('fokk_pro_key') || 'FOKK-PRO-ACTIVE' };
   }
   applyStatus(initialStatus);
+
+  if (proSwitch) {
+    proSwitch.addEventListener('change', () => {
+      const wantOn = !!proSwitch.checked;
+      if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setProModeEnabled === 'function') {
+        try {
+          const res = JSON.parse(window.FokkShieldBridge.setProModeEnabled(wantOn));
+          if (res && res.needsLicense) {
+            proSwitch.checked = false;
+            if (proCard) proCard.classList.add('inactive');
+            if (proHeader) proHeader.textContent = 'ondwave Pro Inactive';
+            if (proSub) proSub.textContent = 'Activate a FOKK-PRO key below to turn on Pro';
+            if (statusEl) {
+              statusEl.className = 'activation-status error';
+              statusEl.textContent = 'Enter your FOKK-PRO license key below to activate ondwave Pro.';
+            }
+            if (input) {
+              input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              setTimeout(() => input.focus(), 250);
+            }
+            return;
+          }
+          applyStatus(res);
+          return;
+        } catch (e) {}
+      }
+      const key = localStorage.getItem('fokk_pro_key') || '';
+      if (wantOn && !key) {
+        proSwitch.checked = false;
+        if (input) {
+          input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => input.focus(), 250);
+        }
+        if (statusEl) {
+          statusEl.className = 'activation-status error';
+          statusEl.textContent = 'Enter your FOKK-PRO license key below to activate ondwave Pro.';
+        }
+        return;
+      }
+      localStorage.setItem('fokk_pro_enabled', wantOn ? 'true' : 'false');
+      applyStatus({ active: wantOn, licensed: !!key, proEnabled: wantOn, licenseKey: key });
+    });
+  }
 
   window.__fokkLicenseResult = function(res) {
     if (!statusEl) return;
     if (res && res.active) {
       localStorage.setItem('fokk_pro_status', 'active');
+      localStorage.setItem('fokk_pro_enabled', 'true');
       localStorage.setItem('fokk_pro_key', res.licenseKey || '');
       statusEl.className = 'activation-status success';
       statusEl.textContent = res.message || 'Pro License Validated & Activated!';
-      applyStatus(res);
+      applyStatus(Object.assign({ proEnabled: true, licensed: true }, res));
     } else {
       localStorage.removeItem('fokk_pro_status');
+      localStorage.removeItem('fokk_pro_enabled');
       localStorage.removeItem('fokk_pro_key');
-      if (btn) { btn.disabled = false; btn.textContent = 'Activate'; }
-      if (input) input.disabled = false;
+      applyStatus({ active: false, licensed: false, proEnabled: false, licenseKey: '' });
       statusEl.className = res && res.message === 'Device deactivated.' ? 'activation-status' : 'activation-status error';
       statusEl.textContent = (res && res.message) || 'Could not activate license key.';
     }

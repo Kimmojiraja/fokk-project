@@ -347,6 +347,18 @@ open class MediaHubActivity : AppCompatActivity() {
         runCatching { wv.evaluateJavascript("window.__fokkMenuClosed&&window.__fokkMenuClosed();", null) }
     }
 
+    private fun markHomeMenuOpened() {
+        if (isFinishing || isDestroyed) return
+        val wv = activeWebView ?: return
+        if (!wv.url.orEmpty().contains("fokk_start.html")) return
+        runCatching {
+            wv.evaluateJavascript(
+                "window.__fokkNativeMenuOpenedAt=Date.now();window.__fokkMenuClosed&&window.__fokkMenuClosed();",
+                null
+            )
+        }
+    }
+
     private fun restoreActiveWebViewFocusAfterDialog() {
         val wv = activeWebView ?: return
         if (isFinishing || isDestroyed) return
@@ -390,15 +402,19 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val activeCurrent = activeBottomSheetDialog
         val isSameSheetStillShowing = activeCurrent != null && activeCurrent.isShowing && activeBottomSheetTag == tag
-        // Only block rapid duplicate taps while the same sheet is actively showing
-        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < 350L) return false
+        // Only drop true millisecond double-taps (<220ms for menu, <350ms for other sheets).
+        val minIntervalMs = if (tag == "menu") 220L else 350L
+        if (isSameSheetStillShowing && now - lastBottomSheetOpenTimestamp < minIntervalMs) return false
         lastBottomSheetOpenTimestamp = now
-        if (activeCurrent != null && activeCurrent.isShowing) {
-            try { activeCurrent.dismiss() } catch (_: Exception) {}
+        if (activeCurrent != null) {
+            try { if (activeCurrent.isShowing) activeCurrent.dismiss() } catch (_: Exception) {}
         }
-        if (tag == "menu" && activeAiSummarySheetDialog?.isShowing == true) {
-            try { activeAiSummarySheetDialog?.dismiss() } catch (_: Exception) {}
+        if (tag == "menu" && activeAiSummarySheetDialog != null) {
+            try { if (activeAiSummarySheetDialog?.isShowing == true) activeAiSummarySheetDialog?.dismiss() } catch (_: Exception) {}
             activeAiSummarySheetDialog = null
+        }
+        if (tag == "menu") {
+            innerHtmlScrollActive = false
         }
         activeBottomSheetDialog = null
         activeBottomSheetTag = tag
@@ -542,7 +558,10 @@ open class MediaHubActivity : AppCompatActivity() {
         when (focusChange) {
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if ((backgroundPlaybackArmed || isMediaPlaying) && !pausedByAudioFocusLoss) {
+                // Only pause from Activity AudioFocus callbacks while actually backgrounded;
+                // in foreground Chromium manages WebView media focus natively, so extra focus
+                // handoffs would fight Chromium and immediately auto-pause clicked YouTube videos.
+                if (!isActivityResumed && backgroundPlaybackArmed && !pausedByAudioFocusLoss) {
                     mainHandler.post { pauseForExternalAudio() }
                 }
             }
@@ -1209,6 +1228,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                             if (d) {
                                                 try { localStorage.setItem('fokk_custom_wallpaper', d); } catch(e) {}
                                                 try { localStorage.setItem('fokk_global_theme', 'custom'); } catch(e) {}
+                                            }
+                                            if (typeof closeVisualHub === 'function') {
+                                                closeVisualHub();
+                                            }
+                                            if (typeof window.__fokkMenuClosed === 'function') {
+                                                window.__fokkMenuClosed();
                                             }
                                             if (typeof applyThemeFromNative === 'function') {
                                                 applyThemeFromNative('custom', d);
@@ -2459,9 +2484,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun setupRefreshControl() {
         val pullDensity = resources.displayMetrics.density
         binding.swipeRefreshLayout.setColorSchemeColors(Color.parseColor("#00E5FF"))
-        // Deliberate long pull only: a normal flick-scroll must never reload the page
-        binding.swipeRefreshLayout.setDistanceToTriggerSync((250 * pullDensity).toInt())
-        runCatching { binding.swipeRefreshLayout.setSlingshotDistance((100 * pullDensity).toInt()) }
+        // Deliberate long pull only: a normal flick-scroll or comment drawer scroll must never reload the page
+        binding.swipeRefreshLayout.setDistanceToTriggerSync((260 * pullDensity).toInt())
+        runCatching { binding.swipeRefreshLayout.setSlingshotDistance((180 * pullDensity).toInt()) }
         binding.swipeRefreshLayout.setOnRefreshListener {
             val wv = activeWebView
             val currentUrl = wv?.url.orEmpty()
@@ -3247,13 +3272,58 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getProLicenseStatus(): String {
             val st = com.adshield.app.engine.FokkLicenseManager.getStatus(activity)
+            val proEnabled = com.adshield.app.engine.VpnEngine.isProModeEnabled(activity)
+            val rawLicensed = activity.getSharedPreferences("fokk_pro_license_prefs", Context.MODE_PRIVATE)
+                .getBoolean("is_active", false) && st.expiresAt > System.currentTimeMillis()
             return org.json.JSONObject().apply {
                 put("active", st.active)
+                put("licensed", rawLicensed)
+                put("proEnabled", proEnabled)
+                put("requireLicense", com.adshield.app.engine.FokkLicenseManager.REQUIRE_PAID_PRO_LICENSE)
                 put("licenseKey", st.licenseKey)
                 put("plan", st.plan)
                 put("expiresAt", st.expiresAt)
                 put("activeDevices", st.activeDevices)
                 put("maxDevices", st.maxDevices)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun setProModeEnabled(enabled: Boolean): String {
+            val licStatus = com.adshield.app.engine.FokkLicenseManager.getStatus(activity)
+            val rawLicensed = activity.getSharedPreferences("fokk_pro_license_prefs", Context.MODE_PRIVATE)
+                .getBoolean("is_active", false) && licStatus.expiresAt > System.currentTimeMillis()
+            val requireLic = com.adshield.app.engine.FokkLicenseManager.REQUIRE_PAID_PRO_LICENSE
+            if (requireLic && enabled && !rawLicensed) {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Activate a FOKK-PRO license key to turn on ondwave Pro", Toast.LENGTH_SHORT).show()
+                }
+                return org.json.JSONObject().apply {
+                    put("active", false)
+                    put("licensed", false)
+                    put("proEnabled", false)
+                    put("requireLicense", true)
+                    put("needsLicense", true)
+                }.toString()
+            }
+            activity.runOnUiThread {
+                com.adshield.app.engine.VpnEngine.setProModeEnabled(activity, enabled)
+                Toast.makeText(
+                    activity,
+                    if (enabled) "ondwave Pro Activated" else "Switched to Standard Free Mode",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            val nowEnabled = if (requireLic && !rawLicensed) false else enabled
+            return org.json.JSONObject().apply {
+                put("active", nowEnabled)
+                put("licensed", rawLicensed)
+                put("proEnabled", nowEnabled)
+                put("requireLicense", requireLic)
+                put("licenseKey", licStatus.licenseKey)
+                put("expiresAt", licStatus.expiresAt)
+                put("activeDevices", licStatus.activeDevices)
+                put("maxDevices", licStatus.maxDevices)
             }.toString()
         }
 
@@ -5329,8 +5399,7 @@ open class MediaHubActivity : AppCompatActivity() {
             userAgentString = cleanMobileUa
         }
 
-        webView.addJavascriptInterface(WebAppInterface(this, webView), "FokkShieldBridge")
-        webView.addJavascriptInterface(MediaPlaybackBridge(this), "FokkMediaBridge")
+        setBridgeEnabled(webView, null)
 
         // Intercept downloads cleanly
         webView.setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
@@ -7303,19 +7372,26 @@ open class MediaHubActivity : AppCompatActivity() {
             h == "criteo.net" || h.endsWith(".criteo.net")
     }
 
-    /** The native bridge is permanently maintained so internal and start page actions never disconnect. */
+    private val boundBridgeWebViews = Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
+    private val boundVideoBridgeWebViews = Collections.newSetFromMap(WeakHashMap<WebView, Boolean>())
+
+    /** Bind native JS bridges once per WebView so mid-session reloads/tabs never detach live V8 proxies. */
     private fun setBridgeEnabled(webView: WebView?, url: String?) {
         if (webView == null) return
-        try {
-            webView.addJavascriptInterface(WebAppInterface(this, webView), "FokkShieldBridge")
-        } catch (_: Exception) {}
-        if (url?.startsWith(OFFLINE_PAGE_BASE_URL) != true) {
+        if (boundBridgeWebViews.add(webView)) {
+            try {
+                webView.addJavascriptInterface(WebAppInterface(this, webView), "FokkShieldBridge")
+            } catch (_: Exception) {}
             try {
                 webView.addJavascriptInterface(MediaPlaybackBridge(this), "FokkMediaBridge")
-                val isSnifferEnabled = prefs.getBoolean(PREF_VIDEO_SNIFFER, true)
-                if (isSnifferEnabled) {
-                    webView.addJavascriptInterface(FokkVideoBridge(this), "FokkVideoBridge")
-                }
+            } catch (_: Exception) {}
+        }
+        if (url?.startsWith(OFFLINE_PAGE_BASE_URL) != true &&
+            prefs.getBoolean(PREF_VIDEO_SNIFFER, true) &&
+            boundVideoBridgeWebViews.add(webView)
+        ) {
+            try {
+                webView.addJavascriptInterface(FokkVideoBridge(this), "FokkVideoBridge")
             } catch (_: Exception) {}
         }
     }
@@ -11852,6 +11928,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         applyThemeToBrowserMenu(sheetBinding, isAppInLightMode())
+        markHomeMenuOpened()
         dialog.show()
     }
 
@@ -13240,40 +13317,38 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val licStatus = com.adshield.app.engine.FokkLicenseManager.getStatus(this)
+        val hasRawLicense = getSharedPreferences("fokk_pro_license_prefs", Context.MODE_PRIVATE)
+            .getBoolean("is_active", false) && licStatus.expiresAt > System.currentTimeMillis()
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         b.switchProActivation.isChecked = isPro
         b.textProStatusHeader.text = if (isPro) "ondwave Pro Active" else "ondwave Pro Inactive"
         b.textProStatusSub.text = when {
-            licStatus.active && licStatus.expiresAt > 0L -> {
+            isPro && hasRawLicense && licStatus.expiresAt > 0L -> {
                 val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
                 "Active (${licStatus.activeDevices}/${licStatus.maxDevices} devices) · Expires $exp"
             }
-            isPro -> "Beta Pro active"
+            isPro -> "All Pro Oryn AI, Epoch & Vault features active"
+            hasRawLicense -> "Pro paused · Tap switch to re-enable"
             else -> "Standard free mode active"
         }
 
         b.switchProActivation.setOnCheckedChangeListener { _, isChecked ->
-            if (com.adshield.app.engine.FokkLicenseManager.REQUIRE_PAID_PRO_LICENSE && isChecked && !licStatus.active) {
+            if (com.adshield.app.engine.FokkLicenseManager.REQUIRE_PAID_PRO_LICENSE && isChecked && !hasRawLicense) {
                 b.switchProActivation.isChecked = false
                 showLicenseActivationDialog(sheetDialog)
                 return@setOnCheckedChangeListener
             }
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
-            com.adshield.app.engine.FokkTunnelEngine.isProMode = isChecked
-            if (!isChecked) {
-                com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
-                tabs.forEach { it.bypassMeshForTab = false }
-                val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
-                if (activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF &&
-                    activeMode != com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
-                ) {
-                    applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
-                } else {
-                    com.adshield.app.engine.VpnEngine.syncProxyForTabPrivacy(this, activeTab?.isPrivate == true, forceDirectTab = false)
-                }
-            }
             b.textProStatusHeader.text = if (isChecked) "ondwave Pro Active" else "ondwave Pro Inactive"
-            b.textProStatusSub.text = if (isChecked) "All Pro AI & Epoch features active" else "Standard free mode active"
+            b.textProStatusSub.text = when {
+                isChecked && hasRawLicense && licStatus.expiresAt > 0L -> {
+                    val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
+                    "Active (${licStatus.activeDevices}/${licStatus.maxDevices} devices) · Expires $exp"
+                }
+                isChecked -> "All Pro Oryn AI, Epoch & Vault features active"
+                hasRawLicense -> "Pro paused · Tap switch to re-enable"
+                else -> "Standard free mode active"
+            }
             val msg = if (isChecked) "ondwave Pro Activated" else "Switched to Standard Free Mode"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
@@ -13282,16 +13357,7 @@ open class MediaHubActivity : AppCompatActivity() {
             showLicenseActivationDialog(sheetDialog)
         }
 
-        b.btnSelectProCountry.setOnClickListener {
-            sheetDialog.dismiss()
-            showDedicatedRegionOrCustomDialog { selection ->
-                when (selection) {
-                    "SMART_CLOAK" -> applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK)
-                    "AUTO" -> applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.FAST)
-                    else -> applyVpnModeWithFeedback(com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM, selection)
-                }
-            }
-        }
+        b.btnSelectProCountry.visibility = View.GONE
 
         b.btnCloseProSheet.setOnClickListener { sheetDialog.dismiss() }
         b.btnDoneProSheet.setOnClickListener { sheetDialog.dismiss() }
@@ -25265,6 +25331,10 @@ open class MediaHubActivity : AppCompatActivity() {
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
         unregisterExternalAudioObserver()
+        abandonMediaAudioFocus()
+        if (isHomePageUrl(activeWebView?.url)) {
+            notifyHomeMenuClosed()
+        }
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null
         activeWebView?.onResume()
@@ -26239,7 +26309,12 @@ open class MediaHubActivity : AppCompatActivity() {
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
             stopPlaybackRunnable = null
             lastMediaPlayingTime = System.currentTimeMillis()
-            requestMediaAudioFocus()
+            if (isActivityResumed) {
+                pausedByAudioFocusLoss = false
+                audioFocusSilentTicks = 0
+            } else if (backgroundPlaybackArmed) {
+                requestMediaAudioFocus()
+            }
             val isMediaWatch = hostUrl.contains("youtube.com/watch") ||
                 hostUrl.contains("youtube.com/shorts") ||
                 hostUrl.contains("youtu.be/")
@@ -26503,9 +26578,11 @@ open class MediaHubActivity : AppCompatActivity() {
             pausedByAudioFocusLoss = false
             audioFocusSilentTicks = 0
             isMediaPlaying = true
-            requestMediaAudioFocus()
             if (!isActivityResumed && prefs.getBoolean("fokk_background_audio", true)) {
                 backgroundPlaybackArmed = true
+            }
+            if (!isActivityResumed || backgroundPlaybackArmed) {
+                requestMediaAudioFocus()
             }
             updateMediaSessionPlaybackState(isPlaying = true)
             if (prefs.getBoolean("fokk_background_audio", true)) {

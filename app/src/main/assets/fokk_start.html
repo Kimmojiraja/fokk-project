@@ -5260,17 +5260,43 @@
             function _vibe(ms) { if (navigator.vibrate) try { navigator.vibrate(ms || 15); } catch(e) {} }
 
             var _lastMenuTriggerAt = 0;
-            var _menuRequestPending = false;
-            function _resetMenuRequest() { _lastMenuTriggerAt = 0; _menuRequestPending = false; }
+            window.__fokkNativeMenuOpenedAt = window.__fokkNativeMenuOpenedAt || 0;
+            function _clearStaleTypingState() {
+                try {
+                    var input = document.getElementById('startCommandInput');
+                    var card = document.getElementById('startCommandCard');
+                    if (card && input && document.activeElement !== input && input.value.trim().length === 0) {
+                        card.classList.remove('typing-active');
+                        var clearBtn = document.getElementById('commandClearBtn');
+                        if (clearBtn) clearBtn.style.display = 'none';
+                        var voiceBtn = document.getElementById('commandVoiceBtn');
+                        if (voiceBtn) voiceBtn.style.display = 'flex';
+                    }
+                    var engPop = document.getElementById('engineDropdownPopover');
+                    if (engPop) engPop.classList.remove('active');
+                    var menuPop = document.getElementById('commandMenuPopover');
+                    if (menuPop) menuPop.classList.remove('active');
+                } catch(e) {}
+            }
+            function _resetMenuRequest() {
+                _lastMenuTriggerAt = 0;
+                _clearStaleTypingState();
+            }
             window.addEventListener('pageshow', _resetMenuRequest);
             window.addEventListener('focus', _resetMenuRequest);
             window.addEventListener('blur', _resetMenuRequest);
             document.addEventListener('visibilitychange', function() { if (!document.hidden) _resetMenuRequest(); });
-            // Native calls this the moment the browser menu sheet closes, so the next tap opens it again.
+            // Native calls this whenever the browser menu opens/closes or wallpaper changes.
             window.__fokkMenuClosed = _resetMenuRequest;
 
             window.__fokkDismissHomeActiveState = function() {
                 try {
+                    const visualHub = document.getElementById('visualHubModal');
+                    if (visualHub && visualHub.classList.contains('active')) {
+                        if (typeof closeVisualHub === 'function') closeVisualHub();
+                        else visualHub.classList.remove('active');
+                        return 'closed';
+                    }
                     const pulse = document.getElementById('livePulseOverlay');
                     if (pulse && (pulse.classList.contains('active') || pulse.style.display === 'flex')) {
                         if (typeof closeLivePulseHub === 'function') closeLivePulseHub();
@@ -5309,19 +5335,27 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                // Drop only a duplicate of the same tap (touchend then click). A new tap after the sheet
-                // closed must always pass, otherwise the menu looks dead right after it is closed.
-                if (_menuRequestPending && now - _lastMenuTriggerAt < 400) return;
-                _menuRequestPending = true;
+                // Drop only a same-gesture duplicate (touchend immediately followed by click).
+                if (now - _lastMenuTriggerAt < 220) return;
                 _lastMenuTriggerAt = now;
-                setTimeout(_resetMenuRequest, 1200);
                 _vibe(15);
-                var engPop = document.getElementById('engineDropdownPopover');
-                if (engPop) engPop.classList.remove('active');
-                var menuPop = document.getElementById('commandMenuPopover');
-                if (menuPop) menuPop.classList.remove('active');
+                _clearStaleTypingState();
+                var visualHub = document.getElementById('visualHubModal');
+                if (visualHub && visualHub.classList.contains('active') && typeof closeVisualHub === 'function') {
+                    closeVisualHub();
+                }
                 if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openMenu === 'function') {
-                    try { window.FokkShieldBridge.openMenu(); return; } catch(err) {}
+                    var reqAt = Date.now();
+                    try {
+                        window.FokkShieldBridge.openMenu();
+                        // Watchdog: if the JS-to-Java proxy was silently skipped, fall back to fokk:// URL scheme.
+                        setTimeout(function() {
+                            if ((window.__fokkNativeMenuOpenedAt || 0) < reqAt) {
+                                _fokkAction('menu');
+                            }
+                        }, 180);
+                        return;
+                    } catch(err) {}
                 }
                 _fokkAction('menu');
             };
