@@ -791,22 +791,45 @@
             }, { capture: true, passive: false });
         }
 
-    // Preserve active media across home/app-switch transitions when background audio is enabled,
-    // without spoofing global Page Visibility API or overriding HTMLMediaElement.pause().
+    // Preserve active media smoothly across screen-off / home / app-switch transitions
+    // without disturbing foreground pages or auth/payment checks.
     const fokkBackgroundMedia = new Set();
-    document.addEventListener('play', function(event) {
-        const media = event.target;
-        if (media instanceof HTMLMediaElement && !media.ended) {
-            media._fokkWasPlaying = true;
-            media._fokkUserPaused = false;
-            media._fokkFocusPaused = false;
-            if (!window.__fokk_is_background) {
-                window.__fokk_paused_by_focus = false;
-            } else {
-                fokkBackgroundMedia.add(media);
+    let fokkLastUserMediaGestureAt = 0;
+    ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function(evtName) {
+        window.addEventListener(evtName, function() {
+            fokkLastUserMediaGestureAt = Date.now();
+        }, { capture: true, passive: true });
+    });
+
+    const fokkOrigHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden') ||
+        Object.getOwnPropertyDescriptor(document, 'hidden');
+    const fokkOrigVisDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState') ||
+        Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    const fokkOrigWebkitHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'webkitHidden');
+    const fokkOrigWebkitVisDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'webkitVisibilityState');
+    const fokkOrigHasFocus = Document.prototype.hasFocus;
+
+    function fokkRealDocHidden() {
+        try {
+            if (fokkOrigHiddenDesc && fokkOrigHiddenDesc.get) {
+                return !!fokkOrigHiddenDesc.get.call(document);
             }
-        }
-    }, true);
+            if (fokkOrigVisDesc && fokkOrigVisDesc.get) {
+                return fokkOrigVisDesc.get.call(document) === 'hidden';
+            }
+        } catch (e) {}
+        return false;
+    }
+    window.__fokk_realDocHidden = fokkRealDocHidden;
+
+    function fokkIsBgPrefEnabled() {
+        try {
+            if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isBackgroundAudioEnabled === 'function') {
+                return !!window.FokkMediaBridge.isBackgroundAudioEnabled();
+            }
+        } catch (e) {}
+        return true;
+    }
     function fokkAppIsBackgrounded() {
         try {
             if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isAppBackgrounded === 'function') {
@@ -815,82 +838,213 @@
         } catch (e) {}
         return false;
     }
+    function fokkHasActiveOrArmedMedia() {
+        for (const m of fokkBackgroundMedia) {
+            if (m && m.isConnected && !m.ended && !m._fokkUserPaused) return true;
+        }
+        const list = document.querySelectorAll('audio, video');
+        for (let i = 0; i < list.length; i++) {
+            const m = list[i];
+            if (!m || m.ended || m._fokkUserPaused) continue;
+            if (!m.paused || (m._fokkWasPlaying && (m.currentTime > 0 || m.readyState >= 1))) return true;
+        }
+        return false;
+    }
     function fokkInBackgroundTransition() {
         if (window.__fokk_is_background) return true;
-        if (document.visibilityState === 'hidden') return true;
+        if (fokkRealDocHidden()) return true;
         if (fokkAppIsBackgrounded()) return true;
         return false;
     }
+    function fokkShouldShieldVisibility() {
+        if (!fokkIsBgPrefEnabled()) return false;
+        if (window.__fokk_paused_by_focus) return false;
+        if (isAnyAuthDomOrPath()) return false;
+        if (!fokkInBackgroundTransition()) return false;
+        return fokkHasActiveOrArmedMedia();
+    }
+    function fokkSnapshotLiveMediaToBackground() {
+        window.__fokk_is_background = true;
+        if (!window.__fokk_bg_started_at) window.__fokk_bg_started_at = Date.now();
+        document.querySelectorAll('audio, video').forEach(function(m) {
+            if (!m || m.ended || m._fokkUserPaused) return;
+            if (!m.paused || (m._fokkWasPlaying && (m.currentTime > 0 || m.readyState >= 1))) {
+                m._fokkWasPlaying = true;
+                m._fokkUserPaused = false;
+                fokkBackgroundMedia.add(m);
+            }
+        });
+    }
+
+    try {
+        if (fokkOrigHiddenDesc && fokkOrigHiddenDesc.configurable) {
+            Object.defineProperty(Document.prototype, 'hidden', {
+                configurable: true,
+                get: function() {
+                    if (fokkShouldShieldVisibility()) return false;
+                    return fokkOrigHiddenDesc.get.call(this);
+                }
+            });
+        }
+        if (fokkOrigVisDesc && fokkOrigVisDesc.configurable) {
+            Object.defineProperty(Document.prototype, 'visibilityState', {
+                configurable: true,
+                get: function() {
+                    if (fokkShouldShieldVisibility()) return 'visible';
+                    return fokkOrigVisDesc.get.call(this);
+                }
+            });
+        }
+        if (fokkOrigWebkitHiddenDesc && fokkOrigWebkitHiddenDesc.configurable) {
+            Object.defineProperty(Document.prototype, 'webkitHidden', {
+                configurable: true,
+                get: function() {
+                    if (fokkShouldShieldVisibility()) return false;
+                    return fokkOrigWebkitHiddenDesc.get.call(this);
+                }
+            });
+        }
+        if (fokkOrigWebkitVisDesc && fokkOrigWebkitVisDesc.configurable) {
+            Object.defineProperty(Document.prototype, 'webkitVisibilityState', {
+                configurable: true,
+                get: function() {
+                    if (fokkShouldShieldVisibility()) return 'visible';
+                    return fokkOrigWebkitVisDesc.get.call(this);
+                }
+            });
+        }
+        if (typeof fokkOrigHasFocus === 'function') {
+            Document.prototype.hasFocus = function() {
+                if (fokkShouldShieldVisibility()) return true;
+                return fokkOrigHasFocus.call(this);
+            };
+        }
+    } catch (e) {}
+
+    ['visibilitychange', 'webkitvisibilitychange', 'pagehide', 'freeze'].forEach(function(evtName) {
+        const stopIfBackgroundAudio = function(ev) {
+            if (!fokkIsBgPrefEnabled() || isAnyAuthDomOrPath()) return;
+            if (window.__fokk_paused_by_focus) return;
+            if (fokkHasActiveOrArmedMedia() && fokkInBackgroundTransition()) {
+                fokkSnapshotLiveMediaToBackground();
+                if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+            }
+        };
+        document.addEventListener(evtName, stopIfBackgroundAudio, true);
+        window.addEventListener(evtName, stopIfBackgroundAudio, true);
+    });
+    window.addEventListener('blur', function(ev) {
+        if (ev.target !== window) return;
+        if (!fokkIsBgPrefEnabled() || isAnyAuthDomOrPath() || window.__fokk_paused_by_focus) return;
+        if (fokkHasActiveOrArmedMedia() && fokkInBackgroundTransition()) {
+            fokkSnapshotLiveMediaToBackground();
+            if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+        }
+    }, true);
+
+    document.addEventListener('play', function(event) {
+        const media = event.target;
+        if (media instanceof HTMLMediaElement && !media.ended) {
+            media._fokkWasPlaying = true;
+            media._fokkUserPaused = false;
+            media._fokkFocusPaused = false;
+            if (!window.__fokk_is_background && !fokkAppIsBackgrounded()) {
+                window.__fokk_paused_by_focus = false;
+            } else {
+                fokkBackgroundMedia.add(media);
+            }
+        }
+    }, true);
+
+    function fokkTryResumeMediaEl(media) {
+        if (!media || media._fokkUserPaused || media.ended || !media.isConnected || window.__fokk_paused_by_focus) return;
+        if (!media.paused) return;
+        try {
+            const p = media.play();
+            if (p && typeof p.catch === 'function') p.catch(function() {});
+        } catch (e) {}
+        if (isYouTube) {
+            try {
+                const mp = document.getElementById('movie_player');
+                if (mp && typeof mp.playVideo === 'function') {
+                    mp.playVideo();
+                }
+            } catch (_) {}
+        }
+    }
+
     document.addEventListener('pause', function(event) {
         const media = event.target;
         if (!(media instanceof HTMLMediaElement)) return;
-        if (!window.__fokk_is_background) {
-            // The site can pause its own media before Chromium reports the page as hidden and
-            // before native background mode arrives. When the app is leaving (Home, app switch,
-            // screen off) that pause is site-initiated, so keep the media resumable.
-            if (!media.ended && fokkInBackgroundTransition()) {
-                media._fokkWasPlaying = true;
-                media._fokkUserPaused = false;
-                fokkBackgroundMedia.add(media);
-                if (fokkAppIsBackgrounded() || document.visibilityState === 'hidden') {
-                    setTimeout(function() {
-                        if (window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.isConnected) return;
-                        if (!fokkInBackgroundTransition()) return;
-                        if (media.paused) {
-                            try {
-                                const p = media.play();
-                                if (p && typeof p.catch === 'function') p.catch(function() {});
-                            } catch (e) {}
-                        }
-                    }, 80);
-                }
-                return;
-            }
+        const bgActive = fokkIsBgPrefEnabled() && !media.ended && fokkInBackgroundTransition();
+        if (!bgActive) {
             media._fokkWasPlaying = false;
             media._fokkUserPaused = true;
             fokkBackgroundMedia.delete(media);
-        } else if (!window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.isConnected) {
-            const nowMs = Date.now();
-            const elapsedBgMs = nowMs - (window.__fokk_bg_started_at || 0);
-            const elapsedManualMs = nowMs - (window.__fokk_manual_play_at || 0);
-            if (elapsedBgMs < 5000 || elapsedManualMs < 6000) {
-                // Instant 0ms recovery during Home/app-switch transition or right after user tapped Play in notification
-                setTimeout(function() {
-                    if (window.__fokk_is_background && !window.__fokk_paused_by_focus && !media._fokkUserPaused && !media.ended && media.paused) {
-                        try {
-                            const p = media.play();
-                            if (p && typeof p.catch === 'function') p.catch(function() {});
-                        } catch (e) {}
+            return;
+        }
+        if (window.__fokk_paused_by_focus || media._fokkUserPaused || !media.isConnected) return;
+
+        // While backgrounded or screen-locked, preserve active playback seamlessly unless a real
+        // external call or external music app took over audio output.
+        media._fokkWasPlaying = true;
+        media._fokkUserPaused = false;
+        window.__fokk_is_background = true;
+        if (!window.__fokk_bg_started_at) window.__fokk_bg_started_at = Date.now();
+        fokkBackgroundMedia.add(media);
+
+        let inCall = false;
+        try {
+            if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isInCallOrVoiceMode === 'function') {
+                inCall = !!window.FokkMediaBridge.isInCallOrVoiceMode();
+            }
+        } catch (e) {}
+        if (inCall) {
+            window.__fokk_paused_by_focus = true;
+            media._fokkFocusPaused = true;
+            try {
+                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                    window.FokkMediaBridge.notifyFocusLossPaused();
+                }
+            } catch (e) {}
+            return;
+        }
+
+        // Immediate smooth recovery (0ms) + gentle retry at 140ms if decoder/site resisted.
+        setTimeout(function() {
+            if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+            fokkTryResumeMediaEl(media);
+        }, 0);
+        setTimeout(function() {
+            if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+            if (media.paused) fokkTryResumeMediaEl(media);
+        }, 140);
+
+        // Wait 800ms (past Chromium AudioTrack drain) before attributing a sustained pause to an external app.
+        if (!media._fokkExternalAudioTimer) {
+            media._fokkExternalAudioTimer = setTimeout(function() {
+                media._fokkExternalAudioTimer = null;
+                if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
+                    return;
+                }
+                let otherAudioActive = false;
+                try {
+                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
+                        otherAudioActive = !!window.FokkMediaBridge.isExternalAudioPlaying();
                     }
-                }, 0);
-            } else {
-                // Wait 200ms so our own paused audio stops before checking if another app is genuinely playing audio
-                setTimeout(function() {
-                    if (!window.__fokk_is_background || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
-                        return;
-                    }
-                    let otherAudioActive = false;
+                } catch (e) {}
+                if (otherAudioActive) {
+                    window.__fokk_paused_by_focus = true;
+                    media._fokkFocusPaused = true;
                     try {
-                        if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
-                            otherAudioActive = window.FokkMediaBridge.isExternalAudioPlaying();
+                        if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                            window.FokkMediaBridge.notifyFocusLossPaused();
                         }
                     } catch (e) {}
-                    if (otherAudioActive) {
-                        window.__fokk_paused_by_focus = true;
-                        media._fokkFocusPaused = true;
-                        try {
-                            if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
-                                window.FokkMediaBridge.notifyFocusLossPaused();
-                            }
-                        } catch (e) {}
-                    } else {
-                        try {
-                            const p = media.play();
-                            if (p && typeof p.catch === 'function') p.catch(function() {});
-                        } catch (e) {}
-                    }
-                }, 200);
-            }
+                } else {
+                    fokkTryResumeMediaEl(media);
+                }
+            }, 800);
         }
     }, true);
 
@@ -1740,7 +1894,7 @@
     // without touching video ads, forcing currentTime jumps, changing playbackRate, or clicking player controls.
     function restoreYouTubeAudioOnResume() {
         try {
-            if (document.hidden || window.__fokkUserMuted) return;
+            if (fokkRealDocHidden() || window.__fokkUserMuted) return;
             const player = document.querySelector('.html5-video-player, #movie_player');
             if (!player) return;
             const adOverlayPresent = !!player.querySelector(
@@ -1786,21 +1940,21 @@
                 if (fokkYtScrubTimer) return;
                 fokkYtScrubTimer = setTimeout(function() {
                     fokkYtScrubTimer = null;
-                    if (!document.hidden) scrubYouTubeSponsored();
+                    if (!fokkRealDocHidden()) scrubYouTubeSponsored();
                 }, 80);
             }).observe(document.documentElement, { childList: true, subtree: true });
         } catch (e) {}
 
         ['playing', 'loadedmetadata'].forEach(function(evtName) {
             window.addEventListener(evtName, function() {
-                if (!document.hidden) restoreYouTubeAudioOnResume();
+                if (!fokkRealDocHidden()) restoreYouTubeAudioOnResume();
             }, { capture: true, passive: true });
         });
 
         let fokkYtSweepDelay = 800;
         const fokkYtSweepStart = Date.now();
         const fokkYtSweep = function() {
-            if (!document.hidden) {
+            if (!fokkRealDocHidden()) {
                 scrubYouTubeSponsored();
                 restoreYouTubeAudioOnResume();
             }
@@ -1810,7 +1964,7 @@
         };
         setTimeout(fokkYtSweep, fokkYtSweepDelay);
         document.addEventListener('visibilitychange', function() {
-            if (!document.hidden) {
+            if (!fokkRealDocHidden()) {
                 scrubYouTubeSponsored();
                 restoreYouTubeAudioOnResume();
             }
