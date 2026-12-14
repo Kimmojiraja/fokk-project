@@ -1,6 +1,6 @@
 {
     "changelog": "- YouTube Watch HUD & Navigation: Down-chevron now opens YouTube Home directly and auto-hides/shows cleanly in sync with video player controls.\n- Authentication & Social Login Compatibility: Fixed Instagram, Meta, OAuth, and anti-bot login flows by preserving WebRTC, Service Worker auth endpoints, and real DOM integrity on sign-in pages.\n- TMB AI Quality & Dynamic Layouts: Added creator/discography catalog lookup, strict verified entity image matching, ==highlight== styling, borderless comparison tables, adaptive visual layouts, and Saved Summaries live search.\n- Clean In-App Updates: Added automatic per-process upgrade cache refresh (WebView HTTP/V8/Service Worker caches and compiled adblock binary invalidation) plus no-cache release validation so updates replace old code 100% cleanly.",
-    "versionCode": 337,
-    "versionName": "3.2.10",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.10/app-direct-release.apk"
+    "versionCode": 338,
+    "versionName": "3.2.11",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.11/app-direct-release.apk"
 }

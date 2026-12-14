@@ -4674,6 +4674,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
         val dockBottom = if (!isHome && !isTop && !isChromeHidden) {
             maxOf(navBottom, if (imeBottomInsetPx > navBottom) imeBottomInsetPx else 0) + dockHeightSpace
+        } else if (isYouTubeWatchUrl(activeUrl)) {
+            navBottom
         } else {
             0
         }
