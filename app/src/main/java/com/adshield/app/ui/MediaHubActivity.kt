@@ -18932,8 +18932,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         // Visual Evidence fallback (posters/artwork/editorial photos) via context-aware entity extraction
                         val isMovieOrSongVisual = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|artist|artists|singer|actor|actress|director|player|cricket|football|soccer|odyssey|dune|trilogy|franchise|novel|book|story)\b""").containsMatchIn(qModeLower) ||
                             answerHasVisualMediaClues
+                        val queryIsAboutSong = Regex("""\b(song|songs|track|tracks|lyrics?|singer|vocalist|duet|ballad)\b""").containsMatchIn(qModeLower)
                         val visualContextHint = when {
-                            isSongListQuery && !Regex("""\b(?:movies?|films?|cinema)\b""").containsMatchIn(qModeLower) -> "song"
+                            queryIsAboutSong && !Regex("""\b(?:movies?|films?|cinema)\b""").containsMatchIn(qModeLower) -> "song"
                             queryOrAnsWantsFilmBadge || Regex("""\b(film|movie|director|nolan|villeneuve|cast|imax|blockbuster)\b""").containsMatchIn(answerLower.take(700)) -> "film"
                             Regex("""\b(novel|book|author|published in 19\d\d|herbert)\b""").containsMatchIn("$qModeLower ${answerLower.take(700)}") -> "novel"
                             Regex("""\b(song|track|album|singer|lyrics|ft\.|feat\.)\b""").containsMatchIn("$qModeLower ${answerLower.take(500)}") -> "song"
@@ -18966,7 +18967,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val startsProper = firstAlpha != null && (firstAlpha.isUpperCase() || firstAlpha.isDigit())
                                         if (startsProper && candLow !in visualStopTokens && !Regex("""^\d+$""").matches(cand)) cand else null
                                     }
-                                val isSingleSongAboutQ = (isSingleSongMeaningQ || (isSiteYouTube && visualContextHint == "song")) &&
+                                val isSingleSongAboutQ = (isSiteYouTube || queryIsAboutSong) && visualContextHint == "song" &&
                                     !Regex("""\b(?:other|more|all|list|best|top|discography|albums?|songs|tracks|hits)\b""").containsMatchIn(qModeLower)
                                 val capitalizedTopicNames = if (isSingleSongAboutQ) {
                                     // Prefer concrete film/actor/composer proper nouns in answer over raw YouTube song titles that risk homonym movie posters
