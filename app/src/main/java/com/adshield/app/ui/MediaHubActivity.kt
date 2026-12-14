@@ -384,11 +384,21 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus &&
+        if (hasFocus) {
+            windowFocusLostWhileMedia = false
+            if (activeBottomSheetDialog?.isShowing != true &&
+                activeAiSummarySheetDialog?.isShowing != true
+            ) {
+                restoreActiveWebViewFocusAfterDialog()
+            }
+        } else if (
+            prefs.getBoolean("fokk_background_audio", true) &&
+            (isMediaPlaying || backgroundPlaybackArmed) &&
             activeBottomSheetDialog?.isShowing != true &&
-            activeAiSummarySheetDialog?.isShowing != true
+            activeAiSummarySheetDialog?.isShowing != true &&
+            !binding.urlInput.hasFocus()
         ) {
-            restoreActiveWebViewFocusAfterDialog()
+            windowFocusLostWhileMedia = true
         }
     }
 
@@ -634,6 +644,16 @@ open class MediaHubActivity : AppCompatActivity() {
     private var activeMediaPlaybackCount = 0
     private var audioPlaybackCallbackRegistered = false
     private var lastManualBgPlayMs = 0L
+    @Volatile private var windowFocusLostWhileMedia = false
+    private var lastMediaWebView: java.lang.ref.WeakReference<WebView>? = null
+
+    private fun resolveMediaWebView(): WebView? {
+        val mediaWv = lastMediaWebView?.get()
+        if (mediaWv != null && tabs.any { it.webView === mediaWv }) {
+            return mediaWv
+        }
+        return activeWebView
+    }
 
     private val audioPlaybackCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         object : AudioManager.AudioPlaybackCallback() {
@@ -691,7 +711,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (pausedByAudioFocusLoss || isDestroyed || isFinishing) return
         pausedByAudioFocusLoss = true
         audioFocusSilentTicks = 0
-        activeWebView?.evaluateJavascript(
+        resolveMediaWebView()?.evaluateJavascript(
             "if (typeof window.__fokk_pauseForFocusLoss === 'function') window.__fokk_pauseForFocusLoss();",
             null
         )
@@ -706,9 +726,10 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!pausedByAudioFocusLoss || isDestroyed || isFinishing) return
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
-        activeWebView?.onResume()
-        activeWebView?.resumeTimers()
-        activeWebView?.evaluateJavascript(
+        val wv = resolveMediaWebView()
+        wv?.onResume()
+        wv?.resumeTimers()
+        wv?.evaluateJavascript(
             "if (typeof window.__fokk_resumeFromFocusGain === 'function') window.__fokk_resumeFromFocusGain();",
             null
         )
@@ -3722,10 +3743,16 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     /** Minimal, read-only playback bridge exposed to pages so native PiP starts only for media. */
-    class MediaPlaybackBridge(private val activity: MediaHubActivity) {
+    class MediaPlaybackBridge(
+        private val activity: MediaHubActivity,
+        private val sourceWebView: WebView? = null
+    ) {
         @JavascriptInterface
         fun onMediaPlaybackChanged(isPlaying: Boolean, hasActiveVideo: Boolean) {
             activity.runOnUiThread {
+                if (isPlaying && sourceWebView != null) {
+                    activity.lastMediaWebView = java.lang.ref.WeakReference(sourceWebView)
+                }
                 activity.onMediaPlaybackUpdated(isPlaying, hasActiveVideo, null)
             }
         }
@@ -3733,6 +3760,9 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun reportMediaPlayback(isPlaying: Boolean, hasActiveVideo: Boolean, title: String) {
             activity.runOnUiThread {
+                if (isPlaying && sourceWebView != null) {
+                    activity.lastMediaWebView = java.lang.ref.WeakReference(sourceWebView)
+                }
                 activity.onMediaPlaybackUpdated(isPlaying, hasActiveVideo, title)
             }
         }
@@ -3748,6 +3778,9 @@ open class MediaHubActivity : AppCompatActivity() {
             artworkUrl: String
         ) {
             activity.runOnUiThread {
+                if (isPlaying && sourceWebView != null) {
+                    activity.lastMediaWebView = java.lang.ref.WeakReference(sourceWebView)
+                }
                 activity.onMediaPlaybackUpdated(
                     isPlaying = isPlaying,
                     hasActiveVideo = hasActiveVideo,
@@ -3761,7 +3794,16 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun isAppBackgrounded(): Boolean = !activity.isActivityResumed
+        fun isAppBackgrounded(): Boolean = !activity.isActivityResumed || activity.windowFocusLostWhileMedia
+
+        @JavascriptInterface
+        fun isBackgroundAudioEnabled(): Boolean = activity.prefs.getBoolean("fokk_background_audio", true)
+
+        @JavascriptInterface
+        fun isInCallOrVoiceMode(): Boolean {
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return am.mode != AudioManager.MODE_NORMAL
+        }
 
         @JavascriptInterface
         fun isExternalAudioPlaying(): Boolean {
@@ -6686,9 +6728,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun enforceLiveWebViewBudget() {
         var liveCount = tabs.count { it.webView != null }
         if (liveCount <= MAX_LIVE_WEBVIEWS) return
+        val activeMediaWv = if (isMediaPlaying || backgroundPlaybackArmed) lastMediaWebView?.get() else null
         val candidates = tabs.withIndex()
             .filter { (idx, tab) ->
                 idx != activeTabIndex && idx != secondaryTabIndex && tab.webView != null &&
+                    tab.webView !== activeMediaWv &&
                     !tab.isHibernated && !isBackgroundAudioTab(tab.url)
             }
             .sortedBy { it.value.lastActiveTime }
@@ -6777,6 +6821,7 @@ open class MediaHubActivity : AppCompatActivity() {
         removed.thumbnail?.recycle()
         removed.thumbnail = null
         removed.webView?.let { webView ->
+            if (lastMediaWebView?.get() === webView) lastMediaWebView = null
             cancelPendingWebPermission(webView)
             cancelPendingLocationPermission(webView)
             binding.tabContainer.removeView(webView)
@@ -7432,7 +7477,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 webView.addJavascriptInterface(WebAppInterface(this, webView), "FokkShieldBridge")
             } catch (_: Exception) {}
             try {
-                webView.addJavascriptInterface(MediaPlaybackBridge(this), "FokkMediaBridge")
+                webView.addJavascriptInterface(MediaPlaybackBridge(this, webView), "FokkMediaBridge")
             } catch (_: Exception) {}
         }
         if (url?.startsWith(OFFLINE_PAGE_BASE_URL) != true &&
@@ -15995,14 +16040,39 @@ open class MediaHubActivity : AppCompatActivity() {
             return null
         }
 
+        private fun shouldKeepVisibleInBackground(): Boolean {
+            val act = getActivity() ?: return false
+            val bgAudio = act.prefs.getBoolean("fokk_background_audio", true)
+            if (!bgAudio) return false
+            val hasMedia = act.isMediaPlaying ||
+                act.backgroundPlaybackArmed ||
+                (System.currentTimeMillis() - act.lastMediaPlayingTime < 5_000L)
+            return hasMedia && (this === act.lastMediaWebView?.get() || this === act.activeWebView)
+        }
+
+        override fun dispatchWindowVisibilityChanged(visibility: Int) {
+            if (visibility != View.VISIBLE && shouldKeepVisibleInBackground()) {
+                super.dispatchWindowVisibilityChanged(View.VISIBLE)
+            } else {
+                super.dispatchWindowVisibilityChanged(visibility)
+            }
+        }
+
         override fun onWindowVisibilityChanged(visibility: Int) {
-            val bgAudio = getActivity()?.prefs?.getBoolean("fokk_background_audio", true) ?: true
-            if (visibility != View.VISIBLE && bgAudio) {
+            if (visibility != View.VISIBLE && shouldKeepVisibleInBackground()) {
                 // Chromium AwContents halts HTML5 media decoders and JS timers when window visibility != VISIBLE.
                 // Keeping it VISIBLE allows background web playback (YouTube, podcasts, web streams) to continue.
                 super.onWindowVisibilityChanged(View.VISIBLE)
             } else {
                 super.onWindowVisibilityChanged(visibility)
+            }
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            if (!isVisible && shouldKeepVisibleInBackground()) {
+                super.onVisibilityAggregated(true)
+            } else {
+                super.onVisibilityAggregated(isVisible)
             }
         }
     }
@@ -25363,6 +25433,7 @@ open class MediaHubActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isActivityResumed = true
+        windowFocusLostWhileMedia = false
         lifecycleScope.launch(Dispatchers.IO) {
             com.adshield.app.engine.FokkLicenseManager.verifyIfDue(this@MediaHubActivity)
         }
@@ -25391,6 +25462,9 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null
+        val mediaWv = resolveMediaWebView()
+        mediaWv?.onResume()
+        mediaWv?.resumeTimers()
         activeWebView?.onResume()
         activeWebView?.resumeTimers()
         activeWebView?.invalidate()
@@ -25402,20 +25476,21 @@ open class MediaHubActivity : AppCompatActivity() {
                 loadUrlInWebView(curWv, curTab.url)
             }
         }
-        activeWebView?.evaluateJavascript(
-            """(function() {
-                window.__fokk_is_background = false;
-                if (typeof window.__fokk_returnToForeground === 'function') {
-                    window.__fokk_returnToForeground();
-                } else if (typeof window.__fokk_endBackgroundPlayback === 'function') {
-                    window.__fokk_endBackgroundPlayback();
-                }
-                if (typeof window.__fokk_resyncPlayback === 'function') {
-                    window.__fokk_resyncPlayback();
-                }
-            })();""".trimIndent(),
-            null
-        )
+        val fgResetJs = """(function() {
+            window.__fokk_is_background = false;
+            if (typeof window.__fokk_returnToForeground === 'function') {
+                window.__fokk_returnToForeground();
+            } else if (typeof window.__fokk_endBackgroundPlayback === 'function') {
+                window.__fokk_endBackgroundPlayback();
+            }
+            if (typeof window.__fokk_resyncPlayback === 'function') {
+                window.__fokk_resyncPlayback();
+            }
+        })();""".trimIndent()
+        mediaWv?.evaluateJavascript(fgResetJs, null)
+        if (activeWebView != null && activeWebView !== mediaWv) {
+            activeWebView?.evaluateJavascript(fgResetJs, null)
+        }
 
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         if (!inPip) {
@@ -25459,8 +25534,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun armWebMediaForBackground(force: Boolean = false) {
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
         if (!bgAudio) return
-        val currentTab = activeTab
-        val webView = activeWebView
+        val webView = resolveMediaWebView()
+        val mediaTab = tabs.firstOrNull { it.webView === webView } ?: activeTab
         // Enter page background mode before the async media scan below. Sites pause their own
         // media during the Home/app-switch transition; that pause must not be recorded as a
         // user pause, or background playback has nothing left to resume.
@@ -25468,14 +25543,15 @@ open class MediaHubActivity : AppCompatActivity() {
             "(function(){window.__fokk_bg_started_at=Date.now();window.__fokk_is_background=true;})();",
             null
         )
-        if (!isMediaPlaying && !force) {
+        val recentlyPlaying = isMediaPlaying || (System.currentTimeMillis() - lastMediaPlayingTime < 5_000L)
+        if (!recentlyPlaying && !force) {
             // Never automatically force-resume media if the user paused it!
             webView?.evaluateJavascript(
                 """(function() {
                     var list = document.querySelectorAll('video, audio');
                     for (var i = 0; i < list.length; i++) {
                         var m = list[i];
-                        if (!m.ended && !m._fokkUserPaused && m.currentTime > 0 && (!m.paused || m._fokkWasPlaying)) {
+                        if (!m.ended && !m._fokkUserPaused && (m.currentTime > 0 || m.readyState >= 1) && (!m.paused || m._fokkWasPlaying)) {
                             return true;
                         }
                     }
@@ -25492,14 +25568,15 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
-        // Hold audio focus while backgrounded so the system keeps our web audio alive, and so a
-        // real external player (calls, music apps) still reports AUDIOFOCUS_LOSS to us.
-        if (isMediaPlaying) requestMediaAudioFocus()
+        // Let Chromium WebView hold its native C++ AudioFocus directly so Activity focus requests
+        // never evict Chromium's own WebContents and cause pause/play ping-pong loops.
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
         registerExternalAudioObserver()
-        val host = currentTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
+        val host = currentMediaArtist.ifBlank {
+            mediaTab?.url?.let { runCatching { Uri.parse(it).host?.removePrefix("www.") }.getOrNull() } ?: "ondwave"
+        }
         com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
         webView?.let { wv ->
             wv.onResume()
@@ -25535,18 +25612,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         mainHandler.postDelayed(this, 1_500L)
                         return
                     }
-                    activeWebView?.evaluateJavascript(
+                    resolveMediaWebView()?.evaluateJavascript(
                         "typeof window.__fokk_prepareBackgroundPlayback === 'function' ? window.__fokk_prepareBackgroundPlayback() : true;"
                     ) { result ->
                         if (result == "false") {
                             backgroundNoMediaTicks += 1
-                            // Allow ~12s grace period for playlist track transitions / buffering
-                            if (backgroundNoMediaTicks >= 4) {
+                            // Allow ~15s grace period for playlist track transitions / buffering
+                            if (backgroundNoMediaTicks >= 3) {
                                 backgroundPlaybackArmed = false
                                 isMediaPlaying = false
                                 hasActiveVideo = false
                                 backgroundMediaKeepAlive = null
-                                activeWebView?.evaluateJavascript(
+                                resolveMediaWebView()?.evaluateJavascript(
                                     "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback();",
                                     null
                                 )
@@ -25579,6 +25656,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     override fun onUserLeaveHint() {
+        isActivityResumed = false
         super.onUserLeaveHint()
         armWebMediaForBackground()
         // Picture-in-Picture disabled per user requirement
@@ -25626,13 +25704,14 @@ open class MediaHubActivity : AppCompatActivity() {
         persistSession()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
+        val mediaWv = resolveMediaWebView()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) {
-            activeWebView?.onResume()
+            mediaWv?.onResume()
             return
         }
         if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed) && !pausedByAudioFocusLoss) {
-            activeWebView?.onResume()
-            activeWebView?.resumeTimers()
+            mediaWv?.onResume()
+            mediaWv?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
@@ -25647,9 +25726,10 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!backgroundPlaybackArmed) armWebMediaForBackground()
         updateGhostModeNotification()
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
+        val mediaWv = resolveMediaWebView()
         if (bgAudio && (isMediaPlaying || backgroundPlaybackArmed) && !pausedByAudioFocusLoss) {
-            activeWebView?.onResume()
-            activeWebView?.resumeTimers()
+            mediaWv?.onResume()
+            mediaWv?.resumeTimers()
             if (mediaWakeLock?.isHeld == false) {
                 try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (e: Exception) {}
             }
@@ -26274,7 +26354,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun initMediaSession() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            mediaWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FokkShield:MediaAudioWakeLock")
+            mediaWakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FokkShield:MediaAudioWakeLock")?.apply {
+                setReferenceCounted(false)
+            }
 
             mediaSession = MediaSession(this, "FokkMediaSession").apply {
                 setCallback(object : MediaSession.Callback() {
@@ -26346,18 +26428,24 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!artist.isNullOrBlank()) {
             currentMediaArtist = artist.trim()
         }
-        if (!isPlaying && backgroundPlaybackArmed && !pausedByAudioFocusLoss) {
+        val bgAudio = prefs.getBoolean("fokk_background_audio", true)
+        val leavingWithRecentMedia = !isActivityResumed && bgAudio && (System.currentTimeMillis() - lastMediaPlayingTime < 5_000L)
+        if (!isPlaying && (backgroundPlaybackArmed || leavingWithRecentMedia) && !pausedByAudioFocusLoss) {
             // A number of sites report a transient pause as soon as Android hides
             // their page. Keep the foreground media service alive while the
             // background playback guard resumes the media item that was active.
-            val host = currentMediaArtist.ifBlank {
-                activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
+            if (!backgroundPlaybackArmed) {
+                armWebMediaForBackground(force = true)
+            } else {
+                val host = currentMediaArtist.ifBlank {
+                    activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
+                }
+                com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
+                resolveMediaWebView()?.evaluateJavascript(
+                    "if (typeof window.__fokk_prepareBackgroundPlayback === 'function') window.__fokk_prepareBackgroundPlayback();",
+                    null
+                )
             }
-            com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
-            activeWebView?.evaluateJavascript(
-                "if (typeof window.__fokk_prepareBackgroundPlayback === 'function') window.__fokk_prepareBackgroundPlayback();",
-                null
-            )
             return
         }
         isMediaPlaying = isPlaying
@@ -26370,7 +26458,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val host = currentMediaArtist.ifBlank {
             runCatching { Uri.parse(hostUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { "Oryn Media" }
         }
-        val bgAudio = prefs.getBoolean("fokk_background_audio", true)
 
         if (isPlaying) {
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -26379,8 +26466,6 @@ open class MediaHubActivity : AppCompatActivity() {
             if (isActivityResumed) {
                 pausedByAudioFocusLoss = false
                 audioFocusSilentTicks = 0
-            } else if (backgroundPlaybackArmed) {
-                requestMediaAudioFocus()
             }
             val isMediaWatch = hostUrl.contains("youtube.com/watch") ||
                 hostUrl.contains("youtube.com/shorts") ||
@@ -26624,7 +26709,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun wakeWebViewForControl() {
-        activeWebView?.let { wv ->
+        resolveMediaWebView()?.let { wv ->
             if (!isActivityResumed) {
                 runCatching {
                     wv.onResume()
@@ -26639,6 +26724,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val host = currentMediaArtist.ifBlank {
             activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: "ondwave"
         }
+        val mediaWv = resolveMediaWebView()
         wakeWebViewForControl()
         if (shouldPlay) {
             lastManualBgPlayMs = System.currentTimeMillis()
@@ -26648,16 +26734,13 @@ open class MediaHubActivity : AppCompatActivity() {
             if (!isActivityResumed && prefs.getBoolean("fokk_background_audio", true)) {
                 backgroundPlaybackArmed = true
             }
-            if (!isActivityResumed || backgroundPlaybackArmed) {
-                requestMediaAudioFocus()
-            }
             updateMediaSessionPlaybackState(isPlaying = true)
             if (prefs.getBoolean("fokk_background_audio", true)) {
                 com.adshield.app.service.FokkMediaPlaybackService.start(this, currentMediaTitle, host, isPlaying = true)
             } else {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
-            activeWebView?.evaluateJavascript(
+            mediaWv?.evaluateJavascript(
                 "if (typeof window.__fokk_mediaPlay === 'function') { window.__fokk_mediaPlay(); } else { var v = document.querySelector('video, audio'); if (v) v.play(); }", null
             )
         } else {
@@ -26668,6 +26751,7 @@ open class MediaHubActivity : AppCompatActivity() {
             backgroundPlaybackArmed = false
             backgroundNoMediaTicks = 0
             isMediaPlaying = false
+            lastMediaWebView = null
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
             unregisterExternalAudioObserver()
@@ -26678,7 +26762,7 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 updateMediaPlaybackNotification(isPlaying = false, title = currentMediaTitle)
             }
-            activeWebView?.evaluateJavascript(
+            mediaWv?.evaluateJavascript(
                 "if (typeof window.__fokk_endBackgroundPlayback === 'function') window.__fokk_endBackgroundPlayback(); if (typeof window.__fokk_mediaPause === 'function') { window.__fokk_mediaPause(); } else { var v = document.querySelector('video'); if (v) v.pause(); }", null
             )
         }
@@ -26689,7 +26773,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val safePos = posMs.coerceAtLeast(0L)
         updateMediaSessionPlaybackState(isMediaPlaying, overridePositionMs = safePos)
         val sec = safePos / 1000.0
-        activeWebView?.evaluateJavascript(
+        resolveMediaWebView()?.evaluateJavascript(
             "if (typeof window.__fokk_mediaSeekTo === 'function') { window.__fokk_mediaSeekTo($sec); } else { var v = document.querySelector('video, audio'); if (v) v.currentTime = $sec; }",
             null
         )
@@ -26700,7 +26784,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (currentMediaPositionMs >= 0L) {
             updateMediaSessionPlaybackState(isMediaPlaying, overridePositionMs = (currentMediaPositionMs - 10_000L).coerceAtLeast(0L))
         }
-        activeWebView?.evaluateJavascript(
+        resolveMediaWebView()?.evaluateJavascript(
             """(function(){
                 if (typeof window.__fokk_mediaSeek === 'function') {
                     window.__fokk_mediaSeek(-10);
@@ -26727,7 +26811,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val clamped = if (currentMediaDurationMs > 0L) nextPos.coerceAtMost(currentMediaDurationMs) else nextPos
             updateMediaSessionPlaybackState(isMediaPlaying, overridePositionMs = clamped)
         }
-        activeWebView?.evaluateJavascript(
+        resolveMediaWebView()?.evaluateJavascript(
             """(function(){
                 if (typeof window.__fokk_mediaSeek === 'function') {
                     window.__fokk_mediaSeek(10);
@@ -26753,7 +26837,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun nextMediaTrack() {
         wakeWebViewForControl()
-        activeWebView?.evaluateJavascript(
+        resolveMediaWebView()?.evaluateJavascript(
             "if (typeof window.__fokk_advancePlaylistOrQueue === 'function') { window.__fokk_advancePlaylistOrQueue() || (typeof window.__fokk_mediaSeek === 'function' && window.__fokk_mediaSeek(10)); } else { var v = document.querySelector('video, audio'); if (v) v.currentTime += 10; }", null
         )
     }
