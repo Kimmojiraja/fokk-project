@@ -5279,7 +5279,8 @@
                 } catch(e) {}
             }
             function _resetMenuRequest() {
-                _lastMenuTriggerAt = 0;
+                // Do NOT clear _lastMenuTriggerAt here: native calls this right after the menu opens,
+                // and clearing it lets the delayed click of the same tap open the sheet a second time.
                 _clearStaleTypingState();
             }
             window.addEventListener('pageshow', _resetMenuRequest);
@@ -5335,8 +5336,10 @@
             window.toggleCommandMenu = function(e) {
                 if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
                 var now = Date.now();
-                // Drop only a same-gesture duplicate (touchend immediately followed by click).
-                if (now - _lastMenuTriggerAt < 220) return;
+                // Drop only a same-gesture duplicate (touchend then the click WebView sends a few
+                // hundred ms later). The sheet is open over the page in that window, so a real
+                // second tap cannot happen there.
+                if (now - _lastMenuTriggerAt < 700) return;
                 _lastMenuTriggerAt = now;
                 _vibe(15);
                 _clearStaleTypingState();
