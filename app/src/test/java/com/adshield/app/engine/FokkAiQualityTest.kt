@@ -52,6 +52,17 @@ class FokkAiQualityTest {
         assertFalse(cleaned.contains(" [2] ."))
         assertTrue(cleaned.contains("2024[1].") || cleaned.contains("2024 [1]."))
         assertTrue(cleaned.contains("mid-2024[2].") || cleaned.contains("mid-2024 [2]."))
+
+        val bottomRaw = "Summary lead.\n\n**Bottom Line** No confirmed record was found."
+        val bottomCleaned = FokkAiEngine.sanitizeLlmOutput(bottomRaw)
+        assertTrue(bottomCleaned.contains("**Bottom Line:** No confirmed record was found."))
+    }
+
+    @Test
+    fun `extractSearchQueries expands goal recency queries for sports follow-ups`() {
+        val queries = FokkSearchAggregator.extractSearchQueries("When did Bruno Guimarães scored last")
+        assertTrue(queries.any { it.contains("last goal scored", ignoreCase = true) })
+        assertTrue(queries.any { it.contains("bruno guimarães", ignoreCase = true) })
     }
 
     @Test
@@ -72,6 +83,25 @@ class FokkAiQualityTest {
         assertTrue(firstCreditIdx >= 0)
         assertEquals(firstCreditIdx, lastCreditIdx)
         assertTrue(deduped.contains("Bottom Line"))
+    }
+
+    @Test
+    fun `deduplicateParagraphs strips repeated closing thematic recap without numbers`() {
+        val input = """
+            The post captures Mikel Arteta praising Bruno Guimarães for a specific goal celebration, attributing the player's success to his intense desire and focus rather than just physical talent. Arteta's comment about "beautiful ears" suggests Bruno is attuned to coaching.
+
+            ### Background
+            This post references Arteta commenting after Arsenal's 2026 Premier League fixture against Bournemouth at the Emirates Stadium.
+
+            Arteta's light-hearted remark about "beautiful ears" reinforces the positive chemistry between manager and player, highlighting Bruno's focus and intense desire.
+
+            **Bottom Line:** Arteta praised Bruno Guimarães's competitive mentality.
+        """.trimIndent()
+
+        val deduped = FokkAiEngine.deduplicateParagraphs(input)
+        assertEquals(deduped.indexOf("beautiful ears"), deduped.lastIndexOf("beautiful ears"))
+        assertTrue(deduped.contains("Bournemouth"))
+        assertTrue(deduped.contains("**Bottom Line:**"))
     }
 
     @Test
