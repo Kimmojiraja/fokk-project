@@ -44,6 +44,7 @@ class AdShieldApp : Application() {
         super.onCreate()
         instance = this
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        installCrashGuard()
         runAppUpgradeCleanupIfNeeded()
 
         createNotificationChannels()
@@ -83,6 +84,28 @@ class AdShieldApp : Application() {
                     com.adshield.app.engine.FokkCanaryShield.runCheckAsync()
                 }
             }
+        }
+    }
+
+    /**
+     * Writes the last crash stack to cache so a force close always leaves a readable cause.
+     * The previous handler still runs, so Android crash handling does not change.
+     */
+    private fun installCrashGuard() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            try {
+                val dir = File(cacheDir, "crash_logs").apply { mkdirs() }
+                File(dir, "last_crash.txt").writeText(
+                    "time=" + System.currentTimeMillis() +
+                        "\nversion=" + (runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?") +
+                        "\nthread=" + thread.name +
+                        "\n" + Log.getStackTraceString(error)
+                )
+            } catch (_: Throwable) {
+            }
+            if (previous != null) previous.uncaughtException(thread, error)
+            else android.os.Process.killProcess(android.os.Process.myPid())
         }
     }
 

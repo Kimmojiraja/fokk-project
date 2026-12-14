@@ -157,7 +157,8 @@ class FokkMeshVpnService : VpnService() {
             try {
                 while (isRunning.get()) {
                     val read = inStream.read(buffer)
-                    if (read <= 0) {
+                    if (read < 0) break
+                    if (read == 0) {
                         Thread.sleep(10)
                         continue
                     }

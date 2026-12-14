@@ -1,6 +1,6 @@
 {
-    "changelog": "- Background Playback Restored: The page now enters background media mode before the media scan, and a pause caused by the site while the page is hidden is no longer recorded as a user pause, so playback resumes and stays alive after Home, app switch or screen off.\n- Instant Home Menu Fixed: A repeat request for the browser menu sheet that is already open no longer dismisses and re-shows it, and the start page keeps its same-tap guard active, so the menu opens once and smoothly instead of closing and opening in a millisecond.",
-    "versionCode": 344,
-    "versionName": "3.2.17",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.17/app-direct-release.apk"
+    "changelog": "- Background Audio Fixed For Real: The page now treats a pause that happens while the app leaves (Home, app switch, screen off) as a site pause, not a user pause, even when the page is not yet reported as hidden. Background mode holds audio focus so the system keeps web audio alive, and a second arm pass runs on stop.\n- Memory Guard: The browser keeps at most 8 live pages. Older background tabs are suspended, keep their URL and title, and reload when you open them again, so the app stops getting killed for low memory.\n- Faster Tab Restore: Tab thumbnails are decoded at a small size, so restoring many tabs no longer spikes memory.\n- Crash Log: A force close now writes a readable stack to the cache folder.\n- Lighter YouTube: The sponsored-card sweep slows to 3 s after the first 90 s instead of running every 800 ms forever.\n- VPN Pump: A closed tunnel now stops the packet loop instead of spinning.",
+    "versionCode": 345,
+    "versionName": "3.2.18",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.18/app-direct-release.apk"
 }
