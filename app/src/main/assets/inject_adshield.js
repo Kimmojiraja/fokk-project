@@ -6,21 +6,64 @@
 
     const currentHost = ((window.location && window.location.hostname) || '').toLowerCase();
     const currentHref = ((window.location && window.location.href) || '').toLowerCase();
+    const currentPath = ((window.location && window.location.pathname) || '').toLowerCase();
     if (currentHost.includes('webxprt') || currentHost.includes('principledtechnologies') || currentHost.includes('browserbench') ||
         currentHost.includes('speedometer') || currentHost.includes('kraken-benchmark') || currentHost.includes('octane') ||
         currentHost.includes('jetstream') || currentHost.includes('motionmark')) {
         return; // Zero overhead on performance benchmarking suites!
     }
-    if (currentHost === 'challenges.cloudflare.com' || currentHost.endsWith('.challenges.cloudflare.com') ||
+    const isMetaAuthHost = currentHost === 'accountscenter.instagram.com' ||
+        currentHost === 'accountscenter.facebook.com' ||
+        currentHost === 'accountscenter.meta.com' ||
+        currentHost === 'auth.meta.com' ||
+        currentHost === 'mbasic.facebook.com';
+    const isAuthOrCaptchaHost = isMetaAuthHost ||
+        currentHost === 'challenges.cloudflare.com' || currentHost.endsWith('.challenges.cloudflare.com') ||
+        currentHost === 'turnstile.com' || currentHost.endsWith('.turnstile.com') ||
         currentHost === 'hcaptcha.com' || currentHost.endsWith('.hcaptcha.com') ||
         currentHost === 'recaptcha.net' || currentHost.endsWith('.recaptcha.net') ||
         currentHost === 'arkoselabs.com' || currentHost.endsWith('.arkoselabs.com') ||
         currentHost === 'funcaptcha.com' || currentHost.endsWith('.funcaptcha.com') ||
-        currentHost === 'accounts.google.com' || currentHost === 'appleid.apple.com' ||
-        currentHost === 'login.microsoftonline.com' || currentHost === 'login.live.com' ||
+        currentHost.endsWith('.datadome.co') || currentHost === 'geo.captcha-delivery.com' ||
+        currentHost.endsWith('.perimeterx.net') || currentHost.endsWith('.px-cloud.net') ||
+        currentHost === 'accounts.google.com' || currentHost === 'accounts.youtube.com' ||
+        currentHost === 'myaccount.google.com' || currentHost === 'consent.google.com' || currentHost === 'consent.youtube.com' ||
+        currentHost === 'appleid.apple.com' || currentHost === 'idmsa.apple.com' ||
+        currentHost === 'login.microsoftonline.com' || currentHost === 'login.microsoft.com' ||
+        currentHost === 'login.live.com' || currentHost === 'account.live.com' ||
+        currentHost === 'login.yahoo.com' || currentHost === 'login.x.com' || currentHost === 'oauth.reddit.com' ||
+        currentHost === 'accounts.spotify.com' || currentHost === 'id.twitch.tv' || currentHost === 'passport.twitch.tv' ||
+        currentHost === 'auth.openai.com' || currentHost === 'id.atlassian.com' ||
+        currentHost === 'js.stripe.com' || currentHost === 'm.stripe.network' || currentHost === 'checkout.stripe.com' ||
+        currentHost === 'paypal.com' || currentHost.endsWith('.paypal.com') ||
         currentHost.endsWith('.auth0.com') || currentHost.endsWith('.okta.com') || currentHost.endsWith('.duosecurity.com') ||
-        currentHref.includes('/cdn-cgi/challenge') || currentHref.includes('turnstile')) {
-        return; // Never tamper with bot-verification, captcha, or OAuth frames!
+        currentHost.endsWith('.b2clogin.com') || currentHost.endsWith('.amazoncognito.com') ||
+        currentHost.endsWith('.firebaseapp.com') || currentHost.endsWith('.onelogin.com') ||
+        currentHost.endsWith('.pingidentity.com') || currentHost.endsWith('.clerk.accounts.dev') ||
+        currentHref.includes('/cdn-cgi/challenge') || currentHref.includes('turnstile');
+    const isMetaAuthPath = (currentHost.includes('instagram.com') || currentHost.includes('facebook.com') || currentHost.includes('meta.com') || currentHost.includes('threads.net')) &&
+        (/(?:^|\/)(?:accounts\/(?:login|signup|onetap|password)|login|checkpoint|challenge|two[_-]?factor|2fa|onetap|fxcal|consent|dialog\/oauth|oauth)(?:$|\/|\.(?:php|html?))/i.test(currentPath));
+    if (isAuthOrCaptchaHost || isMetaAuthPath) {
+        return; // Never tamper with bot-verification, captcha, Meta login, or OAuth frames!
+    }
+
+    function isAnyAuthDomOrPath() {
+        try {
+            const p = ((window.location && window.location.pathname) || '').toLowerCase();
+            if (/(?:^|\/)(?:accounts\/(?:login|signup|onetap|password)|login|signin|sign-in|log-in|oauth2?|auth|sso|saml|oidc|checkpoint|challenge|two[_-]?factor|2fa|mfa|fxcal|consent|authorize)(?:$|\/|\.(?:php|aspx?|html?|jsp))/.test(p)) {
+                return true;
+            }
+            return !!document.querySelector(
+                'form input[type="password"], input[name="username"][autocomplete*="username"], ' +
+                'input[name="verificationCode"], input[name="approvals_code"], input[autocomplete="one-time-code"]'
+            );
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isInstagramAuthSurface() {
+        return (window.location.hostname || '').toLowerCase().includes('instagram.com') && isAnyAuthDomOrPath();
     }
 
     // Guarantee standard initial canvas background ONLY for light-text-on-transparent pages (e.g. BBC News, Wikipedia)
@@ -349,16 +392,18 @@
             return false;
         }
 
-        // 2. Response.prototype.json feed scrubber for social feeds (no YouTube player response tampering)
+        // 2. Response.prototype.json feed scrubber for social feeds (skip auth/login/bloks payloads)
         try {
             if (window.Response && Response.prototype && Response.prototype.json) {
                 const origResponseJson = Response.prototype.json;
                 Response.prototype.json = async function() {
                     const data = await origResponseJson.apply(this, arguments);
                     if (data && typeof data === 'object') {
-                        const host = window.location.hostname;
+                        const host = (window.location.hostname || '').toLowerCase();
+                        const resUrl = (this && typeof this.url === 'string') ? this.url.toLowerCase() : '';
+                        const isAuthEndpoint = /\/(?:accounts|login|bloks|checkpoint|challenge|two_factor|consent|fxcal|oauth)/.test(resUrl);
                         if (host.includes('reddit.com')) sanitizeRedditData(data);
-                        else if (host.includes('instagram.com')) sanitizeInstagramData(data);
+                        else if (host.includes('instagram.com') && !isAuthEndpoint && !isInstagramAuthSurface()) sanitizeInstagramData(data);
                     }
                     return data;
                 };
@@ -367,7 +412,7 @@
 
         // Canvas and WebGL noise trips bot checks on social apps and dirties YouTube frames.
         try {
-            if (!isFragileSocialApp && !isYouTube) installAntiFingerprintCloak();
+            if (!isFragileSocialApp && !isYouTube && !isAnyAuthDomOrPath()) installAntiFingerprintCloak();
         } catch(e) {}
 
         // 3. XMLHttpRequest.prototype.response getter (for responseType === 'json')
@@ -379,9 +424,11 @@
                         get: function() {
                             const res = origXhrGetter.apply(this);
                             if (this.responseType === 'json' && res && typeof res === 'object') {
-                                const host = window.location.hostname;
+                                const host = (window.location.hostname || '').toLowerCase();
+                                const targetUrl = (this._fokkTargetUrl || '').toLowerCase();
+                                const isAuthEndpoint = /\/(?:accounts|login|bloks|checkpoint|challenge|two_factor|consent|fxcal|oauth)/.test(targetUrl);
                                 if (host.includes('reddit.com')) sanitizeRedditData(res);
-                                else if (host.includes('instagram.com')) sanitizeInstagramData(res);
+                                else if (host.includes('instagram.com') && !isAuthEndpoint && !isInstagramAuthSurface()) sanitizeInstagramData(res);
                             }
                             return res;
                         },
@@ -391,15 +438,19 @@
             }
         } catch (e) {}
 
-        // Instagram response scrubber
+        // Instagram response scrubber (only sets modified=true when ad items were actually removed)
         function sanitizeInstagramData(data) {
             if (!data || typeof data !== 'object') return false;
+            if (data.status === 'fail' || data.challenge || data.two_factor_required || data.two_factor_info || data.checkpoint_url) {
+                return false;
+            }
             let modified = false;
             try {
                 // GraphQL timeline connection
                 if (data.data && data.data.xdt_api__v1__feed__timeline__connection) {
                     const conn = data.data.xdt_api__v1__feed__timeline__connection;
                     if (Array.isArray(conn.edges)) {
+                        const prevLen = conn.edges.length;
                         conn.edges = conn.edges.filter(function(edge) {
                             const node = edge && edge.node;
                             if (!node) return true;
@@ -409,7 +460,7 @@
                             if (node.is_ad || node.is_sponsored || (node.media_or_ad && node.media_or_ad.ad_id)) return false;
                             return true;
                         });
-                        modified = true;
+                        if (conn.edges.length < prevLen) modified = true;
                     }
                 }
 
@@ -417,28 +468,31 @@
                 if (data.data && data.data.xdt_api__v1__feed__reels_tray__connection) {
                     const conn = data.data.xdt_api__v1__feed__reels_tray__connection;
                     if (Array.isArray(conn.edges)) {
+                        const prevLen = conn.edges.length;
                         conn.edges = conn.edges.filter(function(edge) {
                             const node = edge && edge.node;
                             if (!node) return true;
                             if (node.is_ad || (node.media_or_ad && node.media_or_ad.ad_id)) return false;
                             return true;
                         });
-                        modified = true;
+                        if (conn.edges.length < prevLen) modified = true;
                     }
                 }
 
                 // REST timeline feed items
                 if (Array.isArray(data.feed_items)) {
+                    const prevLen = data.feed_items.length;
                     data.feed_items = data.feed_items.filter(function(item) {
                         if (item.ad_id || item.is_sponsored || item.sponsored_data) return false;
                         if (item.media_or_ad && (item.media_or_ad.ad_id || item.media_or_ad.sponsored_data || item.media_or_ad.is_paid_partnership)) return false;
                         return true;
                     });
-                    modified = true;
+                    if (data.feed_items.length < prevLen) modified = true;
                 }
 
                 // REST general items (Protected: preserve Instagram notification / inbox items)
                 if (Array.isArray(data.items)) {
+                    const prevLen = data.items.length;
                     data.items = data.items.filter(function(item) {
                         if (!item) return true;
                         if (item.story_type !== undefined || item.notification_type !== undefined || item.args !== undefined) {
@@ -448,18 +502,19 @@
                         if (item.media_or_ad && (item.media_or_ad.ad_id || item.media_or_ad.sponsored_data || item.media_or_ad.is_paid_partnership || (item.media_or_ad.ad_type && item.media_or_ad.ad_type !== ''))) return false;
                         return true;
                     });
-                    modified = true;
+                    if (data.items.length < prevLen) modified = true;
                 }
 
                 // Injected items (newer Instagram API wraps ads inside injected_items)
                 if (Array.isArray(data.injected_items)) {
+                    const prevLen = data.injected_items.length;
                     data.injected_items = data.injected_items.filter(function(item) {
                         if (!item) return true;
                         if (item.item_type && item.item_type !== 'media') return false;
                         if (item.ad_id || item.is_sponsored || item.sponsored_data || item.ad_type) return false;
                         return true;
                     });
-                    modified = true;
+                    if (data.injected_items.length < prevLen) modified = true;
                 }
 
                 // Top-level response with embedded edge containers
@@ -469,6 +524,7 @@
                         if (container && container.edge_web_feed_timeline) {
                             const edges = container.edge_web_feed_timeline.edges;
                             if (Array.isArray(edges)) {
+                                const prevLen = edges.length;
                                 container.edge_web_feed_timeline.edges = edges.filter(function(edge) {
                                     const node = edge && edge.node;
                                     if (!node) return true;
@@ -477,7 +533,7 @@
                                     if (node.media_or_ad && (node.media_or_ad.ad_id || node.media_or_ad.is_paid_partnership)) return false;
                                     return true;
                                 });
-                                modified = true;
+                                if (container.edge_web_feed_timeline.edges.length < prevLen) modified = true;
                             }
                         }
                     });
@@ -911,18 +967,32 @@
                         this.addEventListener('load', modifyRedditResponse, { capture: true });
                     }
 
-                    const isIg = this._fokkTargetUrl.includes('/graphql/query') ||
-                                 this._fokkTargetUrl.includes('/api/v1/feed/timeline/') ||
-                                 this._fokkTargetUrl.includes('/api/v1/feed/reels_tray/') ||
-                                 this._fokkTargetUrl.includes('/api/v1/discover/') ||
-                                 this._fokkTargetUrl.includes('/api/v1/clips/') ||
-                                 this._fokkTargetUrl.includes('/api/v1/feed/user/');
-                    if (isIg) {
+                    const targetLower = (this._fokkTargetUrl || '').toLowerCase();
+                    const isIgFeed = !isInstagramAuthSurface() && (
+                        targetLower.includes('/api/v1/feed/timeline/') ||
+                        targetLower.includes('/api/v1/feed/reels_tray/') ||
+                        targetLower.includes('/api/v1/discover/') ||
+                        targetLower.includes('/api/v1/clips/') ||
+                        targetLower.includes('/api/v1/feed/user/') ||
+                        (targetLower.includes('/graphql/query') && window.location.hostname.includes('instagram.com'))
+                    );
+                    if (isIgFeed) {
                         const self = this;
                         const modifyResponse = function() {
                             if (self.readyState === 4 && self.status === 200) {
                                 try {
-                                    const data = JSON.parse(self.responseText);
+                                    const rawText = self.responseText;
+                                    if (!rawText || (
+                                        !rawText.includes('is_sponsored') &&
+                                        !rawText.includes('ad_id') &&
+                                        !rawText.includes('injected_items') &&
+                                        !rawText.includes('sponsored_data') &&
+                                        !rawText.includes('XDTAdMedia') &&
+                                        !rawText.includes('GraphSponsoredUser')
+                                    )) {
+                                        return;
+                                    }
+                                    const data = JSON.parse(rawText);
                                     if (sanitizeInstagramData(data)) {
                                         const cleaned = JSON.stringify(data);
                                         Object.defineProperty(self, 'responseText', { value: cleaned, configurable: true });
@@ -1229,9 +1299,6 @@
         [class*="appUpsell"],
         [class*="app-promo"],
         [class*="appPromo"],
-        a[href*="play.google.com/store/apps"],
-        a[href*="itunes.apple.com"],
-        a[href*="apps.apple.com"],
         div[data-testid="upsell-banner"],
         div[data-testid="banner-mobile-app"],
         div[class*="MobileAppBanner"],
@@ -1246,7 +1313,6 @@
         .w9hPv,
         .qu-open-in-app,
         .qu-app-banner,
-        div:has(> a[href*="play.google.com/store/apps"]),
         div[class*="floating-banner"]:has(a[href*="app"]) {
             display: none !important;
         }
@@ -1367,6 +1433,7 @@
         }
 
         // 2. Comprehensive Cookiebot, OneTrust, Sourcepoint, Didomi, Funding Choices, & CMP banners
+        if (isAnyAuthDomOrPath()) return;
         const cmpRemoveSelectors = [
             '#onetrust-consent-sdk', '#onetrust-banner-sdk', '.onetrust-pc-dark-filter', 'div[id*="onetrust"]',
             '#CybotCookiebotDialog', '#CybotCookiebotDialogBodyUnderlay',
@@ -1378,15 +1445,15 @@
             '.tp-backdrop', '.tp-modal', 'iframe[id^="piano_lightbox"]',
             '.admiral-root', 'div[class*="admiral-"]', '.admiral-overlay',
             'div[id*="truste"]', '.truste_box_overlay',
-            'div[id^="cmp-"]', 'div[class*="cmp-modal"]', '.cmp-root', 'div[class*="cookie-modal"]', 'div[class*="consent-modal"]', 'div[class*="consent-overlay"]', '.adblock-overlay'
+            'div[id^="cmp-"]', 'div[class*="cmp-modal"]', '.cmp-root', 'div[class*="cookie-modal"]', '.adblock-overlay'
         ];
         document.querySelectorAll(cmpRemoveSelectors.join(', ')).forEach(function(el) {
-            if (el && !el.querySelector('video, audio, main, article, [class*="player"]')) {
+            if (el && !el.querySelector('video, audio, main, article, form, input[type="password"], [class*="player"]')) {
                 try { el.remove(); } catch (e) { el.style.setProperty('display', 'none', 'important'); }
             }
         });
 
-        // 3. Auto-click popular reject / accept buttons to save preference quietly
+        // 3. Auto-click known CMP reject / accept buttons (scoped to cookie/CMP widgets only)
         const consentSelectors = [
             '#onetrust-reject-all-handler',
             '#onetrust-accept-btn-handler',
@@ -1395,12 +1462,7 @@
             'button.sp_choice_type_11',
             'button.sp_choice_type_12',
             'button.sp_choice_type_13',
-            'button[title="Accept"]',
-            'button[title="Agree"]',
-            'button[aria-label="Accept"]',
-            'button[aria-label="Agree"]',
-            'button[id*="reject-all"]',
-            'button[id*="accept-all"]'
+            '#onetrust-consent-sdk button[id*="reject-all"], .qc-cmp2-container button[title="Accept"], .fc-consent-root button[aria-label="Consent"]'
         ];
         for (let i = 0; i < consentSelectors.length; i++) {
             const btn = document.querySelector(consentSelectors[i]);
@@ -1581,29 +1643,28 @@
             } catch (e) {}
         });
 
-        // Universal leaf-node text walker for Instagram
-        document.querySelectorAll('span, a, div').forEach(function(el) {
+        if (isInstagramAuthSurface()) return;
+        // Universal leaf-node text walker for Instagram (scoped to feed articles only — never login forms!)
+        document.querySelectorAll('article span, article a, div[role="article"] span, div[role="article"] a').forEach(function(el) {
             try {
                 if (el.children.length === 0) {
                     const txt = (el.textContent || '').trim().toLowerCase();
                     if (txt === 'sponsored' || txt === 'paid partnership') {
-                        const post = el.closest('article, div[role="article"], div[class*="x1lliihq"]');
+                        const post = el.closest('article, div[role="article"]');
                         if (post) {
                             post.style.setProperty('display', 'none', 'important');
-                            if (post.parentElement && post.parentElement.tagName !== 'MAIN') {
-                                post.parentElement.style.setProperty('display', 'none', 'important');
-                            }
                         }
                     }
                 }
             } catch (e) {}
         });
 
-        // Comprehensive text-based scrubber for all article-like feed items
-        const posts = document.querySelectorAll('article, div[role="article"], div[class*="x1lliihq"]');
+        // Comprehensive text-based scrubber for article feed items only
+        const posts = document.querySelectorAll('article, div[role="article"]');
         posts.forEach(function(post) {
             try {
                 if (post.tagName === 'MAIN' || post.tagName === 'BODY' || post.tagName === 'HTML') return;
+                if (post.querySelector('form, input[type="password"], input[name="username"]')) return;
                 if (post.style.display === 'none') return;
 
                 let isSponsored = false;
@@ -1626,27 +1687,21 @@
 
                 if (!isSponsored && post.querySelector('svg[aria-label*="Sponsored" i]')) isSponsored = true;
 
-                if (!isSponsored && post.querySelector(
-                    'a[href*="play.google.com"], a[href*="itunes.apple.com"], ' +
-                    'button[aria-label*="Install" i], a[aria-label*="Install" i]'
-                )) isSponsored = true;
-
                 if (isSponsored) {
                     post.style.setProperty('display', 'none', 'important');
-                    const wrapper = post.parentElement;
-                    if (wrapper && wrapper.tagName !== 'MAIN' && wrapper.tagName !== 'BODY') {
-                        wrapper.style.setProperty('display', 'none', 'important');
-                    }
                 }
             } catch (e) {}
         });
 
-        // Remove Instagram web app banner & full-screen app gate dialogs
+        // Hide (never .remove() React-managed nodes on Instagram) web app banner overlays when logged into feed
         document.querySelectorAll(
-            'div[data-testid="banner-mobile-app"], div[role="dialog"]:has(a[href*="play.google.com"]), ' +
-            'div[class*="MobileAppBanner"], div[class*="x1n2onr6"]:has([href*="/about/ads"])'
+            'div[data-testid="banner-mobile-app"], div[class*="MobileAppBanner"], div[role="dialog"]:has(a[href*="/about/ads"])'
         ).forEach(function(el) {
-            try { el.remove(); } catch (e) {}
+            try {
+                if (!el.querySelector('form, input[type="password"], input[name="username"]')) {
+                    el.style.setProperty('display', 'none', 'important');
+                }
+            } catch (e) {}
         });
     }
 
@@ -1762,10 +1817,14 @@
         const host = window.location.hostname;
 
         // Universal Open-in-App / SmartBanner scrubber for all websites
-        document.querySelectorAll('.smartbanner, .app-banner, .smart-app-banner, [class*="smartbanner" i], [class*="open-in-app" i], [class*="openInApp"], [class*="getTheApp"], [class*="install-app" i], div:has(> a[href*="play.google.com/store/apps"])').forEach(function(el) {
+        document.querySelectorAll('.smartbanner, .app-banner, .smart-app-banner, [class*="smartbanner" i], [class*="open-in-app" i], [class*="openInApp"], [class*="getTheApp"], [class*="install-app" i]').forEach(function(el) {
             try {
+                if (isAnyAuthDomOrPath()) return;
+                if (el.querySelector('form, input[type="password"], input[name="username"]')) return;
                 el.style.setProperty('display', 'none', 'important');
-                el.remove();
+                if (!host.includes('instagram.com') && !host.includes('facebook.com')) {
+                    el.remove();
+                }
             } catch (e) {}
         });
 
@@ -1780,23 +1839,28 @@
                 } catch (e) {}
             });
         } else if (host.includes('instagram.com')) {
-            // Remove Instagram app banners
-            document.querySelectorAll('div[data-testid="banner-mobile-app"], div[class*="MobileAppBanner"], div[role="dialog"]:has(a[href*="play.google.com"])').forEach(function(el) {
-                try { el.remove(); } catch (e) {}
-            });
-            // Scrub sponsored feed posts, suggestions, and promotional cards from Instagram feed
-            const igCandidates = document.querySelectorAll('article, div[role="article"], main section > div > div > div');
-            igCandidates.forEach(function(item) {
-                if (item.tagName === 'MAIN' || item.tagName === 'BODY') return;
-                const text = (item.innerText || item.textContent || '');
-                const hasSponsoredKeyword = /\b(Sponsored|Paid partnership|Gesponsert|Publicidad|Patrocinado|Commandité)\b/i.test(text);
-                const hasAdLinks = !!item.querySelector('a[href*="/about/ads"], a[href*="instagram.com/about/ads"], svg[aria-label*="Sponsored"], [aria-label*="Sponsored"], [aria-label*="sponsored"]');
-                if (hasSponsoredKeyword || hasAdLinks) {
-                    item.style.setProperty('display', 'none', 'important');
-                    const container = item.closest('div[class*="x1y1aw1k"]') || item;
-                    container.style.setProperty('display', 'none', 'important');
-                }
-            });
+            if (!isInstagramAuthSurface()) {
+                // Hide Instagram app banners safely without breaking React reconciler or login forms
+                document.querySelectorAll('div[data-testid="banner-mobile-app"], div[class*="MobileAppBanner"]').forEach(function(el) {
+                    try {
+                        if (!el.querySelector('form, input[type="password"], input[name="username"]')) {
+                            el.style.setProperty('display', 'none', 'important');
+                        }
+                    } catch (e) {}
+                });
+                // Scrub sponsored feed posts cleanly (strictly <article> / role="article" with Sponsored/ad marker)
+                const igCandidates = document.querySelectorAll('article, div[role="article"]');
+                igCandidates.forEach(function(item) {
+                    if (item.tagName === 'MAIN' || item.tagName === 'BODY') return;
+                    if (item.querySelector('form, input[type="password"], input[name="username"]')) return;
+                    const text = (item.innerText || item.textContent || '');
+                    const hasSponsoredKeyword = /\b(Sponsored|Paid partnership|Gesponsert|Publicidad|Patrocinado|Commandité)\b/i.test(text);
+                    const hasAdLinks = !!item.querySelector('a[href*="/about/ads"], a[href*="instagram.com/about/ads"], svg[aria-label*="Sponsored"], [aria-label="Sponsored" i]');
+                    if (hasSponsoredKeyword || hasAdLinks) {
+                        item.style.setProperty('display', 'none', 'important');
+                    }
+                });
+            }
         } else if (host.includes('spotify.com')) {
             try {
                 Object.defineProperty(navigator, 'platform', {
@@ -1816,10 +1880,6 @@
         } else if (host.includes('x.com') || host.includes('twitter.com')) {
             // Strictly safe: NEVER mutate cellInnerDiv style or height, preventing React Virtualizer crash
             document.querySelectorAll('[data-testid="placementTracking"], .promoted-account, .promotion').forEach(function(el) {
-                try { el.remove(); } catch (e) {}
-            });
-        } else if (host.includes('instagram.com')) {
-            document.querySelectorAll('article:has(a[href*="/about/ads"]), div[role="article"]:has(a[href*="/about/ads"]), div:has(> [aria-label*="Sponsored"])').forEach(function(el) {
                 try { el.remove(); } catch (e) {}
             });
         }
@@ -2093,9 +2153,11 @@
 
     function defuseGoogleAppPromosAndSpinners() {
         const host = (window.location.hostname || '').toLowerCase();
-        if (!host.includes('google.')) return;
+        // Scope strictly to Google Search surfaces — never Workspace/Gmail/Drive/Accounts/Sign-in
+        if (!/^(?:www\.|m\.)?google\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})$/.test(host)) return;
+        if (isAnyAuthDomOrPath()) return;
         try {
-            // Early CSS suppression of Google One Tap / credential prompt & app promo overlays
+            // Early CSS suppression of Google Search One-Tap / app promo overlays
             if (!document.getElementById('__fokk_google_style')) {
                 const style = document.createElement('style');
                 style.id = '__fokk_google_style';
@@ -2112,7 +2174,7 @@
                 (document.head || document.documentElement).appendChild(style);
             }
 
-            // Defuse Google One Tap JS API prompt before it displays or stalls
+            // Defuse Google One Tap JS API prompt on Search only (preserve GSI for interactive Sign-In flows)
             if (window.google) {
                 window.google.accounts = window.google.accounts || {};
                 if (!window.google.accounts.id || !window.google.accounts.id.__fokkDefused) {
@@ -2151,10 +2213,10 @@
                 }
             });
 
-            // 3. Auto-dismiss / click "Stay in browser" or "No thanks" or "Dismiss" if present
-            document.querySelectorAll('button, a, div[role="button"]').forEach(function(btn) {
+            // 3. Auto-dismiss ONLY "Stay in browser" / app promo dismiss buttons (never generic dialog buttons)
+            document.querySelectorAll('div[data-component="bottom-sheet"] button, div[class*="bottom-sheet"] button, div[class*="app-upsell"] button, a[role="button"]').forEach(function(btn) {
                 const bTxt = (btn.innerText || btn.textContent || '').trim().toLowerCase();
-                if (bTxt === 'stay in browser' || bTxt === 'no thanks' || bTxt === 'not now' || bTxt === 'dismiss') {
+                if (bTxt === 'stay in browser' || bTxt === 'no thanks' || bTxt === 'not now') {
                     try { btn.click(); } catch(e) {}
                 }
             });
@@ -2714,12 +2776,155 @@
                 return svg;
             }
 
+            function isYtPlayerControlsOverlayVisible() {
+                try {
+                    var playerRoot = document.querySelector('#player-container-id, ytm-player#player-container-id, #movie_player, .html5-video-player');
+                    if (!playerRoot) return true;
+                    var moviePlayer = document.getElementById('movie_player') || playerRoot.querySelector('.html5-video-player');
+                    if (moviePlayer && (moviePlayer.classList.contains('ytp-autohide') || moviePlayer.classList.contains('autohide'))) {
+                        return false;
+                    }
+                    var overlay = document.getElementById('player-control-overlay') ||
+                        playerRoot.querySelector('ytm-custom-control, .player-controls-background-container, .player-controls-content');
+                    var overlayExplicitlyHidden = false;
+                    if (overlay) {
+                        var ocs = getComputedStyle(overlay);
+                        if (overlay.classList.contains('fadeout') ||
+                            overlay.hasAttribute('hidden') ||
+                            overlay.getAttribute('aria-hidden') === 'true' ||
+                            ocs.display === 'none' ||
+                            ocs.visibility === 'hidden' ||
+                            (!overlay.classList.contains('fadein') && parseFloat(ocs.opacity || '1') <= 0.12)) {
+                            overlayExplicitlyHidden = true;
+                        }
+                    }
+                    var controls = playerRoot.querySelectorAll(
+                        '.player-controls-middle button, .player-controls-top button, .player-controls-bottom button, ' +
+                        'ytm-custom-control button, button[aria-label*="Pause" i], button[aria-label*="Play" i], ' +
+                        'button[aria-label*="Seek" i], button[aria-label*="Forward" i], button[aria-label*="Rewind" i], ' +
+                        '.ytp-play-button'
+                    );
+                    if (controls.length > 0) {
+                        for (var ci = 0; ci < controls.length; ci++) {
+                            var cBtn = controls[ci];
+                            if (!cBtn || cBtn.id === '__fokk_yt_watch_back') continue;
+                            var rect = cBtn.getBoundingClientRect();
+                            if (rect.width < 12 || rect.height < 12) continue;
+                            var cur = cBtn;
+                            var visible = true;
+                            while (cur && cur !== playerRoot.parentElement && cur !== document.body) {
+                                if ((cur.hasAttribute && (cur.hasAttribute('hidden') || cur.getAttribute('aria-hidden') === 'true')) ||
+                                    (cur.classList && cur.classList.contains('fadeout'))) {
+                                    visible = false;
+                                    break;
+                                }
+                                var cStyle = getComputedStyle(cur);
+                                if (cStyle.display === 'none' || cStyle.visibility === 'hidden' ||
+                                    (!(cur.classList && cur.classList.contains('fadein')) && parseFloat(cStyle.opacity || '1') <= 0.12)) {
+                                    visible = false;
+                                    break;
+                                }
+                                cur = cur.parentElement;
+                            }
+                            if (visible) return true;
+                        }
+                        return false;
+                    }
+                    if (overlayExplicitlyHidden) return false;
+                    if (overlay && overlay.classList && overlay.classList.contains('fadein')) return true;
+                    var vid = playerRoot.querySelector('video') || document.querySelector('video');
+                    return !vid || vid.paused || vid.ended;
+                } catch (_) {
+                    return true;
+                }
+            }
+
+            var ytPlayerObs = null;
+            var ytObservedPlayerRoot = null;
+            var ytHudSyncTimers = [];
+
+            function clearYtHudTimers() {
+                while (ytHudSyncTimers.length > 0) {
+                    clearTimeout(ytHudSyncTimers.pop());
+                }
+            }
+
+            function scheduleYtHudSyncBurst() {
+                clearYtHudTimers();
+                syncWatchBackArrowHudState();
+                [45, 140, 320, 600].forEach(function(delayMs) {
+                    ytHudSyncTimers.push(setTimeout(syncWatchBackArrowHudState, delayMs));
+                });
+            }
+
+            function syncWatchBackArrowHudState() {
+                try {
+                    var btn = document.getElementById('__fokk_yt_watch_back');
+                    if (!btn) return;
+                    var path = window.location.pathname || '';
+                    var isShorts = path.indexOf('/shorts') === 0;
+                    var isWatch = !isShorts && (path === '/watch' || path.indexOf('/watch/') === 0);
+                    var inFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    if (!isWatch || inFullscreen) {
+                        btn.style.display = 'none';
+                        btn.style.opacity = '0';
+                        btn.style.pointerEvents = 'none';
+                        return;
+                    }
+                    btn.style.display = 'flex';
+                    var hudVisible = isYtPlayerControlsOverlayVisible();
+                    btn.style.opacity = hudVisible ? '1' : '0';
+                    btn.style.pointerEvents = hudVisible ? 'auto' : 'none';
+                    btn.style.transform = hudVisible ? 'scale(1)' : 'scale(0.92)';
+                } catch (_) {}
+            }
+
+            function ensureYtPlayerControlsObserver(isWatch) {
+                try {
+                    if (!isWatch) {
+                        if (ytPlayerObs) {
+                            ytPlayerObs.disconnect();
+                            ytPlayerObs = null;
+                        }
+                        ytObservedPlayerRoot = null;
+                        clearYtHudTimers();
+                        return;
+                    }
+                    var playerRoot = document.querySelector('#player-container-id, ytm-player#player-container-id, #movie_player, .html5-video-player');
+                    if (!playerRoot || playerRoot === ytObservedPlayerRoot) return;
+                    if (ytPlayerObs) ytPlayerObs.disconnect();
+                    ytObservedPlayerRoot = playerRoot;
+                    ytPlayerObs = new MutationObserver(function() {
+                        syncWatchBackArrowHudState();
+                    });
+                    ytPlayerObs.observe(playerRoot, {
+                        attributes: true,
+                        attributeFilter: ['class', 'style', 'hidden', 'aria-hidden'],
+                        childList: true,
+                        subtree: true
+                    });
+                    if (!playerRoot.__fokkHudListenersAttached) {
+                        playerRoot.__fokkHudListenersAttached = true;
+                        playerRoot.addEventListener('touchstart', scheduleYtHudSyncBurst, { capture: true, passive: true });
+                        playerRoot.addEventListener('touchend', scheduleYtHudSyncBurst, { capture: true, passive: true });
+                        playerRoot.addEventListener('click', scheduleYtHudSyncBurst, { capture: true, passive: true });
+                        playerRoot.addEventListener('transitionstart', syncWatchBackArrowHudState, { capture: true, passive: true });
+                        playerRoot.addEventListener('transitionend', syncWatchBackArrowHudState, { capture: true, passive: true });
+                    }
+                } catch (_) {}
+            }
+
             function ensureWatchBackArrow(show) {
                 try {
                     var btn = document.getElementById('__fokk_yt_watch_back');
                     var inFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                    ensureYtPlayerControlsObserver(show && !inFullscreen);
                     if (!show || inFullscreen) {
-                        if (btn) btn.style.display = 'none';
+                        if (btn) {
+                            btn.style.display = 'none';
+                            btn.style.opacity = '0';
+                            btn.style.pointerEvents = 'none';
+                        }
                         return;
                     }
                     if (!btn) {
@@ -2735,27 +2940,27 @@
                             'background:rgba(15,15,15,0.42);color:#ffffff;' +
                             'box-shadow:0 2px 8px rgba(0,0,0,0.35);' +
                             'display:flex;align-items:center;justify-content:center;' +
-                            'z-index:2147483640;-webkit-tap-highlight-color:transparent;cursor:pointer;pointer-events:auto;';
+                            'opacity:0;transform:scale(0.92);pointer-events:none;' +
+                            'transition:opacity 0.18s ease,transform 0.18s ease;' +
+                            'z-index:2147483640;-webkit-tap-highlight-color:transparent;cursor:pointer;';
                         btn.appendChild(buildDownChevronSvg());
+                        btn.addEventListener('touchstart', function(ev) {
+                            ev.stopPropagation();
+                        }, { passive: true });
                         btn.addEventListener('click', function(ev) {
                             ev.preventDefault();
                             ev.stopPropagation();
-                            var beforeHref = window.location.href;
-                            if (window.history.length > 1) {
-                                window.history.back();
-                                setTimeout(function() {
-                                    if (window.location.href === beforeHref &&
-                                        (window.location.pathname || '').indexOf('/watch') === 0) {
-                                        window.location.href = 'https://m.youtube.com/';
-                                    }
-                                }, 280);
-                            } else {
-                                window.location.href = 'https://m.youtube.com/';
-                            }
+                            try {
+                                document.querySelectorAll('video, audio').forEach(function(m) {
+                                    try { m.pause(); } catch (_) {}
+                                });
+                            } catch (_) {}
+                            var homeUrl = ((window.location && window.location.origin) ? window.location.origin : 'https://m.youtube.com') + '/';
+                            window.location.assign(homeUrl);
                         });
                         root.appendChild(btn);
                     }
-                    btn.style.display = 'flex';
+                    syncWatchBackArrowHudState();
                 } catch (_) {}
             }
 
@@ -3013,6 +3218,7 @@
                     var path = window.location.pathname || '';
                     var isShorts = path.indexOf('/shorts') === 0;
                     var isWatch = !isShorts && (path === '/watch' || path.indexOf('/watch/') === 0);
+                    ensureWatchBackArrow(isWatch);
                     syncYtLayoutMetrics(isShorts, isWatch);
                     syncYtSearchBarVisibility(isWatch);
                 });
@@ -3240,6 +3446,9 @@
             window.addEventListener('resize', scheduleYtLayoutSync, { passive: true });
             document.addEventListener('focusin', scheduleYtLayoutSync, { capture: true, passive: true });
             document.addEventListener('input', scheduleYtLayoutSync, { capture: true, passive: true });
+            document.addEventListener('play', scheduleYtHudSyncBurst, { capture: true, passive: true });
+            document.addEventListener('pause', scheduleYtHudSyncBurst, { capture: true, passive: true });
+            document.addEventListener('ended', scheduleYtHudSyncBurst, { capture: true, passive: true });
             window.addEventListener('yt-navigate-start', function() {
                 document.documentElement.style.removeProperty('--fokk-yt-app-pad-top');
                 syncYtColorSchemeClass();
@@ -3305,6 +3514,25 @@
     // Injects imperceptible mathematical micro-noise into Canvas, WebGL, and AudioContext
     // =========================================================================
     (function installSyntheticGhostCloaker() {
+        if (window.__fokk_ghost_cloaker_enabled === false) return;
+        const clHost = ((window.location && window.location.hostname) || '').toLowerCase();
+        // Never spoof WebGL/Canvas/Audio on social platforms, auth/SSO/payment hosts, anti-bot gates, or login forms:
+        // spoofing a desktop Intel GPU on Android or altering canvas/audio pixels triggers fraud & bot blocks.
+        if (clHost.includes('instagram.com') || clHost.includes('facebook.com') || clHost.includes('meta.com') ||
+            clHost.includes('threads.net') || clHost.includes('whatsapp.com') ||
+            clHost.includes('x.com') || clHost.includes('twitter.com') || clHost.includes('reddit.com') ||
+            clHost.includes('youtube.com') || clHost.includes('youtu.be') || clHost.includes('google.') ||
+            clHost.includes('apple.com') || clHost.includes('microsoft.') || clHost.includes('live.com') ||
+            clHost.includes('office.com') || clHost.includes('paypal.com') || clHost.includes('stripe.com') ||
+            clHost.includes('braintreegateway.com') || clHost.includes('adyen.com') ||
+            clHost.includes('amazon.') || clHost.includes('yahoo.com') || clHost.includes('spotify.com') ||
+            clHost.includes('twitch.tv') || clHost.includes('discord.com') || clHost.includes('github.com') ||
+            clHost.includes('gitlab.com') || clHost.includes('openai.com') ||
+            clHost.includes('cloudflare.') || clHost.includes('datadome.') || clHost.includes('perimeterx.') ||
+            clHost.includes('px-cloud.') || clHost.includes('captcha-delivery.') ||
+            isAnyAuthDomOrPath()) {
+            return;
+        }
         if (window.__fokk_ghost_cloaker_active) return;
         window.__fokk_ghost_cloaker_active = true;
 
@@ -3342,28 +3570,7 @@
             }
         } catch(e) {}
 
-        // 2. WebGL Fingerprint Cloaking (Spoofs GPU parameters & unmasked vendor)
-        try {
-            if (window.WebGLRenderingContext) {
-                const origGetParameter = WebGLRenderingContext.prototype.getParameter;
-                WebGLRenderingContext.prototype.getParameter = function(param) {
-                    // UNMASKED_VENDOR_WEBGL = 37445, UNMASKED_RENDERER_WEBGL = 37446
-                    if (param === 37445) return 'Intel Inc.';
-                    if (param === 37446) return 'Intel(R) Iris(TM) Plus Graphics 640';
-                    return origGetParameter.apply(this, arguments);
-                };
-            }
-            if (window.WebGL2RenderingContext) {
-                const origGetParameter2 = WebGL2RenderingContext.prototype.getParameter;
-                WebGL2RenderingContext.prototype.getParameter = function(param) {
-                    if (param === 37445) return 'Intel Inc.';
-                    if (param === 37446) return 'Intel(R) Iris(TM) Plus Graphics 640';
-                    return origGetParameter2.apply(this, arguments);
-                };
-            }
-        } catch(e) {}
-
-        // 3. AudioContext Frequency Cloaking
+        // 2. AudioContext Frequency Cloaking (omit cross-OS GPU spoofing so mobile UA matches real GPU)
         try {
             if (window.AnalyserNode) {
                 const origGetFloatFreq = AnalyserNode.prototype.getFloatFrequencyData;

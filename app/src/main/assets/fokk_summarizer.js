@@ -531,8 +531,15 @@
             if (ytTitle.trim()) ytLines.push(`Video Title: ${ytTitle.trim()}`);
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
             if (ytDesc.trim()) {
-                const cleanDesc = ytDesc.trim().replace(/\s+/g, ' ').slice(0, 2500);
-                ytLines.push(`Description: ${cleanDesc}`);
+                const cleanDesc = ytDesc
+                    .split(/\r?\n/)
+                    .map(l => l.replace(/https?:\/\/\S+/gi, '').trim())
+                    .filter(l => l.length > 2 && !/^(?:listen|stream|subscribe|follow us|connect with us)\s*:?$/i.test(l))
+                    .join(' ')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .slice(0, 2500);
+                if (cleanDesc) ytLines.push(`Notes: ${cleanDesc}`);
             }
 
             // Extract open transcript panel segments if available on YouTube

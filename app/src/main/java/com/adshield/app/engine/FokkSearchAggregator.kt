@@ -250,6 +250,21 @@ object FokkSearchAggregator {
             d.contains("bbc.com") || d.contains("bbc.co.uk") -> "BBC News"
             d.contains("nytimes.com") -> "NY Times"
             d.contains("washingtonpost.com") -> "Washington Post"
+            d.contains("herzindagi.com") -> "HerZindagi"
+            d.contains("indianexpress.com") -> "Indian Express"
+            d.contains("indulgexpress.com") -> "Indulge Express"
+            d.contains("thehindu.com") -> "The Hindu"
+            d.contains("hindustantimes.com") -> "Hindustan Times"
+            d.contains("timesofindia") || d.contains("indiatimes.com") -> "Times of India"
+            d.contains("ndtv.com") -> "NDTV"
+            d.contains("livemint.com") -> "Mint"
+            d.contains("moneycontrol.com") -> "Moneycontrol"
+            d.contains("ufc.com") -> "UFC"
+            d.contains("sherdog.com") -> "Sherdog"
+            d.contains("tapology.com") -> "Tapology"
+            d.contains("mmajunkie") -> "MMA Junkie"
+            d.contains("music.apple.com") -> "Apple Music"
+            d.contains("rollingstone.com") -> "Rolling Stone"
             d.contains("reuters.com") -> "Reuters"
             d.contains("apnews.com") -> "AP News"
             d.contains("bloomberg.com") -> "Bloomberg"
@@ -1918,12 +1933,15 @@ object FokkSearchAggregator {
         var conn: HttpURLConnection? = null
         return try {
             val cleanTerm = query.lowercase(Locale.ROOT)
-                .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|songs?|tracks?|albums?|soundtrack|tracklist|movies?|films?|recommendations?|recommend|watchlist|please|right|now|in|of|for|and)\b"""), " ")
+                .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|other|more|similar|famous|latest|new|artist|artists|singer|singers|vocalist|band|composer|songs?|tracks?|albums?|soundtrack|tracklist|discography|filmography|movies?|films?|recommendations?|recommend|watchlist|please|right|now|in|of|for|by|from|this|that|and)\b"""), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .ifBlank { query.take(80) }
+            val termTokens = cleanTerm.lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 3 && !isFunctionalStopWord(it) }
             val entity = if (isSong) "song" else "movie"
-            val limit = if (isSong) 10 else 8
+            val limit = if (isSong) 12 else 8
             val apiUrl = "https://itunes.apple.com/search?term=${Uri.encode(cleanTerm)}&entity=$entity&limit=$limit"
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
@@ -1940,6 +1958,8 @@ object FokkSearchAggregator {
                     val artist = obj.optString("artistName", "").trim()
                     val album = obj.optString("collectionName", "").trim()
                     val year = obj.optString("releaseDate", "").take(4)
+                    val hay = "$track $artist $album".lowercase(Locale.ROOT)
+                    if (termTokens.isNotEmpty() && termTokens.none { hay.contains(it) }) continue
                     if (track.isNotBlank()) {
                         val meta = listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(", ")
                         items.add(if (meta.isNotBlank()) "$track ($meta)" else track)
@@ -2649,8 +2669,8 @@ object FokkSearchAggregator {
                     "$q $normalizedHint"
                 } else q
                 async {
-                    val items = fetchSingleWikipediaVisual(searchQ, contextHint = normalizedHint)
-                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, contextHint = normalizedHint) else items
+                    val items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint)
+                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint) else items
                 }
             }
             val seenImages = mutableSetOf<String>()
@@ -2671,7 +2691,59 @@ object FokkSearchAggregator {
         }
     }
 
-    private fun fetchSingleWikipediaVisual(query: String, contextHint: String = ""): List<VisualEvidenceItem> {
+    /**
+     * Validates that a Wikipedia page title & description genuinely correspond to the requested
+     * entity rather than an unrelated pop-culture hit sharing generic context words like "song" or a year.
+     */
+    fun isWikipediaVisualTitleRelevant(
+        entityQuery: String,
+        candidateTitle: String,
+        candidateDesc: String = "",
+        contextHint: String = ""
+    ): Boolean {
+        val cleanTitle = candidateTitle.replace(Regex("""\s*\([^)]+\)\s*$"""), "").trim().lowercase(Locale.ROOT)
+        val fullTitleLow = candidateTitle.lowercase(Locale.ROOT)
+        val descLow = candidateDesc.lowercase(Locale.ROOT)
+        val hintLow = contextHint.trim().lowercase(Locale.ROOT)
+        if (cleanTitle.isBlank()) return false
+
+        val genericSkip = setOf(
+            "the", "and", "for", "with", "from", "song", "songs", "track", "album", "music",
+            "film", "movie", "movies", "series", "show", "book", "novel", "official", "video",
+            "audio", "artist", "artists", "singer", "productions", "universal", "records", "group"
+        )
+        val entityTokens = entityQuery.lowercase(Locale.ROOT)
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 3 && !genericSkip.contains(it) && !isFunctionalStopWord(it) }
+            .distinct()
+        if (entityTokens.isEmpty()) return false
+
+        val titleTokens = cleanTitle.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+        val exactHits = entityTokens.count { tok ->
+            titleTokens.contains(tok) || (tok.length >= 5 && cleanTitle.contains(tok))
+        }
+        val minRequiredHits = if (entityTokens.size >= 2) 1 else 1
+        if (exactHits < minRequiredHits) return false
+        if (entityTokens.size == 1 && !titleTokens.contains(entityTokens[0]) && !cleanTitle.contains(entityTokens[0])) {
+            return false
+        }
+
+        // Prevent song/music visual searches from returning unrelated film directors or Indian cinema films
+        if (hintLow == "song") {
+            val isUnrelatedFilm = (descLow.contains("film") || descLow.contains("filmmaker") || descLow.contains("director")) &&
+                !descLow.contains("song") && !descLow.contains("single") && !descLow.contains("soundtrack") &&
+                !descLow.contains("album") && !descLow.contains("singer") && !descLow.contains("musician") &&
+                !descLow.contains("composer") && !fullTitleLow.contains("song") && !fullTitleLow.contains("soundtrack")
+            if (isUnrelatedFilm) return false
+        }
+        return true
+    }
+
+    private fun fetchSingleWikipediaVisual(
+        query: String,
+        originalEntity: String = query,
+        contextHint: String = ""
+    ): List<VisualEvidenceItem> {
         val results = mutableListOf<VisualEvidenceItem>()
         var conn: HttpURLConnection? = null
         try {
@@ -2726,7 +2798,13 @@ object FokkSearchAggregator {
                         lowerDesc == "literary genre" ||
                         lowerDesc == "music genre" ||
                         lowerDesc == "category of creative works"
-                    if (title.isNotBlank() && thumb.startsWith("http") && !wrongSense && !isGenericIconOrDisambig) {
+                    val titleMatches = isWikipediaVisualTitleRelevant(
+                        entityQuery = originalEntity,
+                        candidateTitle = title,
+                        candidateDesc = desc,
+                        contextHint = contextHint
+                    )
+                    if (title.isNotBlank() && thumb.startsWith("http") && !wrongSense && !isGenericIconOrDisambig && titleMatches) {
                         val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
                         results.add(
                             VisualEvidenceItem(
@@ -2736,6 +2814,8 @@ object FokkSearchAggregator {
                                 sourceUrl = pageUrl
                             )
                         )
+                        // Return the best verified match per entity so unrelated search hits cannot flood the gallery
+                        break
                     }
                 }
             }

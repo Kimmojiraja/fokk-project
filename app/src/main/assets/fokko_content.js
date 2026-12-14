@@ -12,7 +12,7 @@
   }
   window.__fokk_content_injected = true;
 
-  const CACHE_VERSION = "v249";
+  const CACHE_VERSION = "v250";
 
   // Auto-purge any stale quota lockout entries and legacy cached audits from earlier versions
   try {
@@ -2609,17 +2609,35 @@
     }
   });
 
-  // Init
-  setupFloatingBubble();
-
-  const host = window.location.hostname;
+  const host = (window.location.hostname || "").toLowerCase();
   const isSocialPlatform = host.includes("twitter.com") || host.includes("x.com") ||
       host.includes("reddit.com") || host.includes("instagram.com") || host.includes("threads.net") ||
       host.includes("bsky.app") || host.includes("linkedin.com") ||
       host.includes("youtube.com") || host.includes("facebook.com") || host.includes("tiktok.com");
 
+  function isSensitiveAuthScreen() {
+    try {
+      const p = (window.location.pathname || "").toLowerCase();
+      if (/(?:^|\/)(?:accounts\/(?:login|signup|onetap|password)|login|signin|sign-in|log-in|oauth2?|auth|sso|saml|oidc|checkpoint|challenge|two[_-]?factor|2fa|mfa|fxcal|consent)(?:$|\/|\.(?:php|aspx?|html?|jsp))/.test(p)) {
+        return true;
+      }
+      return !!document.querySelector(
+        'form input[type="password"], input[name="username"][autocomplete*="username"], ' +
+        'input[name="verificationCode"], input[name="approvals_code"]'
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Init
+  if (!isSensitiveAuthScreen()) {
+    setupFloatingBubble();
+  }
+
   // Expose global runner for WebView onPageFinished and SPA navigation
   window.fokkRunInjectors = function() {
+    if (isSensitiveAuthScreen()) return;
     if (typeof runActiveInjector === 'function') {
       runActiveInjector();
     }
@@ -2628,6 +2646,7 @@
   // Only run social post button injectors and their observer on supported platforms
   if (isSocialPlatform) {
     function runActiveInjector() {
+      if (isSensitiveAuthScreen()) return;
       if (host.includes("twitter.com") || host.includes("x.com")) injectXButtons();
       else if (host.includes("reddit.com")) injectRedditButtons();
       else if (host.includes("instagram.com")) injectInstagramButtons();

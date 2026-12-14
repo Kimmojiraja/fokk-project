@@ -61,8 +61,24 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="10dp"
         android:background="#1E293B" />
+
+    <EditText
+        android:id="@+id/editSearchSavedSummaries"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/bg_stat_chip"
+        android:drawablePadding="8dp"
+        android:hint="Search saved summaries..."
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingHorizontal="14dp"
+        android:textColor="@color/text_primary"
+        android:textColorHint="@color/text_secondary"
+        android:textSize="13.5sp" />
 
     <!-- Empty State -->
     <TextView

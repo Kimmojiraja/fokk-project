@@ -625,15 +625,69 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?<=[\p{L}\p{N})\]])\*{3,}"""), "")
         s = s.replace(Regex("""\bPage\s+Content\b\.?"""), "")
         s = s.replace(Regex("""(?im)^\s*(?:\*{0,2}|#{1,4}\s*)(?:Confirmed|Partially Confirmed|Unverified|Refuted|Verdict|Status)\s*:\s*(?:\*{0,2}|Reported Claim\s*/\s*Speculation\s*\n+)?"""), "")
+        // Remove leaked internal source labels like "YouTube description" or "YouTube video description" anywhere in prose
+        s = s.replace(Regex("""(?i)\b(?:from\s+(?:the\s+)?)?(?:official\s+|verified\s+)?YouTube\s+(?:video\s+)?description(?:\s+links?)?\b(?:\s*(?=[.,;!?\[)]|$))?"""), "")
         s = s.replace(Regex("""(?i)([.!?])\s+(?:YouTube video description|Official YouTube description|Retrieved sources?)\s*$"""), "$1")
+        // Clean stray spaces before punctuation introduced by stripped tags or citations
+        s = s.replace(Regex("""[ \t]{2,}"""), " ")
+        s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
+        s = s.replace(Regex("""(\[\d+])\s+([.,;!?])(?=\s|$)"""), "$1$2")
         var cleaned = stripEmojis(cleanDropCaps(s)).trim()
         // Strip trailing horizontal rules
         cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
         cleaned = cleaned.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         cleaned = cleaned.replace(Regex("""\n{3,}"""), "\n\n")
+        // Drop near-duplicate summary paragraphs while keeping headings, tables, lists, and closing Bottom Line
+        cleaned = deduplicateParagraphs(cleaned)
         // Apply overconfidence scrubber as final pass
         cleaned = stripOverconfidenceMarkers(cleaned)
         return cleaned
+    }
+
+    /**
+     * Removes redundant body paragraphs that re-state most of the same entities/credits already
+     * covered in an earlier paragraph (common when answering multi-part prompts like "story and artists").
+     */
+    fun deduplicateParagraphs(text: String): String {
+        if (text.length < 180) return text
+        val blocks = text.split(Regex("""\n{2,}""")).map { it.trim() }.filter { it.isNotBlank() }
+        if (blocks.size < 3) return text
+        val stop = setOf(
+            "about", "after", "again", "against", "because", "before", "being", "between",
+            "could", "during", "first", "from", "have", "having", "other", "should", "since",
+            "their", "there", "these", "those", "through", "under", "until", "where", "which",
+            "while", "with", "would", "track", "song", "album", "video", "music", "released",
+            "artist", "also", "featuring", "includes"
+        )
+        fun contentTokens(block: String): Set<String> = block.lowercase(Locale.ROOT)
+            .replace(Regex("""\[\d+]"""), "")
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 4 && it !in stop }
+            .toSet()
+
+        val kept = mutableListOf<String>()
+        val seenParagraphTokenSets = mutableListOf<Set<String>>()
+        for (block in blocks) {
+            val isProtectedStructure = block.startsWith("#") || block.contains("|") ||
+                block.startsWith("```") || block.startsWith("SUGGESTED_FOLLOWUPS") ||
+                Regex("""^(?:[-*•▸‣]|\d+[.)])\s+""").containsMatchIn(block) ||
+                Regex("""^(?:\*\*|#{1,4}\s*)?Bottom\s+Line\b""", RegexOption.IGNORE_CASE).containsMatchIn(block)
+            if (isProtectedStructure) {
+                kept.add(block)
+                continue
+            }
+            val toks = contentTokens(block)
+            val isDuplicate = toks.size >= 8 && seenParagraphTokenSets.any { prev ->
+                val intersection = toks.count { it in prev }
+                val ratio = intersection.toDouble() / minOf(toks.size, prev.size).coerceAtLeast(1)
+                ratio >= 0.64
+            }
+            if (!isDuplicate) {
+                kept.add(block)
+                if (toks.size >= 6) seenParagraphTokenSets.add(toks)
+            }
+        }
+        return kept.joinToString("\n\n").ifBlank { text }
     }
 
     /**
@@ -1152,20 +1206,19 @@ object FokkAiEngine {
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nPRESENTATION & STRUCTURE (MANDATORY):\n")
-            append("- Direct Lead Verdict (2–3 sentences): Open immediately with the decisive answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold up to three key names, numbers, or dates (`**Alexander Gustafsson**`) in the lead only so a reader can grasp the answer in one glance. Put the deciding fact at the top.\n")
-            append("- Scannable Editorial Structure (Beats ChatGPT & Google AI): Avoid monotonous 4-paragraph prose walls AND avoid robotic bullet dumps on simple factual questions. Keep paragraphs crisp (2–3 sentences). When an answer covers 3+ distinct dimensions, break them into 2–3 clean `###` sections (2–4 plain words, no bold/colon/period inside headings) so every screen has clear visual rhythm.\n")
-            append("- Adapt Intelligently to Query Type:\n")
-            append("  • Comparisons, Debates ('vs', 'compare', 'which is tougher/better'), Specs, Pricing & Standings: Lead verdict + ONE compact native Markdown Table (`| Metric | Option A | Option B |`, 4–6 concrete rows with real stats/dates) + 1–2 short `###` sections unpacking the key trade-offs.\n")
-            append("  • Franchises, Multi-Part Sagas ('how many parts'), Filmographies, Tracklists & Recommendations: Lead overview (explicitly separating books/origin from film/TV parts where both exist, e.g., Denis Villeneuve's *Dune* Part One & Part Two cover only Herbert's first novel *Dune*, while Part Three adapts *Dune Messiah*) + one crisp line per entry: `- **Exact Title (Year)** — format/creator & 1 concise sentence`. Never duplicate the same title list twice, and never put creative titles in a table (these lines power verified artwork cards).\n")
-            append("  • Single Movie / Series / Album / Song / Story / Critique: Lead verdict (premiere year, creator, cast, runtime/format) + 2 crisp `###` sections (`### Why It Resonates` / `### Central Arc` and `### Caveats & Reception` or `### Watch Details`) rich with verified specifics.\n")
-            append("  • Product Reviews, Fact-Checks, News, Finance, Science & Tutorials: Straight verdict + clean `###` sections separating confirmed facts vs open questions (use numbered `1.` steps and fenced code blocks for real code/how-to).\n")
+            append("- Direct Lead Verdict (2–3 sentences): Open immediately with the decisive answer, verdict, or essential context—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Highlight ONE decisive factual clause in the lead with `==key insight==` (no more than 12 words) and bold up to three key entities so a reader grasps the answer in one glance.\n")
+            append("- Scannable Editorial Structure (Unique Rhythm, Zero Repetition): Cover each fact ONCE (never repeat production credits, release dates, or plot basics across multiple paragraphs, and NEVER leak phrases like 'YouTube description' or 'provided sources'). Keep paragraphs crisp (2–3 sentences). Use 2–3 clean `###` headings (2–4 plain words, no bold/colon/period inside headings) to organize multi-part answers.\n")
+            append("- Adapt Intelligently to Query Type (Rich Highlights Tables + Clean Breakdowns):\n")
+            append("  • Entity Expansion on a Creator/Artist Page ('other songs', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify who the creator/artist is, then answer their catalog directly from LIVE WEB SOURCES & Apple Music catalog data—NEVER say only one song exists.\n")
+            append("  • Notable Moments, Career Highlights, Fighters/Athletes, Discographies, Specs, Pricing & Comparisons: Include ONE crisp native Markdown Table (3–4 compact columns like `| Work/Bout | Year/Event | Result/Role | Significance |`, 4–6 concrete rows) PLUS short `###` commentary unpacking why they stand out.\n")
+            append("  • Franchises, Multi-Part Sagas ('how many parts'), Filmographies, Tracklists & Recommendations: Lead overview + one crisp line per entry: `- **Exact Title (Year)** — format/creator & 1 concise sentence`. Never duplicate the same list twice, and never put creative titles in a table.\n")
+            append("  • Single Movie / Series / Song / Review / Fact-Check / How-To: Direct verdict + focused `###` sections (e.g. `### Themes & Reception`, `### Creative Team & Release`), or numbered `1.` steps + fenced code blocks for tutorials.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` brackets.\n")
             } else {
-                append("- Citations: Place inline `[1]`, `[2]` cleanly right before/with sentence-ending punctuation (no space before `.`, e.g. `...in 2015[1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
+                append("- Citations: Place inline `[1]`, `[2]` tucked cleanly right before punctuation with ZERO space before `.` or `,` (e.g. `...in 2024[1].`); never write 'Source [1] says' or trailing `Sources:` footers.\n")
             }
-            append("- Rich, concrete detail: every section must earn its place with verified names, dates, numbers, ratings, runtime, cast, or trade-offs—never filler or vague generalities, and never conflate a sequel/book with an earlier installment.\n")
-            append("- Typography: ZERO emojis. Bold only `###` headings, `- **Exact Title (Year)**` items in media/list lines, the closing `**Bottom Line**` lead-in, and up to three key entities/figures in the lead. Italics (`*Title*`) are only for exact titles of works and at most two emphasis words. Never emit `***triple asterisks***` or stray `*` markers. Add one concise `**Bottom Line**` line only for debates, comparisons, or critiques where a final synthesis adds new value.\n")
+            append("- Typography: ZERO emojis. Bold only `###` headings, `- **Exact Title (Year)**` list leads, and up to three key names/figures in the lead. End analytical or broad topics with either one concise `**Bottom Line**` line OR a brief interactive follow-up invite (`Would you like to dive deeper into...`), never both.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
         }
 

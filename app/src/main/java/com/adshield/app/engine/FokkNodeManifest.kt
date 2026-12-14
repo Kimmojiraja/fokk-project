@@ -89,13 +89,17 @@ object FokkNodeManifest {
                     Log.i(TAG, "Restored ${cachedNodes.size} cached relays from local disk")
                 }
             }
-            // Tier-3 cold-start bootstrap from bundled APK asset if disk cache is empty
-            if (cachedNodes.isEmpty()) {
-                val assetRaw = runCatching {
-                    context.applicationContext.assets.open("nodes_manifest.json")
-                        .bufferedReader().use { it.readText() }
-                }.getOrNull()
-                if (!assetRaw.isNullOrBlank() && parseAndVerify(assetRaw, persistToDisk = false)) {
+            // Tier-3 cold-start bootstrap from bundled APK asset if disk cache is empty OR bundled asset is newer
+            val assetRaw = runCatching {
+                context.applicationContext.assets.open("nodes_manifest.json")
+                    .bufferedReader().use { it.readText() }
+            }.getOrNull()
+            val cachedIssuedMs = parseIssuedAtMillis(lastIssuedAt)
+            val assetIssuedMs = assetRaw?.let { raw ->
+                runCatching { parseIssuedAtMillis(JSONObject(raw).optString("issued_at", "")) }.getOrNull()
+            } ?: 0L
+            if (!assetRaw.isNullOrBlank() && (cachedNodes.isEmpty() || assetIssuedMs > cachedIssuedMs)) {
+                if (parseAndVerify(assetRaw, persistToDisk = false)) {
                     cacheExpiry.set(0L)
                     Log.i(TAG, "Loaded ${cachedNodes.size} bootstrap relays from bundled manifest asset")
                 }
@@ -373,6 +377,10 @@ object FokkNodeManifest {
             false
         }
     }
+
+    private fun parseIssuedAtMillis(issuedAt: String): Long =
+        if (issuedAt.isBlank()) 0L
+        else runCatching { java.time.Instant.parse(issuedAt).toEpochMilli() }.getOrDefault(0L)
 
     private fun isFreshSignedManifest(json: JSONObject, issuedAt: String): Boolean {
         if (json.optInt("version", 0) != 2 || !json.optBoolean("signed", false)) return false

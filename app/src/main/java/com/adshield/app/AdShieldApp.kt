@@ -6,12 +6,16 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import android.util.Log
 import com.adshield.app.model.BlocklistEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AdShieldApp : Application() {
 
@@ -28,10 +32,19 @@ class AdShieldApp : Application() {
     lateinit var prefs: SharedPreferences
         private set
 
+    private val needsWebViewCachePurge = AtomicBoolean(false)
+
+    @Volatile
+    var didUpgradeThisLaunch: Boolean = false
+        private set
+
+    fun consumeNeedsWebViewCacheClear(): Boolean = needsWebViewCachePurge.getAndSet(false)
+
     override fun onCreate() {
         super.onCreate()
         instance = this
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        runAppUpgradeCleanupIfNeeded()
 
         createNotificationChannels()
 
@@ -71,6 +84,82 @@ class AdShieldApp : Application() {
                 }
             }
         }
+    }
+
+    private fun currentProcessTag(): String {
+        val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching { getProcessName() }.getOrNull()
+        } else {
+            runCatching { File("/proc/self/cmdline").readText().trim('\u0000', ' ', '\n') }.getOrNull()
+        }.orEmpty()
+        val suffix = raw.substringAfter(':', "main").ifBlank { "main" }
+        return suffix.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9_]"), "_")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun runAppUpgradeCleanupIfNeeded() {
+        val processTag = currentProcessTag()
+        val upgradePrefs = getSharedPreferences("fokk_upgrade_state_$processTag", Context.MODE_PRIVATE)
+        val currentStamp = computeApkBuildStamp(this)
+        val savedStamp = upgradePrefs.getString(KEY_LAST_APK_BUILD_STAMP, null)
+        if (savedStamp == currentStamp) return
+
+        didUpgradeThisLaunch = true
+        needsWebViewCachePurge.set(true)
+
+        runCatching {
+            codeCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+        }
+        runCatching {
+            com.adshield.app.util.AppUpdateManager.clearStaleUpdateApks(this)
+        }
+
+        val isPrivateProcess = processTag.contains("private")
+        if (!isPrivateProcess) {
+            runCatching {
+                cacheDir?.listFiles()?.forEach { child ->
+                    val name = child.name
+                    if (name.startsWith("adblock_rust_") ||
+                        name == "WebView" ||
+                        name == "org.chromium.android_webview" ||
+                        name == "temp_archives" ||
+                        name == "http-cache" ||
+                        name == "okhttp"
+                    ) {
+                        child.deleteRecursively()
+                    }
+                }
+            }
+        }
+
+        // Purge Chromium WebView disk/bytecode/ServiceWorker script caches before WebView boots
+        runCatching {
+            val webViewDirName = if (isPrivateProcess) "app_webview_fokk_private" else "app_webview"
+            val webViewRoot = File(File(applicationInfo.dataDir), webViewDirName)
+            if (webViewRoot.isDirectory) {
+                val relativeCacheDirs = listOf(
+                    "Cache",
+                    "Code Cache",
+                    "GPUCache",
+                    "DawnCache",
+                    "GrShaderCache",
+                    "ShaderCache",
+                    "Service Worker/ScriptCache",
+                    "Service Worker/CacheStorage"
+                )
+                listOf(webViewRoot, File(webViewRoot, "Default")).forEach { profileRoot ->
+                    if (profileRoot.isDirectory) {
+                        relativeCacheDirs.forEach { rel ->
+                            val target = File(profileRoot, rel)
+                            if (target.exists()) target.deleteRecursively()
+                        }
+                    }
+                }
+            }
+        }
+
+        upgradePrefs.edit().putString(KEY_LAST_APK_BUILD_STAMP, currentStamp).commit()
+        Log.i("AdShieldApp", "Completed upgrade cache refresh for process=$processTag stamp=$currentStamp")
     }
 
     private fun createNotificationChannels() {
@@ -170,6 +259,7 @@ class AdShieldApp : Application() {
         const val CHANNEL_ID_DOWNLOADS = "fokk_downloads_channel"
         const val CHANNEL_ID_EPOCH = "fokk_epoch_channel"
         const val PREFS_NAME = "adshield_prefs"
+        const val KEY_LAST_APK_BUILD_STAMP = "last_apk_build_stamp"
         const val KEY_BLOCKED_ADS = "key_blocked_ads_count"
         const val KEY_CROSS_SITE_TRACKERS = "key_cross_site_trackers"
         const val KEY_SOCIAL_TRACKERS = "key_social_trackers"
@@ -178,5 +268,21 @@ class AdShieldApp : Application() {
 
         lateinit var instance: AdShieldApp
             private set
+
+        @Suppress("DEPRECATION")
+        fun computeApkBuildStamp(context: Context): String {
+            val pInfo = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }.getOrNull()
+            val pkgCode = if (pInfo == null) {
+                BuildConfig.VERSION_CODE.toLong()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode
+            } else {
+                pInfo.versionCode.toLong()
+            }
+            val lastUpdate = pInfo?.lastUpdateTime ?: 0L
+            return "${BuildConfig.VERSION_CODE}:$pkgCode:$lastUpdate:${BuildConfig.VERSION_NAME}"
+        }
     }
 }

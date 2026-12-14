@@ -126,11 +126,13 @@ object FokkStealthMode {
   // Block WebRTC ICE to prevent IP leak through Veil
   if (typeof RTCPeerConnection !== 'undefined') {
     const _RTCPeerConnection = RTCPeerConnection;
-    window.RTCPeerConnection = function(config, constraints) {
+    const _GuardedPC = function(config, constraints) {
       if (config && config.iceServers) config.iceServers = [];
       return new _RTCPeerConnection(config, constraints);
     };
-    Object.setPrototypeOf(window.RTCPeerConnection, _RTCPeerConnection);
+    _GuardedPC.prototype = _RTCPeerConnection.prototype;
+    Object.setPrototypeOf(_GuardedPC, _RTCPeerConnection);
+    window.RTCPeerConnection = _GuardedPC;
   }
   if (typeof webkitRTCPeerConnection !== 'undefined') {
     window.webkitRTCPeerConnection = window.RTCPeerConnection;
@@ -143,13 +145,12 @@ object FokkStealthMode {
         if (timezoneJitterEnabled) {
             val offsetMs = sessionTzOffset * 60 * 1000
             append("""
-  // Timezone jitter: shift Date to mask real locale
+  // Timezone jitter: preserve Date() non-new calls and static helpers while overriding getTimezoneOffset
   const _fokkTzOffset = $offsetMs;
   const _Date = Date;
-  class FokkDate extends _Date {
-    getTimezoneOffset() { return -(_fokkTzOffset / 60000); }
+  if (_Date && _Date.prototype) {
+    _Date.prototype.getTimezoneOffset = function() { return -(_fokkTzOffset / 60000); };
   }
-  window.Date = FokkDate;
 
 """.trimIndent())
         }
