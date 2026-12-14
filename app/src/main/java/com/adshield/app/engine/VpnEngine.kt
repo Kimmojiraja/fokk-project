@@ -262,7 +262,7 @@ object VpnEngine {
 
     fun isStealthModeEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_STEALTH_MODE, true)
+        return prefs.getBoolean(KEY_STEALTH_MODE, false)
     }
 
     fun setStealthModeEnabled(context: Context, enabled: Boolean) {

@@ -3,6 +3,7 @@ package com.adshield.app.model
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.adshield.app.AdShieldApp
 import org.mlm.adblock.AdblockEngine
 import org.mlm.adblock.BlockDecision
 import org.mlm.adblock.CosmeticResources
@@ -48,9 +49,18 @@ class BraveAdblockEngine(private val context: Context) {
                 if (oldCacheFile2.exists()) oldCacheFile2.delete()
 
                 val cacheFile = File(context.cacheDir, CACHE_FILE_NAME)
+                val stampFile = File(context.cacheDir, CACHE_STAMP_FILE_NAME)
+                val currentStamp = AdShieldApp.computeApkBuildStamp(context)
+                val cacheMatchesBuild = stampFile.isFile &&
+                    runCatching { stampFile.readText().trim() == currentStamp }.getOrDefault(false)
+
+                if (!cacheMatchesBuild && cacheFile.exists()) {
+                    Log.i(TAG, "App build changed; purging stale Brave engine binary cache")
+                    cacheFile.delete()
+                }
 
                 var loadedFromCache = false
-                if (cacheFile.exists() && cacheFile.length() > 0) {
+                if (cacheMatchesBuild && cacheFile.exists() && cacheFile.length() > 0) {
                     try {
                         loadedFromCache = instance.deserializeFrom(cacheFile)
                         if (loadedFromCache) {
@@ -59,6 +69,7 @@ class BraveAdblockEngine(private val context: Context) {
                     } catch (e: Exception) {
                         Log.w(TAG, "Cache deserialization failed, recompiling from assets", e)
                         cacheFile.delete()
+                        runCatching { stampFile.delete() }
                         loadedFromCache = false
                     }
                 }
@@ -112,8 +123,10 @@ class BraveAdblockEngine(private val context: Context) {
                     // Serialize compiled engine for subsequent fast starts
                     try {
                         instance.serializeTo(cacheFile)
+                        stampFile.writeText(currentStamp)
                         Log.d(TAG, "Serialized Brave engine to cache (${cacheFile.length()} bytes)")
                     } catch (e: Exception) {
+                        runCatching { stampFile.delete() }
                         Log.w(TAG, "Failed to serialize Brave engine cache", e)
                     }
                 }
@@ -197,6 +210,7 @@ class BraveAdblockEngine(private val context: Context) {
     companion object {
         private const val TAG = "BraveAdblockEngine"
         private const val CACHE_FILE_NAME = "adblock_rust_v3_hybrid_resources.bin"
+        private const val CACHE_STAMP_FILE_NAME = "adblock_rust_v3_hybrid_resources.stamp"
         private const val INITIALIZATION_WAIT_MS = 750L
 
         private val FALLBACK_ALLOW_DECISION = BlockDecision(

@@ -76,6 +76,8 @@ object AppUpdateManager {
                 instanceFollowRedirects = false
                 useCaches = false
                 setRequestProperty("User-Agent", "FokkShield-App")
+                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                setRequestProperty("Pragma", "no-cache")
                 if (accept != null) setRequestProperty("Accept", accept)
             }
             direct.connect()
@@ -113,6 +115,8 @@ object AppUpdateManager {
                 }
                 setRequestProperty("Host", parsed.host)
                 setRequestProperty("User-Agent", "FokkShield-App")
+                setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                setRequestProperty("Pragma", "no-cache")
                 if (accept != null) setRequestProperty("Accept", accept)
             }
             conn.connect()
@@ -247,10 +251,15 @@ object AppUpdateManager {
                 if (latestCode > currentCode && downloadUrl.isNotBlank()) {
                     val prefs = activity.getSharedPreferences("fokk_update_prefs", Context.MODE_PRIVATE)
                     val lastPrompt = prefs.getLong("last_prompt_time", 0L)
-                    val isCoolingDown = !manualCheck && (System.currentTimeMillis() - lastPrompt < 12 * 60 * 60 * 1000L)
+                    val lastPromptedCode = prefs.getInt("last_prompted_version", 0)
+                    val isNewerThanLastPrompt = latestCode > lastPromptedCode
+                    val isCoolingDown = !manualCheck && !isNewerThanLastPrompt && (System.currentTimeMillis() - lastPrompt < 12 * 60 * 60 * 1000L)
                     if (!isCoolingDown) {
-                        prefs.edit().putLong("last_prompt_time", System.currentTimeMillis()).apply()
-                        showUpdateDialog(activity, latestName, changelog, downloadUrl)
+                        prefs.edit()
+                            .putLong("last_prompt_time", System.currentTimeMillis())
+                            .putInt("last_prompted_version", latestCode)
+                            .apply()
+                        showUpdateDialog(activity, latestName, changelog, downloadUrl, latestCode)
                     }
                 } else if (manualCheck) {
                     if (downloadUrl.isNotBlank() && latestCode >= currentCode) {
@@ -258,7 +267,7 @@ object AppUpdateManager {
                             .setTitle("Installed Version: v$currentName")
                             .setMessage("Current app version: v$currentName (code $currentCode)\nLatest published release: v$latestName (code $latestCode)\n\n$changelog\n\nWould you like to download and install this build?")
                             .setPositiveButton("Download Build") { _, _ ->
-                                checkInstallPermissionAndDownload(activity, downloadUrl, latestName)
+                                checkInstallPermissionAndDownload(activity, downloadUrl, latestName, latestCode)
                             }
                             .setNeutralButton("Web Releases") { _, _ ->
                                 openReleasesPage(activity)
@@ -293,13 +302,19 @@ object AppUpdateManager {
         }
     }
 
-    private fun showUpdateDialog(activity: Activity, newVersion: String, notes: String, downloadUrl: String) {
+    private fun showUpdateDialog(
+        activity: Activity,
+        newVersion: String,
+        notes: String,
+        downloadUrl: String,
+        expectedVersionCode: Int
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
         AlertDialog.Builder(activity)
             .setTitle("Update Available: FokkNox v$newVersion")
             .setMessage("$notes\n\nWould you like to download and install this update now?")
             .setPositiveButton("Update Now") { _, _ ->
-                checkInstallPermissionAndDownload(activity, downloadUrl, newVersion)
+                checkInstallPermissionAndDownload(activity, downloadUrl, newVersion, expectedVersionCode)
             }
             .setNeutralButton("Web Releases") { _, _ ->
                 openReleasesPage(activity)
@@ -308,7 +323,12 @@ object AppUpdateManager {
             .show()
     }
 
-    private fun checkInstallPermissionAndDownload(activity: Activity, downloadUrl: String, newVersion: String) {
+    private fun checkInstallPermissionAndDownload(
+        activity: Activity,
+        downloadUrl: String,
+        newVersion: String,
+        expectedVersionCode: Int
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!activity.packageManager.canRequestPackageInstalls()) {
@@ -340,10 +360,28 @@ object AppUpdateManager {
                 return
             }
         }
-        startApkDownload(activity, downloadUrl, newVersion)
+        startApkDownload(activity, downloadUrl, newVersion, expectedVersionCode)
     }
 
-    private fun startApkDownload(activity: Activity, downloadUrl: String, newVersion: String) {
+    fun clearStaleUpdateApks(context: Context) {
+        listOfNotNull(context.externalCacheDir, context.cacheDir).forEach { root ->
+            val dir = File(root, "updates")
+            if (dir.isDirectory) {
+                dir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.endsWith(".apk", ignoreCase = true)) {
+                        runCatching { file.delete() }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startApkDownload(
+        activity: Activity,
+        downloadUrl: String,
+        newVersion: String,
+        expectedVersionCode: Int
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val uri = Uri.parse(downloadUrl)
         if (uri.scheme != "https") {
@@ -425,11 +463,13 @@ object AppUpdateManager {
                 }
 
                 val fileLength = conn.contentLength
+                clearStaleUpdateApks(activity)
                 val updateDirectory = File(activity.externalCacheDir ?: activity.cacheDir, "updates")
                 if (!updateDirectory.isDirectory && !updateDirectory.mkdirs()) {
                     throw IllegalStateException("Could not create update cache directory")
                 }
-                val apkFile = File(updateDirectory, "FokkShield_update.apk")
+                val safeVer = newVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val apkFile = File(updateDirectory, "FokkNox_v${safeVer}_${System.currentTimeMillis()}.apk")
                 if (apkFile.exists()) apkFile.delete()
 
                 val input = conn.inputStream
@@ -479,7 +519,7 @@ object AppUpdateManager {
                     throw IllegalStateException("Downloaded file is not a valid APK archive")
                 }
 
-                validateDownloadedApk(activity, apkFile)
+                validateDownloadedApk(activity, apkFile, expectedVersionCode)
 
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
@@ -506,7 +546,7 @@ object AppUpdateManager {
     }
 
     @Suppress("DEPRECATION")
-    private fun validateDownloadedApk(context: Context, apkFile: File) {
+    private fun validateDownloadedApk(context: Context, apkFile: File, expectedVersionCode: Int) {
         val pm = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
@@ -531,6 +571,10 @@ object AppUpdateManager {
         if (archiveCode < currentCode) {
             apkFile.delete()
             throw IllegalStateException("Downloaded build (code $archiveCode) is older than installed app (code $currentCode)")
+        }
+        if (expectedVersionCode > currentCode && archiveCode < expectedVersionCode) {
+            apkFile.delete()
+            throw IllegalStateException("Update server returned stale build (code $archiveCode, expected $expectedVersionCode)")
         }
         // Verify signing certificate matches the installed app so Android won't reject with "package appears to be invalid"
         val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
