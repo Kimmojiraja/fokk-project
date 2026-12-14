@@ -1,6 +1,6 @@
 {
-    "changelog": "- Oryn AI Rebrand & Dual-Theme Logo: Renamed TMB AI to Oryn AI across the bottom bar, browser menu card, webpage command card, Ask Oryn AI sheet, history, dialogs, and prompts, featuring the new dark-emerald and light-slate A-ribbon emblems.\n- Calm Oryn AI Thinking Indicator: Replaced the blue music-bar loader with a refined breathing Oryn logo, quiet emerald status dot, and smooth mint-to-silver gradient shimmer across thinking stages.",
-    "versionCode": 341,
-    "versionName": "3.2.14",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.14/app-direct-release.apk"
+    "changelog": "- YouTube Watch & Shorts Polish: Forced Mix/playlist sheets flush to the bottom of the video player so metadata never peeks behind them, and added safe-area clearances so Shorts top back/search icons and bottom captions never overlap system bars.\n- Controllable System Media Player & Cover Art: Switched notification controls to background service dispatch with AudioFocus management, real video/track duration + live playback progress sync, and direct YouTube/Web artwork extraction.\n- Oryn AI Multi-Platform Discovery & Entity Fixes: Fixed disambiguated Wikipedia badge collisions (e.g. Maroon vs Maroon 5), eliminated false thematic bullet iTunes lookups, and launched 'You may like these' / 'You may also read' / 'Explore next' discovery cards across music, video, news, social, and web pages.",
+    "versionCode": 342,
+    "versionName": "3.2.15",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.15/app-direct-release.apk"
 }
