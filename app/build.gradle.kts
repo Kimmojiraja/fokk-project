@@ -96,8 +96,8 @@ android {
         applicationId = "com.adshield.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 346
-        versionName = "3.2.19"
+        versionCode = 347
+        versionName = "3.2.20"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "FOKK_AI_KEY", "\"${resolveKey("FOKK_AI_KEY")}\"")

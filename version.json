@@ -1,6 +1,6 @@
 {
-    "changelog": "- Glitch-Free Background Audio (Screen-Off & App Switching): Removed competing Activity AudioFocus requests that caused Chromium WebView to self-evict and loop pauses in the background; added a scoped Document Page Visibility & capture event shield strictly for active background media tabs; added API 24+ FocusedPaneWebView dispatchWindowVisibilityChanged/onVisibilityAggregated wake preservation; tracked the actual playing media WebView across tab switches; and raised external-audio silence verification past Chromium AudioTrack hardware drain (800ms) while responding instantaneously to phone calls.",
-    "versionCode": 346,
-    "versionName": "3.2.19",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.19/app-direct-release.apk"
+    "changelog": "- Oryn AI Follow-Up Grounding & Media Disambiguation: Added entity-typed coreference resolution for follow-ups ('other songs from this movie', 'this series/album/artist/director') across YouTube, social, news, and Open Web sessions; upgraded Wikipedia soundtrack/cast/discography extraction and Apple Music 2-hop catalog verification; enforced strict validation tokens and homonym/year rejection on visual cards and audio previews; and scrubbed malformed source tags and unpaired italic formatting.",
+    "versionCode": 347,
+    "versionName": "3.2.20",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.20/app-direct-release.apk"
 }

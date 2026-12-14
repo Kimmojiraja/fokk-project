@@ -181,6 +181,8 @@ object FokkAiEngine {
         }) || Regex("""(?i)\b(verse\s*1|pre-chorus)\b""").containsMatchIn(pageContext)
 
         val isNewsOrLiveQuery = Regex("""\b(news|latest|recent|today|tonight|yesterday|breaking|score|scores|match|matches|fixture|fixtures|transfer|transfers|update|updates|happening|current)\b""").containsMatchIn(qLower)
+        val isCatalogOrCreditFactQuery = Regex("""\b(other\s+(?:songs?|tracks?|hits?|movies?|films?|books?|works?|albums?)|(?:all|more)\s+(?:songs?|tracks?|hits?|movies?|films?|episodes?)|songs?\s+(?:from|in|of)|soundtrack|tracklist|track\s+listing|discography|filmography|full\s+cast)\b""")
+            .containsMatchIn(qLower)
 
         if (externalSources.isEmpty()) {
             return buildString {
@@ -189,6 +191,9 @@ object FokkAiEngine {
                 }
                 if (isNewsOrLiveQuery) {
                     append("\nPRE-GENERATION VERIFICATION BRIEF:\n- LIVE SEARCH GAP: No live web articles were retrieved for this query. Do NOT invent specific recent news stories, match scores, transfers, or financial figures from memory. State clearly that live search returned no current articles right now and suggest refining the query.\n")
+                }
+                if (isCatalogOrCreditFactQuery) {
+                    append("\nPRE-GENERATION VERIFICATION BRIEF:\n- CATALOG VERIFICATION LOCK (CRITICAL): No external catalog, Wikipedia, or web sources were retrieved for this list/soundtrack query. Report ONLY tracks or works directly verified in page text, and NEVER guess unverified song titles, vocalists, track counts, years, or fake citations.\n")
                 }
             }
         }
@@ -590,8 +595,10 @@ object FokkAiEngine {
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
         s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")
-        // Normalize CJK lenticular citation brackets 【1】 or 【1†L1-L4】 -> [1]
-        s = s.replace(Regex("""【(\d+)(?:†[^】]*)?】"""), "[$1]")
+        // Normalize CJK lenticular & named citation brackets 【1】, 【1†L1-L4】, 【source-1】, [source-1] -> [1]
+        s = s.replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?(\d+)(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "[$1]")
+        s = s.replace(Regex("""\[(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)(\d+)]""", RegexOption.IGNORE_CASE), "[$1]")
+        s = s.replace(Regex("""【[^】\n]{1,48}】"""), "")
         // Collapse stray spaces before punctuation (e.g. "seasons .", "2015 [1] .")
         s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
         s = s.replace(Regex("""(\[\d+])\s+([.,;!?])(?=\s|$)"""), "$1$2")
@@ -610,9 +617,20 @@ object FokkAiEngine {
         s = s.replace("&nbsp;", " ")
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
-        // Keep clean *italics* intact; only strip stray unpaired asterisks attached to words (e.g. "De Bruyne*" or "*figure")
-        s = s.replace(Regex("""(?<=[\p{L}\p{N}\)\]])\*(?=\s|[.,;!?]|$)"""), "")
+        // Keep paired *italics* (like *Sarrainodu*) intact; only strip dangling unmatched single * on lines with odd * count
         s = s.replace(Regex("""(?<!\*)\*"([^"\n]{1,420}?)"\*(?!\*)"""), "*$1*")
+        s = s.lines().joinToString("\n") { line ->
+            val masked = line.replace("**", "__FOKK_DBL__")
+            val singleStarCount = masked.count { it == '*' }
+            if (singleStarCount % 2 == 1) {
+                masked
+                    .replace(Regex("""(?<![\s*])\*(?=\s|[.,;!?]|$)"""), "")
+                    .let { m2 -> if (m2.count { it == '*' } % 2 == 1) m2.replace(Regex("""\*"""), "") else m2 }
+                    .replace("__FOKK_DBL__", "**")
+            } else {
+                line
+            }
+        }
         s = s.replace(Regex("""(?m)^\s*"{2,3}\s*$"""), "")
         s = s.replace("\"\"\"", "\"")
         // Normalize leaked triple-asterisk emphasis ("***Title***") to clean bold
@@ -1114,7 +1132,7 @@ object FokkAiEngine {
      */
     internal fun buildQueryFormatBlueprint(userQuery: String, pageHost: String = ""): String {
         val q = userQuery.lowercase(Locale.ROOT)
-        val isListOrCatalog = Regex("""\b(other\s+(?:songs?|tracks?|hits?|movies?|films?)|top\s+\d+|best\s+\d+|list|how\s+many\s+parts|parts?|installments?|sequels?|filmography|discography|tracklist|watch\s+order|recommend)\b""").containsMatchIn(q)
+        val isListOrCatalog = Regex("""\b((?:other|more|all)\s+(?:songs?|tracks?|hits?|movies?|films?|books?|albums?|episodes?)|songs?\s+(?:from|in|of)|top\s+\d+|best\s+\d+|list|how\s+many\s+parts|parts?|installments?|sequels?|filmography|discography|tracklist|watch\s+order|recommend)\b""").containsMatchIn(q)
         val isComparisonOrReview = Regex("""\b(vs\.?|versus|compare|comparison|worth\s+it|worth\s+watching|should\s+i\s+(?:buy|watch)|pros\s+and\s+cons|review|good\s+or\s+bad)\b""").containsMatchIn(q)
         val isHowToOrCode = Regex("""\b(how\s+to|steps?|guide|tutorial|install|setup|set\s+up|fix|debug|code|script|command|algorithm)\b""").containsMatchIn(q)
         val isSportsOrStats = Regex("""\b(fights?|bouts?|highlights?|career|stats?|records?|trophies?|scored?|goals?|match|fixtures?|stats|standings|ufc|nba|ipl|premier\s+league)\b""").containsMatchIn(q)
@@ -1252,11 +1270,11 @@ object FokkAiEngine {
             append("- Crisp Headlines & Anti-Wall-of-Text Rule: NEVER write 3+ plain prose paragraphs in a row! Every answer longer than 4 sentences MUST include at least 2 clean `###` section headings (2–4 plain words, no bold/colon inside headings), short 2-sentence paragraphs (~35–45 words max), and rich modular structure (scannable `- **Label** — insight` bullets or a compact Markdown table matched to the topic). Cover each fact ONCE (zero filler, zero 'YouTube description' or 'provided sources' leaks).\n")
             append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
             append(dynamicFormatBlueprint)
-            append("  • Creator/Artist Catalog Expansion ('other songs', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify who the creator/artist is, then answer their catalog directly from LIVE WEB SOURCES & Apple Music catalog data—NEVER say only one song exists.\n")
+            append("  • Catalog & Work Expansion ('other songs', 'songs from this movie', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify the movie, album, or artist, then list verified entries directly from LIVE WEB SOURCES & Apple Music / Wikipedia data—NEVER fabricate unverified titles or restrict a full soundtrack/catalog to one track.\n")
             if (externalSources.isEmpty()) {
-                append("- Citations: No external web sources—never invent `[1]` brackets.\n")
+                append("- Citations: No external web sources—never invent `[1]` or `【source-1】` tags.\n")
             } else {
-                append("- Citations: Place numeric inline citations `[1]`, `[2]` tucked cleanly right before punctuation with ZERO space before `.` or `,` (e.g. `...in 2024[1].`); never write domain names like `[Instagram]` or `[Wikipedia]`, 'Source [1] says', or trailing `Sources:` footers.\n")
+                append("- Citations: Place numeric inline citations `[1]`, `[2]` tucked cleanly right before punctuation with ZERO space before `.` or `,` (e.g. `...in 2024[1].`); never write domain names like `[Instagram]` or `[Wikipedia]`, `【source-1】`, 'Source [1] says', or trailing `Sources:` footers.\n")
             }
             append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. End analytical or broad topics with either one concise `**Bottom Line:**` line OR a brief interactive follow-up invite (`Would you like to dive deeper into...`), never both.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")

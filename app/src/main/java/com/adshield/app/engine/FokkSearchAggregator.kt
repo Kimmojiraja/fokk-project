@@ -1287,6 +1287,64 @@ object FokkSearchAggregator {
                 }
             }
 
+            // Helpers for accent-folding and typo-tolerant matching used across gap-fill and Layer 2 gating
+            fun foldAccents(s: String): String =
+                java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                    .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            fun editDistanceLeq(a: String, b: String, maxDist: Int): Boolean {
+                if (kotlin.math.abs(a.length - b.length) > maxDist) return false
+                var prev = IntArray(b.length + 1) { it }
+                var curr = IntArray(b.length + 1)
+                for (i in 1..a.length) {
+                    curr[0] = i
+                    var rowMin = curr[0]
+                    for (j in 1..b.length) {
+                        val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                        curr[j] = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+                        if (curr[j] < rowMin) rowMin = curr[j]
+                    }
+                    if (rowMin > maxDist) return false
+                    val tmp = prev; prev = curr; curr = tmp
+                }
+                return prev[b.length] <= maxDist
+            }
+            fun fuzzyWordMatch(kw: String, hayFolded: String, hayWords: List<String>): Boolean {
+                val kwFolded = foldAccents(kw)
+                if (Regex("""\b${Regex.escape(kwFolded)}\b""").containsMatchIn(hayFolded)) return true
+                if (kwFolded.length >= 5 && hayFolded.contains(kwFolded)) return true
+                if (kwFolded.length >= 4) {
+                    val maxDist = if (kwFolded.length >= 6) 2 else 1
+                    return hayWords.any { w ->
+                        w.length >= 4 && w.first() == kwFolded.first() && editDistanceLeq(kwFolded, w, maxDist)
+                    }
+                }
+                return false
+            }
+
+            // 2-Hop Canonical Recovery for Soundtrack/Movie Catalog queries (e.g. minor typos like "sarrinodu" -> "Sarrainodu")
+            if ((isSongOrAlbumQuery || isMovieCatalogQuery) &&
+                wikiResults.isNotEmpty() &&
+                liveStructuredResults.none { it.domain.equals("music.apple.com", ignoreCase = true) }
+            ) {
+                val topWikiTitle = wikiResults.firstOrNull()?.title
+                    ?.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "")
+                    ?.replace(Regex("""\s*\([^)]+\)\s*$"""), "")
+                    ?.trim()
+                    .orEmpty()
+                val topWikiLow = topWikiTitle.lowercase(Locale.ROOT)
+                val wikiHayWords = topWikiLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
+                val matchesEntityOrTypo = topWikiTitle.length >= 3 && (
+                    nonStopEntityTerms.isEmpty() ||
+                        nonStopEntityTerms.any { kw -> fuzzyWordMatch(kw, topWikiLow, wikiHayWords) }
+                    )
+                if (matchesEntityOrTypo) {
+                    val canonicalItunes = runCatching {
+                        fetchItunesCatalogSource(topWikiTitle, isSong = isSongOrAlbumQuery)
+                    }.getOrDefault(emptyList())
+                    canonicalItunes.forEach { evaluateAndAdd(it, baseScore = 115, strictRelevance = false) }
+                }
+            }
+
             // 2-Hop Gap-Fill: if a compared entity still has 0 matching sources, run a broader unfiltered search for it
             if (comparisonEntities.size >= 2) {
                 val missingEntities = comparisonEntities.filter { entity ->
@@ -1352,38 +1410,6 @@ object FokkSearchAggregator {
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
             // when the query specifies concrete topic entities that have zero match in the candidate.
             // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
-            fun foldAccents(s: String): String =
-                java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
-                    .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
-            fun editDistanceLeq(a: String, b: String, maxDist: Int): Boolean {
-                if (kotlin.math.abs(a.length - b.length) > maxDist) return false
-                var prev = IntArray(b.length + 1) { it }
-                var curr = IntArray(b.length + 1)
-                for (i in 1..a.length) {
-                    curr[0] = i
-                    var rowMin = curr[0]
-                    for (j in 1..b.length) {
-                        val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                        curr[j] = minOf(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
-                        if (curr[j] < rowMin) rowMin = curr[j]
-                    }
-                    if (rowMin > maxDist) return false
-                    val tmp = prev; prev = curr; curr = tmp
-                }
-                return prev[b.length] <= maxDist
-            }
-            fun fuzzyWordMatch(kw: String, hayFolded: String, hayWords: List<String>): Boolean {
-                val kwFolded = foldAccents(kw)
-                if (Regex("""\b${Regex.escape(kwFolded)}\b""").containsMatchIn(hayFolded)) return true
-                if (kwFolded.length >= 5 && hayFolded.contains(kwFolded)) return true
-                if (kwFolded.length >= 4) {
-                    val maxDist = if (kwFolded.length >= 6) 2 else 1
-                    return hayWords.any { w ->
-                        w.length >= 4 && w.first() == kwFolded.first() && editDistanceLeq(kwFolded, w, maxDist)
-                    }
-                }
-                return false
-            }
             val relevantCandidates = if (coreKeywords.size >= 2) {
                 val minCoreMatches = minOf(2, coreKeywords.size)
                 candidates.filter { (src, _, _) ->
@@ -1962,59 +1988,66 @@ object FokkSearchAggregator {
      * never has to guess titles from unreadable Spotify/JioSaavn landing pages.
      */
     fun fetchItunesCatalogSource(query: String, isSong: Boolean): List<CorroboratedSource> {
-        var conn: HttpURLConnection? = null
-        return try {
-            val cleanTerm = query.lowercase(Locale.ROOT)
-                .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|other|more|similar|famous|latest|new|artist|artists|singer|singers|vocalist|band|composer|songs?|tracks?|albums?|soundtrack|tracklist|discography|filmography|movies?|films?|recommendations?|recommend|watchlist|please|right|now|in|of|for|by|from|this|that|and)\b"""), " ")
-                .replace(Regex("""\s+"""), " ")
-                .trim()
-                .ifBlank { query.take(80) }
-            val termTokens = cleanTerm.lowercase(Locale.ROOT)
-                .split(Regex("""[^a-z0-9]+"""))
-                .filter { it.length >= 3 && !isFunctionalStopWord(it) }
-            val entity = if (isSong) "song" else "movie"
-            val limit = if (isSong) 12 else 8
-            val apiUrl = "https://itunes.apple.com/search?term=${Uri.encode(cleanTerm)}&entity=$entity&limit=$limit"
-            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-                setRequestProperty("User-Agent", USER_AGENT)
-                connectTimeout = 2500
-                readTimeout = 2500
-            }
-            if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                val arr = JSONObject(jsonText).optJSONArray("results") ?: return emptyList()
-                val items = mutableListOf<String>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val track = obj.optString("trackName", "").trim()
-                    val artist = obj.optString("artistName", "").trim()
-                    val album = obj.optString("collectionName", "").trim()
-                    val year = obj.optString("releaseDate", "").take(4)
-                    val hay = "$track $artist $album".lowercase(Locale.ROOT)
-                    if (termTokens.isNotEmpty() && termTokens.none { hay.contains(it) }) continue
-                    if (track.isNotBlank()) {
-                        val meta = listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(", ")
-                        items.add(if (meta.isNotBlank()) "$track ($meta)" else track)
-                    }
+        fun queryStore(cleanTerm: String, termTokens: List<String>, countryCode: String): List<String> {
+            var conn: HttpURLConnection? = null
+            return try {
+                val entity = if (isSong) "song" else "movie"
+                val limit = if (isSong) 12 else 8
+                val apiUrl = "https://itunes.apple.com/search?term=${Uri.encode(cleanTerm)}&entity=$entity&country=$countryCode&limit=$limit"
+                conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    connectTimeout = 2500
+                    readTimeout = 2500
                 }
-                val distinct = items.distinct()
-                if (distinct.size >= 2) {
-                    listOf(
-                        CorroboratedSource(
-                            title = "Apple Music / iTunes Catalog: $cleanTerm",
-                            url = "https://music.apple.com/search?term=${Uri.encode(cleanTerm)}",
-                            domain = "music.apple.com",
-                            snippet = "Verified catalog entries: " + distinct.joinToString("; "),
-                            sourceType = "FACT_DB"
-                        )
-                    )
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val arr = JSONObject(jsonText).optJSONArray("results") ?: return emptyList()
+                    val items = mutableListOf<String>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val track = obj.optString("trackName", "").trim()
+                        val artist = obj.optString("artistName", "").trim()
+                        val album = obj.optString("collectionName", "").trim()
+                        val year = obj.optString("releaseDate", "").take(4)
+                        val hay = "$track $artist $album".lowercase(Locale.ROOT)
+                        if (termTokens.isNotEmpty() && termTokens.none { hay.contains(it) }) continue
+                        if (track.isNotBlank()) {
+                            val meta = listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(", ")
+                            items.add(if (meta.isNotBlank()) "$track ($meta)" else track)
+                        }
+                    }
+                    items.distinct()
                 } else emptyList()
-            } else emptyList()
-        } catch (_: Exception) {
-            emptyList()
-        } finally {
-            conn?.disconnect()
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                conn?.disconnect()
+            }
         }
+
+        val cleanTerm = query.lowercase(Locale.ROOT)
+            .replace(Regex("""['’]s\b"""), "")
+            .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|other|more|similar|famous|latest|new|artist|artists|singer|singers|vocalist|band|composer|director|actor|actress|hero|heroine|cast|songs?|tracks?|albums?|soundtrack|tracklist|discography|filmography|movies?|films?|recommendations?|recommend|watchlist|lyrics?|video|full|audio|meaning|please|right|now|in|of|for|by|from|this|that|and|or|to|with)\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .ifBlank { query.take(80) }
+        val termTokens = cleanTerm.lowercase(Locale.ROOT)
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 3 && !isFunctionalStopWord(it) }
+        val distinct = queryStore(cleanTerm, termTokens, "US").ifEmpty {
+            queryStore(cleanTerm, termTokens, "IN")
+        }
+        return if (distinct.size >= 2) {
+            listOf(
+                CorroboratedSource(
+                    title = "Apple Music / iTunes Catalog: $cleanTerm",
+                    url = "https://music.apple.com/search?term=${Uri.encode(cleanTerm)}",
+                    domain = "music.apple.com",
+                    snippet = "Verified catalog entries: " + distinct.joinToString("; "),
+                    sourceType = "FACT_DB"
+                )
+            )
+        } else emptyList()
     }
 
     /**
@@ -2527,21 +2560,50 @@ object FokkSearchAggregator {
         }
     }
 
-    private fun fetchWikipediaDeepExtract(title: String): String {
+    private fun fetchWikipediaDeepExtract(title: String, focusQuery: String = ""): String {
         var conn: HttpURLConnection? = null
         return try {
             val encodedTitle = Uri.encode(title)
-            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedTitle&prop=extracts&explaintext=1&exchars=2400&format=json&utf8="
+            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedTitle&prop=extracts&explaintext=1&exchars=7500&format=json&utf8="
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
                 connectTimeout = 2500
-                readTimeout = 2500
+                readTimeout = 2800
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
                 val pages = JSONObject(jsonText).optJSONObject("query")?.optJSONObject("pages") ?: return ""
                 val firstKey = pages.keys().asSequence().firstOrNull() ?: return ""
-                pages.optJSONObject(firstKey)?.optString("extract", "")?.replace(Regex("""\s+"""), " ")?.trim().orEmpty()
+                val rawExtract = pages.optJSONObject(firstKey)?.optString("extract", "").orEmpty()
+                if (rawExtract.isBlank()) return ""
+                val sections = rawExtract.split(Regex("""(?m)(?=^==+\s*[^=\n]+\s*==+)"""))
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                if (sections.size <= 1) {
+                    return rawExtract.replace(Regex("""\s+"""), " ").trim().take(2400)
+                }
+                val fqLower = focusQuery.lowercase(Locale.ROOT)
+                val targetSectionPattern = when {
+                    Regex("""\b(songs?|tracks?|music|soundtrack|tracklist|discography|lyrics?|singer|composer)\b""").containsMatchIn(fqLower) ->
+                        Regex("""(?i)==\s*(?:soundtrack|music|track\s+listing|songs?|discography)\b""")
+                    Regex("""\b(cast|starring|actors?|actress|character)\b""").containsMatchIn(fqLower) ->
+                        Regex("""(?i)==\s*(?:cast|characters?|starring)\b""")
+                    Regex("""\b(filmography|movies?|films?|discography|awards?|episodes?|seasons?|books?|bibliography)\b""").containsMatchIn(fqLower) ->
+                        Regex("""(?i)==\s*(?:filmography|selected\s+filmography|discography|awards|episodes?|seasons?|bibliography|works?)\b""")
+                    else -> null
+                }
+                val lead = sections.first().replace(Regex("""\s+"""), " ").trim().take(750)
+                val focusedSections = if (targetSectionPattern != null) {
+                    sections.drop(1).filter { targetSectionPattern.containsMatchIn(it.lineSequence().firstOrNull().orEmpty()) }
+                } else emptyList()
+                val body = if (focusedSections.isNotEmpty()) {
+                    (listOf(lead) + focusedSections.map { it.replace(Regex("""\s+"""), " ").trim() })
+                        .joinToString(" ")
+                        .take(2600)
+                } else {
+                    rawExtract.replace(Regex("""\s+"""), " ").trim().take(2400)
+                }
+                body
             } else ""
         } catch (_: Exception) {
             ""
@@ -2579,10 +2641,10 @@ object FokkSearchAggregator {
                     val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
 
                     // Fetch authoritative REST extract, plus deeper section text for soundtrack/filmography/cast queries
-                    val wantsDeepSections = Regex("""(?i)\b(songs?|soundtrack|tracklist|discography|movies?|films?|filmography|cast|awards?|episodes?)\b""")
+                    val wantsDeepSections = Regex("""(?i)\b(songs?|soundtrack|music|tracklist|discography|movies?|films?|filmography|cast|characters?|awards?|episodes?|seasons?|books?|bibliography)\b""")
                         .containsMatchIn(query)
                     val restExtract = fetchWikipediaSummaryExtract(title)
-                    val deepExtract = if (wantsDeepSections) fetchWikipediaDeepExtract(title) else ""
+                    val deepExtract = if (wantsDeepSections) fetchWikipediaDeepExtract(title, query) else ""
                     val bestSnippet = when {
                         deepExtract.length > restExtract.length -> deepExtract
                         restExtract.isNotBlank() -> restExtract
@@ -2662,7 +2724,8 @@ object FokkSearchAggregator {
         entities: List<String>,
         fallbackTitle: String = "",
         max: Int = 5,
-        contextHint: String = ""
+        contextHint: String = "",
+        contextText: String = ""
     ): List<VisualEvidenceItem> = withContext(Dispatchers.IO) {
         val visualStopWords = setOf(
             "the", "this", "that", "these", "those", "what", "which", "who", "whom", "where",
@@ -2701,8 +2764,8 @@ object FokkSearchAggregator {
                     "$q $normalizedHint"
                 } else q
                 async {
-                    val items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint)
-                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint) else items
+                    val items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText)
+                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText) else items
                 }
             }
             val seenImages = mutableSetOf<String>()
@@ -2731,7 +2794,8 @@ object FokkSearchAggregator {
         entityQuery: String,
         candidateTitle: String,
         candidateDesc: String = "",
-        contextHint: String = ""
+        contextHint: String = "",
+        contextText: String = ""
     ): Boolean {
         val cleanTitle = candidateTitle.replace(Regex("""\s*\([^)]+\)\s*$"""), "").trim().lowercase(Locale.ROOT)
         val fullTitleLow = candidateTitle.lowercase(Locale.ROOT)
@@ -2742,7 +2806,8 @@ object FokkSearchAggregator {
         val genericSkip = setOf(
             "the", "and", "for", "with", "from", "song", "songs", "track", "album", "music",
             "film", "movie", "movies", "series", "show", "book", "novel", "official", "video",
-            "audio", "artist", "artists", "singer", "productions", "universal", "records", "group"
+            "audio", "artist", "artists", "singer", "productions", "universal", "records", "group",
+            "part", "chapter", "season", "episode"
         )
         val entityTokens = entityQuery.lowercase(Locale.ROOT)
             .split(Regex("""[^a-z0-9]+"""))
@@ -2750,14 +2815,53 @@ object FokkSearchAggregator {
             .distinct()
         if (entityTokens.isEmpty()) return false
 
-        val titleTokens = cleanTitle.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+        val titleTokens = cleanTitle.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
+        val titleTokenSet = titleTokens.toSet()
         val exactHits = entityTokens.count { tok ->
-            titleTokens.contains(tok) || (tok.length >= 5 && cleanTitle.contains(tok))
+            titleTokenSet.contains(tok) || (tok.length >= 5 && cleanTitle.contains(tok))
         }
-        val minRequiredHits = if (entityTokens.size >= 2) 1 else 1
-        if (exactHits < minRequiredHits) return false
-        if (entityTokens.size == 1 && !titleTokens.contains(entityTokens[0]) && !cleanTitle.contains(entityTokens[0])) {
+        val minRequiredHits = when {
+            entityTokens.size == 1 -> 1
+            entityTokens.size == 2 -> 2
+            else -> kotlin.math.ceil(entityTokens.size * 0.6).toInt().coerceAtLeast(2)
+        }
+        if (exactHits < minRequiredHits) {
+            val phraseMatchedInDesc = entityTokens.size == 2 && exactHits >= 1 &&
+                descLow.contains(entityTokens.joinToString(" "))
+            if (!phraseMatchedInDesc) return false
+        }
+        if (entityTokens.size == 1 && !titleTokenSet.contains(entityTokens[0]) && !cleanTitle.contains(entityTokens[0])) {
             return false
+        }
+
+        // Guard against homonym/substring collisions with unexpected unrelated title words (e.g. "Telusa" -> "Nenu Meeku Telusa?")
+        val contextLow = "$entityQuery $contextText".lowercase(Locale.ROOT)
+        val contextTokSet = contextLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+        val extraTitleTokens = titleTokens.filter { tok ->
+            !entityTokens.contains(tok) && !genericSkip.contains(tok) && !isFunctionalStopWord(tok)
+        }
+        val ungroundedExtras = extraTitleTokens.count { tok ->
+            tok !in contextTokSet && !contextLow.contains(tok)
+        }
+        if (ungroundedExtras >= 2) return false
+        if (entityTokens.size == 1 && ungroundedExtras >= 1) {
+            val entityIdx = titleTokens.indexOfFirst { it == entityTokens[0] || it.contains(entityTokens[0]) }
+            if (entityIdx > 0 || extraTitleTokens.size >= 2) return false
+        }
+
+        // Reject conflicting anime/manga or wrong work years relative to context
+        if (Regex("""\b(?:anime|manga)\b""").containsMatchIn(descLow) &&
+            !Regex("""\b(?:anime|manga|animated|animation)\b""").containsMatchIn(contextLow)
+        ) {
+            return false
+        }
+        val contextYears = Regex("""\b(19\d\d|20[0-2]\d)\b""").findAll(contextLow).map { it.groupValues[1] }.toSet()
+        if (contextYears.isNotEmpty()) {
+            val workYear = Regex("""\b(19\d\d|20[0-2]\d)\b[^.\n]{0,42}\b(?:film|movie|song|single|album|soundtrack|series|show|anime|manga|novel|book|video game)\b""")
+                .find(descLow)?.groupValues?.get(1).orEmpty()
+            if (workYear.isNotBlank() && workYear !in contextYears) {
+                return false
+            }
         }
 
         // Prevent song/music visual searches from returning unrelated film directors or Indian cinema films
@@ -2774,7 +2878,8 @@ object FokkSearchAggregator {
     private fun fetchSingleWikipediaVisual(
         query: String,
         originalEntity: String = query,
-        contextHint: String = ""
+        contextHint: String = "",
+        contextText: String = ""
     ): List<VisualEvidenceItem> {
         val results = mutableListOf<VisualEvidenceItem>()
         var conn: HttpURLConnection? = null
@@ -2834,7 +2939,8 @@ object FokkSearchAggregator {
                         entityQuery = originalEntity,
                         candidateTitle = title,
                         candidateDesc = desc,
-                        contextHint = contextHint
+                        contextHint = contextHint,
+                        contextText = contextText
                     )
                     if (title.isNotBlank() && thumb.startsWith("http") && !wrongSense && !isGenericIconOrDisambig && titleMatches) {
                         val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
