@@ -5175,11 +5175,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val openSheetWithFrame: (Bitmap?) -> Unit = { sceneBmp ->
             hideCustomView()
             if (sceneBmp != null && !sceneBmp.isRecycled) {
-                val smallPixels = IntArray(sceneBmp.width.coerceAtMost(24) * sceneBmp.height.coerceAtMost(14))
+                val smallPixels = IntArray(24 * 14)
                 val scaledCheck = Bitmap.createScaledBitmap(sceneBmp, 24, 14, true)
                 scaledCheck.getPixels(smallPixels, 0, 24, 0, 0, 24, 14)
                 val nearBlack = com.adshield.app.engine.FokkHaloEngine.isFrameNearBlack(smallPixels)
-                scaledCheck.recycle()
+                if (scaledCheck !== sceneBmp) scaledCheck.recycle()
                 if (!nearBlack) {
                     lastAiPageSnapshotBitmap = sceneBmp
                     lastAiPageSnapshotUrl = mediaUrl

@@ -2130,7 +2130,7 @@ object FokkSearchAggregator {
     /**
      * Fetches timestamped LRC lyrics lines for real-time active line display during playback.
      */
-    suspend fun fetchSyncedLyricsLrc(songTitle: String, artistName: String): List<FokkHaloEngine.SyncedLyricLine> =
+    suspend fun fetchSyncedLyricsLrc(songTitle: String, artistName: String): List<SyncedLyricLine> =
         withContext(Dispatchers.IO) {
             val cleanTrack = songTitle
                 .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
