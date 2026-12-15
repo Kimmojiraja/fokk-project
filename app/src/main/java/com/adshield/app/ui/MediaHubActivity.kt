@@ -14759,7 +14759,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     showVpnProDialog()
                     Toast.makeText(
                         this@MediaHubActivity,
-                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for unlimited.",
+                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for 25 monitors, 1h checks & AI diffs.",
                         Toast.LENGTH_LONG
                     ).show()
                     return@setOnClickListener
@@ -14949,6 +14949,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             textSize = 11.5f
                         })
                         metaRow.addView(TextView(this).apply {
+                            text = "History"
+                            setTextColor(accentCol)
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(dp(8), dp(4), dp(8), dp(4))
+                            setOnClickListener {
+                                showEpochMonitorHistoryDialog(mon, isPro, dialog)
+                            }
+                        })
+                        metaRow.addView(TextView(this).apply {
                             text = "Remove"
                             setTextColor(subCol)
                             textSize = 11.5f
@@ -14970,6 +14980,73 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             } else if (activeSection == 1) {
+                val askMemoryBanner = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(pillBgCol)
+                        setStroke(dp(1), strokeCol)
+                        cornerRadius = 12f * d
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                    setOnClickListener {
+                        if (!isPro) {
+                            dialog.dismiss()
+                            showVpnProDialog()
+                            return@setOnClickListener
+                        }
+                        dialog.dismiss()
+                        val recentDigest = snapshots.take(6).joinToString("\n\n") { s ->
+                            val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
+                            "Snapshot [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
+                        }
+                        launchFokkAiWithCustomContext(
+                            title = "Epoch Memory (${store.getSnapshotCount()} pages)",
+                            url = "epoch://memory",
+                            domain = "ondwave Epoch",
+                            contextText = recentDigest,
+                            autoAskPrompt = "Summarize key themes from my recent Epoch saved pages and highlight what stands out across my reading memory.",
+                            followUps = listOf(
+                                "Compare two topics or products I read about recently",
+                                "Which articles did I save most recently?",
+                                "Find insights across my saved pages about privacy or AI"
+                            )
+                        )
+                    }
+                }
+                val memTextCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                }
+                memTextCol.addView(TextView(this).apply {
+                    text = if (isPro) "Ask My Memory with Oryn AI" else "Ask My Memory · Pro"
+                    setTextColor(titleCol)
+                    textSize = 13f
+                    setTypeface(null, Typeface.BOLD)
+                })
+                memTextCol.addView(TextView(this).apply {
+                    text = "Recall & compare across ${store.getSnapshotCount()} saved snapshots"
+                    setTextColor(subCol)
+                    textSize = 11.5f
+                })
+                askMemoryBanner.addView(memTextCol)
+                askMemoryBanner.addView(TextView(this).apply {
+                    text = if (isPro) "Ask →" else "Unlock"
+                    setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(11), dp(6), dp(11), dp(6))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(accentCol)
+                        cornerRadius = 16f * d
+                    }
+                })
+                listContainer.addView(askMemoryBanner)
+
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
@@ -15073,6 +15150,106 @@ open class MediaHubActivity : AppCompatActivity() {
                     ellipsize = android.text.TextUtils.TruncateAt.END
                 })
                 listContainer.addView(statusRow)
+
+                // Pulse Pro Action Bar: Audit with Oryn AI + One-Tap Kill All Trackers
+                val pulseActionRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(8) }
+                }
+                val btnAuditPulse = TextView(this).apply {
+                    text = if (isPro) "Audit with Oryn AI" else "AI Privacy Audit · Pro"
+                    setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(accentCol)
+                        cornerRadius = 12f * d
+                    }
+                    setOnClickListener {
+                        if (!isPro) {
+                            dialog.dismiss()
+                            showVpnProDialog()
+                            return@setOnClickListener
+                        }
+                        val connSummaryText = if (summary.connections.isEmpty()) {
+                            "No third-party connections logged yet."
+                        } else {
+                            summary.connections.take(30).joinToString("\n") { c ->
+                                val kTag = if (com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, c.host)) " [KILLED]" else ""
+                                "- ${c.host} | Category: ${c.category} | Hits: ${c.hits} | Auto-blocked: ${c.blockedHits}$kTag"
+                            }
+                        }
+                        val payloadText = if (pulsePayloads.isEmpty()) {
+                            "No outbound XHR/Fetch/Beacon payloads intercepted on this page yet."
+                        } else {
+                            pulsePayloads.take(15).joinToString("\n") { pl ->
+                                "- ${pl.method} -> ${pl.targetHost} (${pl.sizeBytes} bytes): ${pl.preview.replace("\n", " ").take(160)}"
+                            }
+                        }
+                        dialog.dismiss()
+                        launchFokkAiWithCustomContext(
+                            title = "Pulse Privacy Audit · ${summary.pageHost}",
+                            url = "epoch://pulse/${summary.pageHost}",
+                            domain = summary.pageHost,
+                            contextText = "PAGE HOST: ${summary.pageHost}\nSEVERITY: ${summary.severity}\nTHIRD-PARTY DOMAINS: ${summary.totalThirdPartyDomains} (Trackers: ${summary.trackerCount}, Blocked Hits: ${summary.blockedCount})\n\nCONNECTIONS:\n$connSummaryText\n\nINTERCEPTED OUTBOUND PAYLOADS:\n$payloadText",
+                            autoAskPrompt = "Audit the third-party connections and outbound payloads captured on ${summary.pageHost}. Explain what data is being sent, highlight high-risk trackers, and recommend which domains to kill.",
+                            followUps = listOf(
+                                "Which of these domains perform session replay or fingerprinting?",
+                                "Which third-party connections are safe to keep for site functionality?",
+                                "How can I tighten tracking protection further on ${summary.pageHost}?"
+                            )
+                        )
+                    }
+                }
+                val trackerHosts = summary.connections
+                    .filter { it.category in setOf("Replay / Heatmap", "Analytics", "Advertising") }
+                    .map { it.host }
+                val allTrackersKilled = trackerHosts.isNotEmpty() && trackerHosts.all {
+                    com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, it)
+                }
+                val btnKillAllTrackers = TextView(this).apply {
+                    text = if (allTrackersKilled) "Restore Trackers" else "Kill All Trackers (${trackerHosts.size})"
+                    setTextColor(if (allTrackersKilled) accentCol else Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                    textSize = 12f
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(pillBgCol)
+                        setStroke(dp(1), strokeCol)
+                        cornerRadius = 12f * d
+                    }
+                    setOnClickListener {
+                        if (!isPro) {
+                            dialog.dismiss()
+                            showVpnProDialog()
+                            return@setOnClickListener
+                        }
+                        if (trackerHosts.isEmpty()) {
+                            Toast.makeText(this@MediaHubActivity, "No active trackers detected on this page", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        if (allTrackersKilled) {
+                            trackerHosts.forEach { com.adshield.app.engine.FokkEpochPulse.restoreDomain(this@MediaHubActivity, it) }
+                            Toast.makeText(this@MediaHubActivity, "Restored ${trackerHosts.size} tracker domain(s)", Toast.LENGTH_SHORT).show()
+                        } else {
+                            trackerHosts.forEach { com.adshield.app.engine.FokkEpochPulse.killDomain(this@MediaHubActivity, it) }
+                            Toast.makeText(this@MediaHubActivity, "Killed ${trackerHosts.size} tracker domain(s)", Toast.LENGTH_SHORT).show()
+                        }
+                        renderList()
+                    }
+                }
+                pulseActionRow.addView(btnAuditPulse)
+                pulseActionRow.addView(btnKillAllTrackers)
+                listContainer.addView(pulseActionRow)
 
                 // Auto-Mute Bloat row
                 val muteRow = LinearLayout(this).apply {
@@ -15316,27 +15493,102 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    private fun launchFokkAiWithEpochSnapshot(snap: com.adshield.app.engine.EpochSnapshot) {
-        lastAiPageContext = "Saved Page: ${snap.title} (${snap.url})\n\n${snap.cleanText.take(12_000)}"
-        val firstImg = snap.imageUrls.split('|').firstOrNull { it.startsWith("http") }.orEmpty()
+    private fun launchFokkAiWithCustomContext(
+        title: String,
+        url: String,
+        domain: String,
+        contextText: String,
+        leadImage: String = "",
+        autoAskPrompt: String = "",
+        followUps: List<String> = emptyList()
+    ) {
+        val cleanCtx = contextText.take(14_000)
+        lastAiPageContext = cleanCtx
+        val words = cleanCtx.split(Regex("\\s+")).count { it.isNotBlank() }
         val introJson = org.json.JSONObject().apply {
-            put("title", snap.title)
-            put("url", snap.url)
-            put("source", snap.domain)
-            put("sourceHost", snap.domain)
-            put("readingTime", "${kotlin.math.max(1, snap.wordCount / 200)} min read")
-            put("wordCount", snap.wordCount)
-            put("extractedContext", snap.cleanText.take(12_000))
-            if (firstImg.isNotBlank()) put("leadImage", firstImg)
-            put("executiveSummary", snap.cleanText.replace("\n", " ").take(450))
+            put("title", title)
+            put("url", url)
+            put("source", domain)
+            put("sourceHost", domain)
+            put("readingTime", "${kotlin.math.max(1, words / 200)} min read")
+            put("wordCount", words)
+            put("extractedContext", cleanCtx)
+            if (leadImage.isNotBlank()) put("leadImage", leadImage)
+            if (autoAskPrompt.isNotBlank()) put("autoAskPrompt", autoAskPrompt)
+            put("executiveSummary", cleanCtx.replace("\n", " ").take(450))
             put("bullets", org.json.JSONArray())
             put("metrics", org.json.JSONArray())
             put("followUpQuestions", org.json.JSONArray().apply {
-                put("Summarize the key points from this page")
-                put("Fact-check the main claims here")
+                if (followUps.isNotEmpty()) {
+                    followUps.forEach { put(it) }
+                } else {
+                    put("Summarize the key takeaways from this view")
+                    put("What changed or requires attention?")
+                }
             })
         }
         showAiSummarySheet(introJson.toString(), initialTab = 1)
+    }
+
+    private fun launchFokkAiWithEpochSnapshot(snap: com.adshield.app.engine.EpochSnapshot) {
+        val firstImg = snap.imageUrls.split('|').firstOrNull { it.startsWith("http") }.orEmpty()
+        launchFokkAiWithCustomContext(
+            title = snap.title,
+            url = snap.url,
+            domain = snap.domain,
+            contextText = "Saved Page: ${snap.title} (${snap.url})\n\n${snap.cleanText.take(12_000)}",
+            leadImage = firstImg,
+            followUps = listOf(
+                "Summarize the key points from this page",
+                "Fact-check the main claims here"
+            )
+        )
+    }
+
+    private fun showEpochMonitorHistoryDialog(
+        mon: com.adshield.app.engine.EpochMonitor,
+        isPro: Boolean,
+        epochDialog: BottomSheetDialog
+    ) {
+        val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+        val history = store.getMonitorHistory(mon.id, limit = 15)
+        val timelineText = if (history.isEmpty()) {
+            val prevLine = if (mon.previousValue.isNotBlank()) "Previous: ${mon.previousValue}\n" else ""
+            "Baseline: ${mon.baselineValue}\n${prevLine}Current: ${mon.currentValue}"
+        } else {
+            history.joinToString("\n") { h ->
+                val ts = android.text.format.DateFormat.format("MMM d, h:mm a", h.recordedAt)
+                "• $ts — ${h.value}"
+            }
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("${mon.title} · History")
+            .setMessage("Target selector: ${mon.selector}\nDomain: ${mon.domain}\n\n$timelineText")
+            .setPositiveButton(if (isPro) "Explain with Oryn AI" else "AI Diff · Pro") { _, _ ->
+                epochDialog.dismiss()
+                if (!isPro) {
+                    showVpnProDialog()
+                    return@setPositiveButton
+                }
+                launchFokkAiWithCustomContext(
+                    title = "Monitor Diff · ${mon.title}",
+                    url = "epoch://monitor/${mon.id}",
+                    domain = mon.domain,
+                    contextText = "MONITORED PAGE: ${mon.title} (${mon.url})\nSELECTOR: ${mon.selector}\nBASELINE: ${mon.baselineValue}\nPREVIOUS: ${mon.previousValue}\nCURRENT: ${mon.currentValue}\n\nTIMELINE LOG:\n$timelineText",
+                    autoAskPrompt = "Summarize the tracked changes on \"${mon.title}\" (${mon.domain}) from baseline to current value and explain what shifted.",
+                    followUps = listOf(
+                        "Compare this change with typical trends for ${mon.domain}",
+                        "Should I keep monitoring this element?"
+                    )
+                )
+            }
+            .setNeutralButton("Open Page") { _, _ ->
+                store.markMonitorRead(mon.id)
+                epochDialog.dismiss()
+                loadUrlInActiveWebView(mon.url)
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showEpochSnapshotViewer(
@@ -15546,8 +15798,48 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
+        val revisions = com.adshield.app.engine.FokkEpochStore.getInstance(this).getSnapshotRevisions(snap.url, limit = 5)
+        val isProViewer = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+
         btnRow.addView(btnDelete)
         btnRow.addView(btnOpen)
+        if (revisions.isNotEmpty()) {
+            val btnDiff = TextView(this).apply {
+                text = if (isProViewer) "Diff (${revisions.size})" else "Diff · Pro"
+                setTextColor(accentCol)
+                textSize = 13.5f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setOnClickListener {
+                    if (!isProViewer) {
+                        viewerDialog.dismiss()
+                        showVpnProDialog()
+                        return@setOnClickListener
+                    }
+                    val prevRev = revisions.first()
+                    val prevTs = android.text.format.DateFormat.format("MMM d, h:mm a", prevRev.capturedAt)
+                    val curTs = android.text.format.DateFormat.format("MMM d, h:mm a", snap.updatedAt)
+                    val storeInst = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                    val diffSummary = storeInst.computeCompactTextDiff(prevRev.cleanText, snap.cleanText)
+                    MaterialAlertDialogBuilder(this@MediaHubActivity)
+                        .setTitle("Page Changes (${revisions.size} saved revision${if (revisions.size == 1) "" else "s"})")
+                        .setMessage("Comparing $prevTs -> $curTs\n\n$diffSummary")
+                        .setPositiveButton("Explain with Oryn AI") { _, _ ->
+                            viewerDialog.dismiss()
+                            launchFokkAiWithCustomContext(
+                                title = "${snap.title} · Revision Diff",
+                                url = "epoch://diff/${snap.id}",
+                                domain = snap.domain,
+                                contextText = "PAGE: ${snap.title} (${snap.url})\nPRIOR REVISION ($prevTs):\n${prevRev.cleanText.take(3500)}\n\nCURRENT REVISION ($curTs):\n${snap.cleanText.take(3500)}\n\nTEXT DIFF:\n$diffSummary",
+                                autoAskPrompt = "Compare the two revisions of \"${snap.title}\" and summarize what was added, updated, or removed."
+                            )
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            }
+            btnRow.addView(btnDiff)
+        }
         btnRow.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 0, 1f)
         })
@@ -16420,6 +16712,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val explicitSummary = json.optString("executiveSummary", json.optString("summary", "")).trim()
             val activeUrl = json.optString("url", activeWebView?.url.orEmpty())
             val postUrl = json.optString("postUrl", "").trim()
+            val autoAskPrompt = json.optString("autoAskPrompt", "").trim()
             val extractedContext = json.optString("extractedContext", "").trim()
             if (extractedContext.isNotBlank() && !isHomePageUrl(activeUrl)) {
                 lastAiPageContext = FokkAiEngine.cleanDropCaps(extractedContext).take(10000)
@@ -18687,7 +18980,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         .trim()
                 )
 
-                val cleanCopyAndSpeechText = cleanAnswerText.replace(Regex("""\s*\[\d+]"""), "").replace(Regex("""[ \t]{2,}"""), " ").trim()
+                val cleanCopyAndSpeechText = cleanAnswerText
+                    .replace(Regex("""\\([*_\[\]#~`])"""), "$1")
+                    .replace(Regex("""\s*\[\d+]"""), "")
+                    .replace(Regex("""[ \t]{2,}"""), " ")
+                    .trim()
 
                 var splitTopMarkdown: String? = null
                 var splitBotMarkdown: String? = null
@@ -18786,8 +19083,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     cleanIntentQuestion,
                     cleanAnswerText.replace(Regex("""\[[^\]]*]"""), " ").take(140)
                 ).filter { it.isNotBlank() }.joinToString(" ").trim()
+                val lowValueGraphicDomains = setOf(
+                    "songsense.io", "explainsong.com", "tuneinsights.com", "meaningof.io",
+                    "oldtimemusic.com", "songtell.com", "azlyrics.com", "lyrics.com",
+                    "songmeanings.com", "lyricfind.com", "musixmatch.com"
+                )
                 val filteredImgSources = allSources.filter { src ->
                     if (src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)) return@filter false
+                    val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                    if (lowValueGraphicDomains.any { d -> domLow == d || domLow.endsWith(".$d") }) return@filter false
                     if (!FokkSearchAggregator.isCandidateRelevantToQuery(imgRelevanceAnchor, src.title, src.snippet, src.sourceType)) {
                         return@filter false
                     }
@@ -20053,11 +20357,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     !Regex("""\b(other\s+(?:songs?|hits?|tracks?)|more\s+(?:songs?|hits?|tracks?)|all\s+songs?|discography|tracklist|playlist|top\s+\d+|best\s+songs?)\b""").containsMatchIn(qMetaLower)
 
                 val answerNamedArtistAll = listOfNotNull(
-                    Regex("""\b(?:performed|sung|recorded|vocals?|written|produced|released|ballad|song|track|single)\s+by\s+(\p{Lu}[\p{L}0-9'’&\-]{1,28}(?:\s+(?:[\p{L}0-9'’&\-]{1,24})){0,2})""")
-                        .find(cleanAnswerText.take(1800))?.groupValues?.get(1),
+                    Regex("""(?im)^[•*\-▸‣]?\s*\*{0,2}(?:artist|band|singer|performer|group)s?\*{0,2}\s*(?::|—|–)\s*([^|\n(\[]+)""")
+                        .find(cleanAnswerText.take(2200))?.groupValues?.get(1),
                     Regex("""(?im)^\|\s*\*{0,2}artists?\*{0,2}\s*\|\s*([^|\n(\[]+)""")
-                        .find(cleanAnswerText.take(2000))?.groupValues?.get(1)
-                ).firstOrNull()?.replace(Regex("""\[\d+]"""), "")?.trim()?.trimEnd(',', '.', ';').orEmpty()
+                        .find(cleanAnswerText.take(2200))?.groupValues?.get(1),
+                    Regex("""\b(?:performed|sung|recorded|vocals?|written|produced|released|ballad|song|track|single)\s+by\s+(\*?[\p{Lu}][\p{L}0-9'’&*\-]{1,28}(?:\s+(?:[\p{L}0-9'’&\-]{1,24})){0,2})""")
+                        .find(cleanAnswerText.replace("\\*", "*").take(1800))?.groupValues?.get(1)
+                ).firstOrNull()
+                    ?.replace("\\*", "*")
+                    ?.replace(Regex("""\[\d+]"""), "")
+                    ?.trim()
+                    ?.trimEnd(',', '.', ';')
+                    ?.takeIf { !it.equals("unknown", true) && !it.equals("various artists", true) }
+                    .orEmpty()
                 val titleSegments = title
                     .replace(Regex("""\s*(?:[-–|]|/)\s*(?:YouTube|Spotify|SoundCloud)\s*$""", RegexOption.IGNORE_CASE), "")
                     .split(Regex("""\s*(?:•|\|+|\s[-–—]\s)\s*"""))
@@ -22203,7 +22515,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // General, structural page-referential intent routing (non-hardcoded)
-                val isInternalOrHomePage = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
+                val isEpochDiagnosticUrl = activeUrl.startsWith("epoch://pulse") || activeUrl.startsWith("epoch://diff") || activeUrl.startsWith("epoch://monitor")
+                val isInternalOrHomePage = !isEpochDiagnosticUrl && (isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true))
                 val qLower = cleanQuery.lowercase(Locale.ROOT)
                 val isPureSummaryRequest = Regex(
                     """\b(?:summarize|summary|tldr|tl;dr|takeaways?|key\s+points?|main\s+point|bullet\s+points?|action\s+items?|deadlines?|next\s+steps?|extract)\b"""
@@ -22252,12 +22565,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     (isShortFollowUpPattern ||
                         (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4) ||
                         (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|old\s+man|guy|man|woman|girl|boy|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
-                val isDefinitePageQuery = !isInternalOrHomePage && (
+                val isDefinitePageQuery = isEpochDiagnosticUrl || (!isInternalOrHomePage && (
                     isPureSummaryRequest ||
                     hasAnyPageDeixis ||
                     sharesSpecificPageEntity ||
                     isShortEntitylessPageFollowUp
-                )
+                ))
                 val isReferentialQuery = isDefinitePageQuery
 
                 // Multimodal vision & document text extraction (downscale large screenshots so API payloads stay fast & reliable)
@@ -23003,7 +23316,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         else -> searchQuery
                     }
-                    val sources = if (clarificationAnswer.isNotBlank() || isPureReasoningOrCreative || isPureOcrImageQuery) {
+                    val sources = if (clarificationAnswer.isNotBlank() || isPureReasoningOrCreative || isPureOcrImageQuery || activeUrl.startsWith("epoch://")) {
                         emptyList()
                     } else if (effectiveSearchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
@@ -23030,6 +23343,26 @@ open class MediaHubActivity : AppCompatActivity() {
                             "Creator / Artist identified from active page: $expandedCreatorName (Page title: $cleanPageTopic)\nINSTRUCTION: Answer the user's request for MORE works/songs by $expandedCreatorName using LIVE WEB SOURCES and verified Apple Music / Wikipedia catalog data—do NOT restrict the answer to only the single video on the current page."
                         else -> enrichedPageCtx
                     }
+                    // Pro Feature: "Ask My Memory" — automatically enrich Oryn AI with relevant Epoch snapshots
+                    val isProActive = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
+                    val hasMemoryRecallCue = activeUrl.startsWith("epoch://memory") ||
+                        Regex("""\b(?:my\s+(?:memory|history|saved|snapshots?|epoch|notes?|reading)|read\s+(?:earlier|yesterday|last\s+week|before)|earlier\s+(?:page|article)|previously\s+(?:read|viewed|saved)|compare\s+(?:with|to)\s+(?:what|earlier)|from\s+epoch)\b""")
+                            .containsMatchIn(qLower)
+                    val epochMemoryContext = if (isProActive && !isEpochDiagnosticUrl &&
+                        (hasMemoryRecallCue || (isInternalOrHomePage && !isPureReasoningOrCreative && remainingMeaningfulWords.isNotEmpty()))
+                    ) {
+                        runCatching {
+                            com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                                .searchSnapshotsForMemory(cleanQuery, limit = 3)
+                                .filter { it.url != activeUrl }
+                                .take(3)
+                                .joinToString("\n\n") { snapItem ->
+                                    val savedDate = android.text.format.DateFormat.format("MMM d, yyyy", snapItem.updatedAt)
+                                    "MEMORY SNAPSHOT: ${snapItem.title} (${snapItem.domain}, saved $savedDate)\nURL: ${snapItem.url}\nEXCERPT:\n${snapItem.cleanText.take(1400)}"
+                                }
+                        }.getOrDefault("")
+                    } else ""
+
                     var hasReceivedStreamChunk = false
                     var lastStreamUiUpdateMs = 0L
                     var liveStreamTv: TextView? = null
@@ -23047,6 +23380,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         pageUrl = if (attachPage) activeUrl else "",
                         conversationHistory = historySnapshot,
                         attachedImageBase64 = base64Img,
+                        epochMemoryContext = epochMemoryContext,
                         onPartialText = { partial ->
                             val nowMs = System.currentTimeMillis()
                             if (nowMs - lastStreamUiUpdateMs >= 65L) {
@@ -23227,6 +23561,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             askAiQuestionFunc = { q -> askAiQuestion(q) }
+            if (autoAskPrompt.isNotBlank()) {
+                sheetBinding.root.post {
+                    if (sheetDialog.isShowing) {
+                        askAiQuestion(autoAskPrompt)
+                    }
+                }
+            }
 
             // Thin bar that keeps the current question visible on long answers
             val stickyQuestionBar = sheetBinding.textAiStickyQuestion
@@ -23787,7 +24128,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showAiQuotaExceededDialog() {
         AlertDialog.Builder(this)
             .setTitle("Oryn AI Free Tier Limit")
-            .setMessage("You have reached your 5 free AI queries for today. Upgrade to ondwave Pro for unlimited real-time DOM analysis, truth audits, and conversational AI, or add your own Google Gemini, Groq, or OpenRouter API key.")
+            .setMessage("You have reached your 5 free AI queries for today. Upgrade to ondwave Pro for 150 Oryn AI queries/day, Ask My Memory across saved Epoch snapshots, AI monitor diffs, and Pulse privacy audits — or add your own Gemini, Groq, or OpenRouter API key.")
             .setPositiveButton("Upgrade to Pro") { _, _ ->
                 showVpnProDialog()
             }
@@ -24237,6 +24578,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val code = m.groupValues[1].replace("\n", "<br>")
                 "<br><tt><font color=\"$codeColor\">$code</font></tt><br>"
             }
+            .replace("\\*", "&#42;")
+            .replace("\\_", "&#95;")
+            .replace("\\[", "&#91;")
+            .replace("\\]", "&#93;")
+            .replace(Regex("""\\(?=[#~`|>\-])"""), "")
             .replace(Regex("""(?m)^-{3,}\s*$"""), "")
             // Tag headings cleanly with sentinel tokens so we can apply crisp RelativeSizeSpan scales after Html.fromHtml
             .replace(Regex("""(?m)^#{4,6}\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
@@ -24381,7 +24727,10 @@ open class MediaHubActivity : AppCompatActivity() {
             return t.split("|").map { it.trim() }
         }
 
-        fun addToTarget(v: View) {
+        var activeCalloutGroupCard: LinearLayout? = null
+
+        fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
+            if (!isCalloutGroup) activeCalloutGroupCard = null
             target.addView(v)
         }
 
@@ -24425,44 +24774,77 @@ open class MediaHubActivity : AppCompatActivity() {
             proseBuffer.clear()
             if (blockText.isBlank()) return
 
-            // Semantic callout card (only when preceded by non-visual text; never back-to-back with another visual).
+            // Unified Semantic Callout Card: groups consecutive callouts (Confirmed / Missing Context / Pros / Cons)
+            // cleanly inside one card so styling never alternates between boxed and plain.
             // Bottom Line and Verdict read as plain prose so answers never get a repeated verdict card.
             val calloutMatch = Regex(
                 """^(?:[•*\-]\s+)?\*{0,2}(Rumou?r|Claim|Fact [Cc]heck|Confidence|Confirmed|Verified|Refuted|Debunked|Missing Context|Unverified|Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat|Pros|Cons|The Catch|Catch)\*{0,2}\s*:\s*(.+)$""",
                 setOf(RegexOption.DOT_MATCHES_ALL)
             ).find(blockText)
-            if (calloutMatch != null && hasTextSinceLastVisual && !blockText.contains("\n•") && !blockText.contains("\n- ")) {
+            if (calloutMatch != null && (activeCalloutGroupCard != null || hasTextSinceLastVisual) && !blockText.contains("\n•") && !blockText.contains("\n- ")) {
                 val labelRaw = calloutMatch.groupValues[1].trim()
                 val labelLow = labelRaw.lowercase(Locale.ROOT)
-                val (bgHex, strokeHex) = when {
+                val (bgHex, strokeHex, dotHex) = when {
                     labelLow in setOf("confirmed", "verified", "strengths", "case for", "pros") ->
-                        (if (isLight) "#ECFDF5" else "#0D241C") to (if (isLight) "#A7F3D0" else "#1E4D3B")
+                        Triple(if (isLight) "#ECFDF5" else "#0D241C", if (isLight) "#A7F3D0" else "#1E4D3B", if (isLight) "#059669" else "#34D399")
                     labelLow in setOf("refuted", "debunked", "watch out") ->
-                        (if (isLight) "#FEF2F2" else "#261317") to (if (isLight) "#FECACA" else "#5C2229")
+                        Triple(if (isLight) "#FEF2F2" else "#261317", if (isLight) "#FECACA" else "#5C2229", if (isLight) "#DC2626" else "#F87171")
                     labelLow in setOf("missing context", "unverified", "trade-offs", "case against", "cons", "the catch", "catch", "caveat", "rumour", "rumor") ->
-                        (if (isLight) "#FFFBEB" else "#241D0E") to (if (isLight) "#FDE68A" else "#54411C")
+                        Triple(if (isLight) "#FFFBEB" else "#241D0E", if (isLight) "#FDE68A" else "#54411C", if (isLight) "#D97706" else "#FBBF24")
                     else ->
-                        (if (isLight) "#EEF2FF" else "#131C31") to (if (isLight) "#C7D2FE" else "#283655")
+                        Triple(if (isLight) "#EEF2FF" else "#131C31", if (isLight) "#C7D2FE" else "#283655", if (isLight) "#4F46E5" else "#818CF8")
                 }
                 val bodyPart = "**$labelRaw:** ${calloutMatch.groupValues[2].trim()}"
-                val calloutCard = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 14 * density
-                        setColor(Color.parseColor(bgHex))
-                        setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
-                    }
-                    setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (4 * density).toInt()
-                        bottomMargin = (10 * density).toInt()
-                    }
+                val itemRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.TOP
+                    setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                 }
-                calloutCard.addView(makeStyledTv(renderSpanned(bodyPart), 13.8f))
-                addToTarget(calloutCard)
+                itemRow.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams((7 * density).toInt(), (7 * density).toInt()).apply {
+                        topMargin = (6 * density).toInt()
+                        marginEnd = (9 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(dotHex))
+                    }
+                })
+                itemRow.addView(makeStyledTv(renderSpanned(bodyPart), 13.7f).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+
+                val existingGroup = activeCalloutGroupCard
+                if (existingGroup != null) {
+                    existingGroup.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                            topMargin = (5 * density).toInt()
+                            bottomMargin = (5 * density).toInt()
+                        }
+                        setBackgroundColor(borderCol)
+                    })
+                    existingGroup.addView(itemRow)
+                } else {
+                    val calloutCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 14 * density
+                            setColor(Color.parseColor(bgHex))
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+                        }
+                        setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = (4 * density).toInt()
+                            bottomMargin = (10 * density).toInt()
+                        }
+                    }
+                    calloutCard.addView(itemRow)
+                    activeCalloutGroupCard = calloutCard
+                    addToTarget(calloutCard, isCalloutGroup = true)
+                }
                 isFirstParagraphPending = false
                 hasTextSinceLastVisual = false
                 pendingSpecialSection = ""
@@ -24691,108 +25073,147 @@ open class MediaHubActivity : AppCompatActivity() {
                     idx++
                 }
                 if (rows.isNotEmpty()) {
-                    // Render every table inside a touch-friendly HorizontalScrollView so headings and data columns
-                    // stay cleanly on a single line (no downward word breaks like "Sou\nrce") and glide smoothly right.
-                    val hPadPx = (10 * density).toInt()
-                    val tableHolder = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            topMargin = (6 * density).toInt()
-                            bottomMargin = (14 * density).toInt()
-                        }
-                    }
-                    val tbl = android.widget.TableLayout(this@MediaHubActivity).apply {
-                        isStretchAllColumns = true
-                        isShrinkAllColumns = false
-                        layoutParams = android.widget.FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        )
-                    }
-                    val hRow = android.widget.TableRow(this@MediaHubActivity)
-                    headers.forEachIndexed { hIdx, hText ->
-                        val cleanH = hText.replace(Regex("""\*\*"""), "").trim()
-                        hRow.addView(TextView(this@MediaHubActivity).apply {
-                            text = cleanH
-                            textSize = 12f
-                            setTypeface(null, Typeface.BOLD)
-                            setTextColor(titleCol)
-                            setSingleLine(true)
-                            maxLines = 1
-                            ellipsize = null
-                            val startPad = if (hIdx == 0) 2 else hPadPx
-                            setPadding(startPad, (8 * density).toInt(), hPadPx, (9 * density).toInt())
-                        })
-                    }
-                    tbl.addView(hRow)
-                    val headerUnderline = View(this@MediaHubActivity).apply {
-                        layoutParams = android.widget.TableLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            (1.5f * density).toInt().coerceAtLeast(1)
-                        )
-                        setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
-                    }
-                    tbl.addView(headerUnderline)
-                    rows.forEach { rCells ->
-                        val tr = android.widget.TableRow(this@MediaHubActivity)
-                        for (cIdx in headers.indices) {
-                            val cellRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
-                            val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
-                            val keepSingleLine = plainCellLen <= 46
-                            val startPad = if (cIdx == 0) 2 else hPadPx
-                            tr.addView(makeStyledTv(renderSpanned(cellRaw), 13.2f, isBold = (cIdx == 0)).apply {
-                                if (keepSingleLine) {
-                                    setSingleLine(true)
-                                    maxLines = 1
-                                } else {
-                                    setLineSpacing(3 * density, 1.08f)
-                                    maxLines = 3
-                                    maxWidth = (280 * density).toInt()
+                    if (!hasTextSinceLastVisual && headers.size <= 2) {
+                        // Guard against back-to-back Quote/Callout -> Table: render cleanly as scannable key-value text rows
+                        rows.forEach { rCells ->
+                            val c0 = rCells.getOrElse(0) { "" }.replace("**", "").trim()
+                            val c1 = rCells.getOrElse(1) { "" }.trim()
+                            val lineMd = if (c0.isNotBlank() && c1.isNotBlank()) "**$c0** — $c1" else c0.ifBlank { c1 }
+                            if (lineMd.isNotBlank()) {
+                                val kvRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.TOP
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = (5 * density).toInt() }
                                 }
-                                setPadding(startPad, (10 * density).toInt(), hPadPx, (10 * density).toInt())
+                                kvRow.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams((4.5f * density).toInt().coerceAtLeast(3), (4.5f * density).toInt().coerceAtLeast(3)).apply {
+                                        topMargin = (7 * density).toInt()
+                                        marginStart = (3 * density).toInt()
+                                        marginEnd = (9 * density).toInt()
+                                    }
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                                        setColor(mutedCol)
+                                    }
+                                })
+                                kvRow.addView(makeStyledTv(renderSpanned(lineMd), 13.7f).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                })
+                                addToTarget(kvRow)
+                            }
+                        }
+                        hasTextSinceLastVisual = true
+                    } else {
+                        // Render every table inside a touch-friendly HorizontalScrollView; bound 2-col widths so portrait screens don't clip Col 2.
+                        val hPadPx = (10 * density).toInt()
+                        val isTwoCol = headers.size <= 2
+                        val tableHolder = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (6 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
+                            }
+                        }
+                        val tbl = android.widget.TableLayout(this@MediaHubActivity).apply {
+                            isStretchAllColumns = true
+                            isShrinkAllColumns = isTwoCol
+                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                if (isTwoCol) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            )
+                        }
+                        val hRow = android.widget.TableRow(this@MediaHubActivity)
+                        headers.forEachIndexed { hIdx, hText ->
+                            val cleanH = hText.replace(Regex("""\*\*"""), "").trim()
+                            hRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = cleanH
+                                textSize = 12f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(titleCol)
+                                setSingleLine(true)
+                                maxLines = 1
+                                ellipsize = android.text.TextUtils.TruncateAt.END
+                                val startPad = if (hIdx == 0) 2 else hPadPx
+                                setPadding(startPad, (8 * density).toInt(), hPadPx, (9 * density).toInt())
                             })
                         }
-                        tbl.addView(tr)
-                        val divider = View(this@MediaHubActivity).apply {
-                            layoutParams = android.widget.TableLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-                            setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                        tbl.addView(hRow)
+                        val headerUnderline = View(this@MediaHubActivity).apply {
+                            layoutParams = android.widget.TableLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (1.5f * density).toInt().coerceAtLeast(1)
+                            )
+                            setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
                         }
-                        tbl.addView(divider)
-                    }
-                    val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                        isFillViewport = true
-                        isHorizontalScrollBarEnabled = false
-                        overScrollMode = View.OVER_SCROLL_NEVER
-                        isNestedScrollingEnabled = true
-                        var dragStartX = 0f
-                        var dragStartY = 0f
-                        setOnTouchListener { v, ev ->
-                            when (ev.actionMasked) {
-                                android.view.MotionEvent.ACTION_DOWN -> {
-                                    dragStartX = ev.x
-                                    dragStartY = ev.y
-                                    v.parent?.requestDisallowInterceptTouchEvent(true)
-                                }
-                                android.view.MotionEvent.ACTION_MOVE -> {
-                                    val dx = kotlin.math.abs(ev.x - dragStartX)
-                                    val dy = kotlin.math.abs(ev.y - dragStartY)
-                                    v.parent?.requestDisallowInterceptTouchEvent(dx >= dy * 0.55f || dx > 6f)
-                                }
-                                android.view.MotionEvent.ACTION_UP,
-                                android.view.MotionEvent.ACTION_CANCEL -> {
-                                    v.parent?.requestDisallowInterceptTouchEvent(false)
-                                }
+                        tbl.addView(headerUnderline)
+                        rows.forEach { rCells ->
+                            val tr = android.widget.TableRow(this@MediaHubActivity)
+                            for (cIdx in headers.indices) {
+                                val cellRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
+                                val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
+                                val keepSingleLine = if (isTwoCol) plainCellLen <= 18 else plainCellLen <= 34
+                                val startPad = if (cIdx == 0) 2 else hPadPx
+                                tr.addView(makeStyledTv(renderSpanned(cellRaw), 13.2f, isBold = (cIdx == 0)).apply {
+                                    if (keepSingleLine) {
+                                        setSingleLine(true)
+                                        maxLines = 1
+                                    } else {
+                                        setLineSpacing(2.5f * density, 1.08f)
+                                        maxLines = 4
+                                        maxWidth = if (isTwoCol) {
+                                            ((if (cIdx == 0) 148 else 188) * density).toInt()
+                                        } else {
+                                            (240 * density).toInt()
+                                        }
+                                    }
+                                    setPadding(startPad, (9 * density).toInt(), hPadPx, (9 * density).toInt())
+                                })
                             }
-                            false
+                            tbl.addView(tr)
+                            val divider = View(this@MediaHubActivity).apply {
+                                layoutParams = android.widget.TableLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            }
+                            tbl.addView(divider)
                         }
+                        val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                            isFillViewport = true
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                            isNestedScrollingEnabled = true
+                            var dragStartX = 0f
+                            var dragStartY = 0f
+                            setOnTouchListener { v, ev ->
+                                when (ev.actionMasked) {
+                                    android.view.MotionEvent.ACTION_DOWN -> {
+                                        dragStartX = ev.x
+                                        dragStartY = ev.y
+                                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                                    }
+                                    android.view.MotionEvent.ACTION_MOVE -> {
+                                        val dx = kotlin.math.abs(ev.x - dragStartX)
+                                        val dy = kotlin.math.abs(ev.y - dragStartY)
+                                        v.parent?.requestDisallowInterceptTouchEvent(dx >= dy * 0.55f || dx > 6f)
+                                    }
+                                    android.view.MotionEvent.ACTION_UP,
+                                    android.view.MotionEvent.ACTION_CANCEL -> {
+                                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                                    }
+                                }
+                                false
+                            }
+                        }
+                        hScroll.addView(tbl)
+                        tableHolder.addView(hScroll)
+                        addToTarget(tableHolder)
+                        hasTextSinceLastVisual = false
                     }
-                    hScroll.addView(tbl)
-                    tableHolder.addView(hScroll)
-                    addToTarget(tableHolder)
-                    hasTextSinceLastVisual = false
                 }
                 continue
             }

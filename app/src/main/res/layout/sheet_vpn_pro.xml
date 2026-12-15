@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Expanded page monitors (1h background checks), saved snapshots with Ask Oryn AI, and live 3rd-party tracker muting."
+                    android:text="Up to 25 live page monitors (1h checks), revision diff alerts, 500 offline snapshots with Ask My Memory AI, and Pulse privacy audits + tracker kill."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -334,7 +334,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Live claim verification, bias auditing, and priority AI research across any webpage."
+                    android:text="150 queries/day with Epoch Memory recall, visual/video scene understanding, live fact-checking, and Pulse tracker audits across 2 devices."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>

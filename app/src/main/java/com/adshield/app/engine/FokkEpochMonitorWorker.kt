@@ -78,9 +78,10 @@ class FokkEpochMonitorWorker(
                 }.getOrNull() ?: continue
 
                 for (mon in group) {
-                    val newText = runCatching {
+                    val primaryText = runCatching {
                         doc.selectFirst(mon.selector)?.text()?.trim().orEmpty()
                     }.getOrDefault("")
+                    val newText = primaryText.ifBlank { extractFallbackPriceOrMeta(doc, mon) }
                     if (newText.isNotBlank() && store.updateMonitorValue(mon.id, newText)) {
                         changedTotal++
                         if (notifyOnChange) {
@@ -90,6 +91,35 @@ class FokkEpochMonitorWorker(
                 }
             }
             changedTotal
+        }
+
+        private fun extractFallbackPriceOrMeta(doc: org.jsoup.nodes.Document, mon: EpochMonitor): String {
+            val looksNumericOrPrice = Regex("""[\$€£₹¥]|\d""").containsMatchIn(mon.baselineValue)
+            if (!looksNumericOrPrice) return ""
+            // Structured commerce / SSR price metadata fallback when dynamic SPA class selectors shift
+            val metaAmount = doc.selectFirst("meta[property='product:price:amount'], meta[property='og:price:amount'], meta[name='twitter:data1']")
+                ?.attr("content")?.trim().orEmpty()
+            val metaCurrency = doc.selectFirst("meta[property='product:price:currency'], meta[property='og:price:currency']")
+                ?.attr("content")?.trim().orEmpty()
+            if (metaAmount.isNotBlank() && metaAmount.any { it.isDigit() }) {
+                return if (metaCurrency.isNotBlank() && !metaAmount.contains(metaCurrency, true)) "$metaCurrency $metaAmount" else metaAmount
+            }
+            val domPrice = doc.selectFirst(".a-price .a-offscreen, [data-testid*='price' i], [itemprop='price']")
+                ?.let { el -> el.attr("content").ifBlank { el.text() } }
+                ?.trim().orEmpty()
+            if (domPrice.isNotBlank() && domPrice.length <= 48 && domPrice.any { it.isDigit() }) {
+                return domPrice
+            }
+            // JSON-LD Product offers price fallback
+            for (script in doc.select("script[type='application/ld+json']")) {
+                val raw = script.data()
+                val m = Regex(""""price"\s*:\s*"?([0-9]+(?:\.[0-9]{1,2})?)"?""").find(raw)
+                if (m != null) {
+                    val cur = Regex(""""priceCurrency"\s*:\s*"([A-Z]{3})"""").find(raw)?.groupValues?.getOrNull(1).orEmpty()
+                    return if (cur.isNotBlank()) "$cur ${m.groupValues[1]}" else m.groupValues[1]
+                }
+            }
+            return ""
         }
 
         private fun postChangeNotification(context: Context, mon: EpochMonitor, newValue: String) {

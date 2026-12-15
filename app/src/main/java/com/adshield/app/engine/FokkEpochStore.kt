@@ -37,6 +37,22 @@ data class EpochMonitor(
     val createdAt: Long
 )
 
+data class EpochMonitorHistoryEntry(
+    val id: Long,
+    val monitorId: Long,
+    val value: String,
+    val recordedAt: Long
+)
+
+data class EpochSnapshotRevision(
+    val id: Long,
+    val url: String,
+    val title: String,
+    val cleanText: String,
+    val contentHash: String,
+    val capturedAt: Long
+)
+
 /**
  * Local-first storage for Fokk Epoch:
  *  - Offline clean-text page snapshots with full-text search
@@ -88,7 +104,36 @@ class FokkEpochStore private constructor(context: Context) :
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_epoch_mon_created ON epoch_monitors(created_at DESC)")
 
+        ensureHistoryAndRevisionTables(db)
         createFtsTable(db)
+    }
+
+    private fun ensureHistoryAndRevisionTables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS epoch_monitor_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                monitor_id INTEGER NOT NULL,
+                value TEXT NOT NULL,
+                recorded_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_epoch_mon_hist ON epoch_monitor_history(monitor_id, recorded_at DESC)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS epoch_snapshot_revisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_url TEXT NOT NULL,
+                title TEXT NOT NULL,
+                clean_text TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                captured_at INTEGER NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_epoch_snap_rev ON epoch_snapshot_revisions(snapshot_url, captured_at DESC)")
     }
 
     private fun createFtsTable(db: SQLiteDatabase) {
@@ -113,6 +158,9 @@ class FokkEpochStore private constructor(context: Context) :
         super.onOpen(db)
         runCatching {
             db.execSQL("ALTER TABLE epoch_snapshots ADD COLUMN image_urls TEXT NOT NULL DEFAULT ''")
+        }
+        runCatching {
+            ensureHistoryAndRevisionTables(db)
         }
     }
 
@@ -161,6 +209,41 @@ class FokkEpochStore private constructor(context: Context) :
             }
             val rowId: Long
             if (existingId != null) {
+                var prevTitle = ""
+                var prevText = ""
+                var prevHash = ""
+                var prevUpdatedAt = 0L
+                db.rawQuery(
+                    "SELECT title, clean_text, content_hash, updated_at FROM epoch_snapshots WHERE id = ?",
+                    arrayOf(existingId.toString())
+                ).use { prevCursor ->
+                    if (prevCursor.moveToFirst()) {
+                        prevTitle = prevCursor.getString(0)
+                        prevText = prevCursor.getString(1)
+                        prevHash = prevCursor.getString(2)
+                        prevUpdatedAt = prevCursor.getLong(3)
+                    }
+                }
+                if (prevHash.isNotBlank() && prevHash != hash && prevText.length >= 120) {
+                    val revCv = ContentValues().apply {
+                        put("snapshot_url", url)
+                        put("title", prevTitle)
+                        put("clean_text", prevText)
+                        put("content_hash", prevHash)
+                        put("captured_at", prevUpdatedAt.takeIf { it > 0L } ?: now)
+                    }
+                    db.insert("epoch_snapshot_revisions", null, revCv)
+                    val maxRevs = if (isPro) PRO_REVISION_LIMIT else FREE_REVISION_LIMIT
+                    db.execSQL(
+                        """
+                        DELETE FROM epoch_snapshot_revisions
+                        WHERE snapshot_url = ? AND id NOT IN (
+                            SELECT id FROM epoch_snapshot_revisions WHERE snapshot_url = ? ORDER BY captured_at DESC LIMIT ?
+                        )
+                        """.trimIndent(),
+                        arrayOf(url, url, maxRevs.toString())
+                    )
+                }
                 db.update("epoch_snapshots", cv, "id = ?", arrayOf(existingId.toString()))
                 rowId = existingId
             } else {
@@ -245,10 +328,139 @@ class FokkEpochStore private constructor(context: Context) :
 
     fun deleteSnapshot(id: Long) {
         val db = writableDatabase
+        var snapUrl = ""
+        db.rawQuery("SELECT url FROM epoch_snapshots WHERE id = ?", arrayOf(id.toString())).use { c ->
+            if (c.moveToFirst()) snapUrl = c.getString(0)
+        }
         db.delete("epoch_snapshots", "id = ?", arrayOf(id.toString()))
+        if (snapUrl.isNotBlank()) {
+            db.delete("epoch_snapshot_revisions", "snapshot_url = ?", arrayOf(snapUrl))
+        }
         if (ftsEnabled) {
             runCatching { db.execSQL("DELETE FROM $ftsTableName WHERE rowid = ?", arrayOf(id)) }
         }
+    }
+
+    /**
+     * Natural-language search across Epoch offline snapshots for Oryn AI "Ask My Memory".
+     * Splits user queries into key concepts with OR matching and scores relevance + recency.
+     */
+    fun searchSnapshotsForMemory(query: String, limit: Int = 3): List<EpochSnapshot> {
+        val metaNoise = setOf(
+            "memory", "epoch", "ondwave", "fokk", "earlier", "before", "yesterday", "last",
+            "week", "today", "saved", "snapshot", "snapshots", "read", "viewed", "article",
+            "page", "pages", "compare", "between", "about", "what", "which", "when", "where",
+            "tell", "show", "find", "remind", "previous", "previously", "remember", "did",
+            "have", "that", "this", "from", "with", "into", "were", "notes"
+        )
+        val tokens = query.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && !metaNoise.contains(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
+            .distinct()
+            .take(6)
+
+        if (tokens.isEmpty()) return listSnapshots(limit)
+
+        val candidates = mutableMapOf<Long, EpochSnapshot>()
+        val db = readableDatabase
+        if (ftsEnabled) {
+            val orExpr = tokens.joinToString(" OR ") { "$it*" }
+            runCatching {
+                db.rawQuery(
+                    """
+                    SELECT s.id, s.url, s.domain, s.title, s.clean_text, s.word_count, s.content_hash, s.captured_at, s.updated_at, COALESCE(s.image_urls, '')
+                    FROM epoch_snapshots s
+                    JOIN $ftsTableName f ON s.id = f.rowid
+                    WHERE $ftsTableName MATCH ?
+                    ORDER BY s.updated_at DESC
+                    LIMIT ?
+                    """.trimIndent(),
+                    arrayOf(orExpr, (limit * 4).coerceAtLeast(12).toString())
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val s = readSnapshotCursor(c)
+                        candidates[s.id] = s
+                    }
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            for (tok in tokens.take(4)) {
+                val like = "%$tok%"
+                db.rawQuery(
+                    "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at, COALESCE(image_urls, '') FROM epoch_snapshots WHERE title LIKE ? OR domain LIKE ? OR clean_text LIKE ? ORDER BY updated_at DESC LIMIT ?",
+                    arrayOf(like, like, like, "10")
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val s = readSnapshotCursor(c)
+                        candidates[s.id] = s
+                    }
+                }
+            }
+        }
+        return candidates.values
+            .sortedWith(
+                compareByDescending<EpochSnapshot> { snap ->
+                    val titleLow = "${snap.title} ${snap.domain}".lowercase(Locale.ROOT)
+                    val bodyLow = snap.cleanText.take(4000).lowercase(Locale.ROOT)
+                    tokens.sumOf { tok ->
+                        (if (titleLow.contains(tok)) 3 else 0) + (if (bodyLow.contains(tok)) 1 else 0)
+                    }
+                }.thenByDescending { it.updatedAt }
+            )
+            .take(limit)
+    }
+
+    fun getSnapshotRevisions(url: String, limit: Int = 5): List<EpochSnapshotRevision> {
+        val out = mutableListOf<EpochSnapshotRevision>()
+        readableDatabase.rawQuery(
+            "SELECT id, snapshot_url, title, clean_text, content_hash, captured_at FROM epoch_snapshot_revisions WHERE snapshot_url = ? ORDER BY captured_at DESC LIMIT ?",
+            arrayOf(url, limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    EpochSnapshotRevision(
+                        id = c.getLong(0),
+                        url = c.getString(1),
+                        title = c.getString(2),
+                        cleanText = c.getString(3),
+                        contentHash = c.getString(4),
+                        capturedAt = c.getLong(5)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun computeCompactTextDiff(oldText: String, newText: String): String {
+        fun chunks(raw: String): List<String> = raw
+            .replace("\r\n", "\n")
+            .split(Regex("""\n{2,}|(?<=[.!?])\s+"""))
+            .map { it.replace(Regex("""\s+"""), " ").trim() }
+            .filter { it.length >= 24 }
+            .distinct()
+
+        val oldList = chunks(oldText)
+        val newList = chunks(newText)
+        val oldSet = oldList.toHashSet()
+        val newSet = newList.toHashSet()
+        val removed = oldList.filter { it !in newSet }.take(6)
+        val added = newList.filter { it !in oldSet }.take(6)
+        if (removed.isEmpty() && added.isEmpty()) {
+            return "No material paragraph changes detected between revisions."
+        }
+        return buildString {
+            if (added.isNotEmpty()) {
+                append("Added / Updated:\n")
+                added.forEach { append("+ ").append(it.take(220)).append('\n') }
+            }
+            if (removed.isNotEmpty()) {
+                if (isNotEmpty()) append('\n')
+                append("Removed / Replaced:\n")
+                removed.forEach { append("- ").append(it.take(220)).append('\n') }
+            }
+        }.trim()
     }
 
     fun getSnapshotCount(): Int {
@@ -292,7 +504,15 @@ class FokkEpochStore private constructor(context: Context) :
             put("has_unread_change", 0)
             put("created_at", now)
         }
-        return writableDatabase.insert("epoch_monitors", null, cv)
+        val id = writableDatabase.insert("epoch_monitors", null, cv)
+        if (id > 0L && cleanVal.isNotBlank()) {
+            writableDatabase.insert("epoch_monitor_history", null, ContentValues().apply {
+                put("monitor_id", id)
+                put("value", cleanVal)
+                put("recorded_at", now)
+            })
+        }
+        return id
     }
 
     fun listMonitors(): List<EpochMonitor> {
@@ -344,7 +564,54 @@ class FokkEpochStore private constructor(context: Context) :
             }
         }
         db.update("epoch_monitors", cv, "id = ?", arrayOf(id.toString()))
+        if (changed) {
+            var histCount = 0
+            db.rawQuery("SELECT COUNT(*) FROM epoch_monitor_history WHERE monitor_id = ?", arrayOf(id.toString())).use { hc ->
+                if (hc.moveToFirst()) histCount = hc.getInt(0)
+            }
+            if (histCount == 0 && current.isNotBlank()) {
+                db.insert("epoch_monitor_history", null, ContentValues().apply {
+                    put("monitor_id", id)
+                    put("value", current)
+                    put("recorded_at", now - 1000L)
+                })
+            }
+            db.insert("epoch_monitor_history", null, ContentValues().apply {
+                put("monitor_id", id)
+                put("value", cleanNew)
+                put("recorded_at", now)
+            })
+            db.execSQL(
+                """
+                DELETE FROM epoch_monitor_history
+                WHERE monitor_id = ? AND id NOT IN (
+                    SELECT id FROM epoch_monitor_history WHERE monitor_id = ? ORDER BY recorded_at DESC LIMIT 25
+                )
+                """.trimIndent(),
+                arrayOf(id.toString(), id.toString())
+            )
+        }
         return changed
+    }
+
+    fun getMonitorHistory(monitorId: Long, limit: Int = 15): List<EpochMonitorHistoryEntry> {
+        val out = mutableListOf<EpochMonitorHistoryEntry>()
+        readableDatabase.rawQuery(
+            "SELECT id, monitor_id, value, recorded_at FROM epoch_monitor_history WHERE monitor_id = ? ORDER BY recorded_at DESC LIMIT ?",
+            arrayOf(monitorId.toString(), limit.toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(
+                    EpochMonitorHistoryEntry(
+                        id = c.getLong(0),
+                        monitorId = c.getLong(1),
+                        value = c.getString(2),
+                        recordedAt = c.getLong(3)
+                    )
+                )
+            }
+        }
+        return out
     }
 
     fun markMonitorRead(id: Long) {
@@ -353,7 +620,9 @@ class FokkEpochStore private constructor(context: Context) :
     }
 
     fun deleteMonitor(id: Long) {
-        writableDatabase.delete("epoch_monitors", "id = ?", arrayOf(id.toString()))
+        val db = writableDatabase
+        db.delete("epoch_monitors", "id = ?", arrayOf(id.toString()))
+        db.delete("epoch_monitor_history", "monitor_id = ?", arrayOf(id.toString()))
     }
 
     private fun pruneSnapshotsToLimit(db: SQLiteDatabase, maxRows: Int) {
@@ -411,11 +680,13 @@ class FokkEpochStore private constructor(context: Context) :
 
     companion object {
         private const val DB_NAME = "fokk_epoch.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         const val FREE_MONITOR_LIMIT = 3
         const val FREE_SNAPSHOT_LIMIT = 100
+        const val FREE_REVISION_LIMIT = 1
         const val PRO_MONITOR_LIMIT = 25
         const val PRO_SNAPSHOT_LIMIT = 500
+        const val PRO_REVISION_LIMIT = 5
 
         @Volatile
         private var instance: FokkEpochStore? = null

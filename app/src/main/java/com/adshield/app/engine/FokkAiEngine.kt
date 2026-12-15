@@ -241,10 +241,17 @@ object FokkAiEngine {
             }
         }
 
+        val needsEpistemicAuditLabels = isRelationshipQuery || isCurrentStatusQuery || rumourIndices.isNotEmpty() ||
+            Regex("""\b(fact[\s-]?check|verify|confirm|true\s+or\s+false|real\s+or\s+fake|claim|rumou?r|controvers(?:y|ial)|alleged|hoax)\b""").containsMatchIn(qLower)
+
         return buildString {
             append("\nPRE-GENERATION VERIFICATION BRIEF (Enforce strictly):\n")
             append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
-            append("- EPISTEMIC BOUNDARY (CRITICAL): Always distinguish clearly between: (1) Confirmed Fact (direct statement or multi-source Tier-1 corroboration), (2) Reported Claim (attribute outlet + publication date), and (3) Speculation / Rumour (explicitly label unconfirmed — NEVER convert a rumour into a confirmed fact).\n")
+            if (needsEpistemicAuditLabels) {
+                append("- EPISTEMIC BOUNDARY (CRITICAL): Always distinguish clearly between: (1) Confirmed Fact (direct statement or multi-source Tier-1 corroboration), (2) Reported Claim (attribute outlet + publication date), and (3) Speculation / Rumour (explicitly label unconfirmed — NEVER convert a rumour into a confirmed fact).\n")
+            } else {
+                append("- ACCURACY BOUNDARY: Ground every factual statement cleanly in the sources above without inventing unverified specifics or adding awkward 'Confirmed:' / 'Missing Context:' audit boxes.\n")
+            }
             if (rumourIndices.isNotEmpty()) {
                 append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by Tier-1 journalism.\n")
             }
@@ -627,19 +634,23 @@ object FokkAiEngine {
         s = s.replace("&nbsp;", " ")
         s = s.replace("&amp;", "&")
         s = s.replace("&quot;", "\"")
-        // Keep paired *italics* (like *Sarrainodu*) intact; only strip dangling unmatched single * on lines with odd * count
+        // Keep paired *italics* and escaped \* literals (like \*NSYNC) intact; only strip dangling unmatched single *
         s = s.replace(Regex("""(?<!\*)\*"([^"\n]{1,420}?)"\*(?!\*)"""), "*$1*")
         s = s.lines().joinToString("\n") { line ->
-            val masked = line.replace("**", "__FOKK_DBL__")
+            val masked = line
+                .replace("\\*", "__FOKK_ESC_STAR__")
+                .replace("**", "__FOKK_DBL__")
             val singleStarCount = masked.count { it == '*' }
-            if (singleStarCount % 2 == 1) {
+            val fixed = if (singleStarCount % 2 == 1) {
                 masked
                     .replace(Regex("""(?<![\s*])\*(?=\s|[.,;!?]|$)"""), "")
                     .let { m2 -> if (m2.count { it == '*' } % 2 == 1) m2.replace(Regex("""\*"""), "") else m2 }
-                    .replace("__FOKK_DBL__", "**")
             } else {
-                line
+                masked
             }
+            fixed
+                .replace("__FOKK_DBL__", "**")
+                .replace("__FOKK_ESC_STAR__", "\\*")
         }
         s = s.replace(Regex("""(?m)^\s*"{2,3}\s*$"""), "")
         s = s.replace("\"\"\"", "\"")
@@ -669,9 +680,73 @@ object FokkAiEngine {
         cleaned = cleaned.replace(Regex("""\n{3,}"""), "\n\n")
         // Drop near-duplicate summary paragraphs while keeping headings, tables, lists, and closing Bottom Line
         cleaned = deduplicateParagraphs(cleaned)
+        // Break overly dense 4+ sentence mobile walls of text into scannable 2-sentence paragraphs
+        cleaned = splitLongProseParagraphs(cleaned)
         // Apply overconfidence scrubber as final pass
         cleaned = stripOverconfidenceMarkers(cleaned)
         return cleaned
+    }
+
+    /**
+     * Splits overly dense 4+ sentence prose paragraphs (>= 360 chars) into crisp 2-sentence blocks
+     * for mobile readability without touching headings, lists, blockquotes, tables, or code fences.
+     */
+    internal fun splitLongProseParagraphs(text: String): String {
+        if (text.length < 360) return text
+        val blocks = text.split(Regex("""\n{2,}""")).map { it.trim() }.filter { it.isNotBlank() }
+        val out = mutableListOf<String>()
+        var inCodeFence = false
+        for (block in blocks) {
+            val fenceCount = Regex("""```""").findAll(block).count()
+            if (inCodeFence || fenceCount > 0) {
+                if (fenceCount % 2 == 1) inCodeFence = !inCodeFence
+                out.add(block)
+                continue
+            }
+            val isStructured = block.startsWith("#") ||
+                block.startsWith(">") ||
+                block.contains("|") ||
+                block.startsWith("SUGGESTED_FOLLOWUPS") ||
+                Regex("""(?m)^\s*(?:[-*•▸‣]|\d+[.)])\s+""").containsMatchIn(block) ||
+                Regex("""^(?:\*\*|#{1,4}\s*)?(?:Bottom\s+Line|Verdict|Confirmed|Missing\s+Context|Claim|Fact\s+Check)\b""", RegexOption.IGNORE_CASE).containsMatchIn(block)
+            if (isStructured || block.length < 360 || block.contains("\n")) {
+                out.add(block)
+                continue
+            }
+            // Split at sentence boundaries while skipping decimal numbers, initials (J. K.), and common abbreviations
+            val breakPoints = mutableListOf<Int>()
+            val boundaryRx = Regex("""([.!?])(["'”’\)]*(?:\[\d+\])*)\s+(?=[A-Z0-9"“'(\[*])""")
+            val abbrevRx = Regex("""\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|U\.S|U\.K|No|Vol|Fig|[A-Z])\.$""")
+            boundaryRx.findAll(block).forEach { m ->
+                val endPuncIdx = m.range.first + 1
+                val prefixWindow = block.substring((endPuncIdx - 12).coerceAtLeast(0), endPuncIdx)
+                if (!abbrevRx.containsMatchIn(prefixWindow)) {
+                    breakPoints.add(m.range.last + 1)
+                }
+            }
+            if (breakPoints.size < 3) {
+                out.add(block)
+                continue
+            }
+            val chunks = mutableListOf<String>()
+            var lastStart = 0
+            var sentSinceSplit = 0
+            for (bp in breakPoints) {
+                sentSinceSplit++
+                val chunkLen = bp - lastStart
+                val remaining = block.length - bp
+                if (sentSinceSplit >= 2 && chunkLen >= 135 && remaining >= 85) {
+                    chunks.add(block.substring(lastStart, bp).trim())
+                    lastStart = bp
+                    sentSinceSplit = 0
+                }
+            }
+            if (lastStart < block.length) {
+                chunks.add(block.substring(lastStart).trim())
+            }
+            out.add(if (chunks.size >= 2) chunks.joinToString("\n\n") else block)
+        }
+        return out.joinToString("\n\n")
     }
 
     /**
@@ -1389,10 +1464,12 @@ object FokkAiEngine {
         val isStoryNarration = Regex("""\b(narrate|tell\s+(?:me\s+)?the\s+story|storyline|plot|what\s+happens\s+in|describe\s+the\s+scene|retell|recap\s+the\s+story|where\s+did\s+that\s+(?:old\s+)?(?:man|woman|guy|girl|boy)|old\s+man\s+(?:going|went)|music\s+video\s+story)\b""").containsMatchIn(q)
         val isChronology = Regex("""\b(timeline|chronology|history\s+of|evolution\s+of|milestones|year\s+by\s+year|how\s+did\s+.{2,30}\s+evolve)\b""").containsMatchIn(q)
         val isSongOrWorkMeaning = Regex("""\b(song|lyrics?|track|meaning|mean|symbolism|theme|themes|ending|explained)\b""").containsMatchIn(q) && !isListOrCatalog
-        val isSocialOrFactCheck = FokkSearchAggregator.isSocialDomain(pageHost) ||
-            hasAttachedImage ||
-            Regex("""\b(post|tweet|reel|meme|fact[\s-]?check|verify|true\s+or\s+false|rumou?r|happened)\b""").containsMatchIn(q)
-        val isMechanism = Regex("""\b(how\s+does|why\s+does|why\s+do|how\s+do|what\s+causes)\b""").containsMatchIn(q)
+        val hostLow = pageHost.lowercase(Locale.ROOT).removePrefix("www.")
+        val isFeedSocialHost = FokkSearchAggregator.isSocialDomain(hostLow) &&
+            !hostLow.contains("youtube.com") && !hostLow.contains("youtu.be")
+        val hasExplicitPostOrVerifyCue = Regex("""\b(post|tweet|reel|meme|fact[\s-]?check|verify|true\s+or\s+false|rumou?r|real\s+or\s+fake|fake)\b""").containsMatchIn(q)
+        val isSocialOrFactCheck = isFeedSocialHost || hasAttachedImage || hasExplicitPostOrVerifyCue
+        val isMechanism = Regex("""\b(how\s+(?:does|did|do|was|were)|why\s+(?:does|did|do|was|were)|what\s+causes|behind\s+the\s+scenes|making\s+of|created|choreographed|filmed|shot|built|designed)\b""").containsMatchIn(q)
         val isQuickDirectFact = wordCount in 2..7 &&
             Regex("""^(?:who\s+is|who\s+was|when\s+was|when\s+did|how\s+old|what\s+year|what\s+is\s+the\s+capital|define|how\s+many)\b""").containsMatchIn(q) &&
             !isListOrCatalog && !isComparisonOrReview && !isStoryNarration && !isLyricsSheet
@@ -1406,10 +1483,11 @@ object FokkAiEngine {
             isDebateOrProsCons -> AnswerFormatMode.DEBATE_PERSPECTIVES
             isHowToOrCode -> AnswerFormatMode.HOWTO_PLAYBOOK
             isSportsOrStats -> AnswerFormatMode.SPORTS_DOSSIER
+            hasExplicitPostOrVerifyCue -> AnswerFormatMode.SOCIAL_POST_DECODER
+            isMechanism -> AnswerFormatMode.MECHANISM_EXPLAINER
             isSongOrWorkMeaning -> AnswerFormatMode.SONG_MEANING_AND_CRAFT
             isQuickDirectFact -> AnswerFormatMode.QUICK_DIRECT_FACT
             isSocialOrFactCheck -> AnswerFormatMode.SOCIAL_POST_DECODER
-            isMechanism -> AnswerFormatMode.MECHANISM_EXPLAINER
             else -> AnswerFormatMode.MODULAR_BRIEF
         }
     }
@@ -1436,19 +1514,19 @@ object FokkAiEngine {
             AnswerFormatMode.CURATED_SHOWCASE ->
                 "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table and avoid `Bottom Line:`.\n"
             AnswerFormatMode.COMPARISON_VERDICT ->
-                "  • Chosen Format (Decision & Verdict): Open with a decisive 2-sentence verdict + `==key insight==`, follow with a 1-sentence intro + ONE compact comparison Markdown Table (`| Aspect | Detail / Winner |`, omitting empty placeholder rows) OR clean `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish under `### Who Should Choose It` practical advice.\n"
+                "  • Chosen Format (Decision & Verdict): Open with 1–2 concise sentences + `==key insight==`, follow with a 1-sentence prose transition BEFORE any Markdown Table (`| Aspect | Detail |`, keeping column 0 short < 24 chars and omitting empty rows) OR `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish with `### Who Should Choose It`.\n"
             AnswerFormatMode.HOWTO_PLAYBOOK ->
                 "  • Chosen Format (Actionable Walkthrough): Open with a 1-sentence goal summary, add `### Step-by-Step` with numbered `1.` steps and fenced code blocks where useful, then finish with `- **Pro Tip:**` / `- **Watch Out:**` callouts (no `Bottom Line:`).\n"
             AnswerFormatMode.SPORTS_DOSSIER ->
-                "  • Chosen Format (Records & Tactical Breakdown): Open with a 2-sentence lead + `==key insight==`, introduce with 1 sentence then include either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis.\n"
+                "  • Chosen Format (Records & Tactical Breakdown): Open with 1–2 crisp sentences + `==key insight==`, write 1 prose intro sentence BEFORE either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis.\n"
             AnswerFormatMode.SONG_MEANING_AND_CRAFT ->
-                "  • Chosen Format (Thematic & Credits Breakdown): Open with an expressive 2-sentence thematic lead, include a `> \"...\"` verified lyric/hook quote when relevant alongside interpretive prose, follow with a 1-sentence intro into either `### Track Snapshot` (`- **Figure** — role/milestone`) OR a compact 2-column facts table (`| Credit / Milestone | Details |`), and close naturally with the music video / production note (no `Bottom Line:`).\n"
+                "  • Chosen Format (Thematic & Credits Breakdown): Open with 2 concise thematic sentences, optionally include ONE `> \"...\"` lyric/hook quote ONLY when followed by prose (never immediately above a table!), then a 1-sentence transition before either `### Track Snapshot` (`- **Role** — details`) OR a compact 2-column table (`| Credit | Details |`), and close naturally with the music video / production note (no `Bottom Line:`).\n"
             AnswerFormatMode.DEBATE_PERSPECTIVES ->
                 "  • Chosen Format (Balanced Perspectives): Open with 2 neutral framing sentences, contrast sides via `- **Case For:** ...` and `- **Case Against:** ...` callouts, and conclude with `### Where Evidence Lands` prose.\n"
             AnswerFormatMode.SOCIAL_POST_DECODER ->
-                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in prose, and use `- **Confirmed:**` / `- **Missing Context:**` callouts only when fact-checking claims—close naturally without `Bottom Line:`.\n"
+                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in short 2-sentence paragraphs, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if the user explicitly asked to verify a disputed claim—close naturally without `Bottom Line:`.\n"
             AnswerFormatMode.MECHANISM_EXPLAINER ->
-                "  • Chosen Format (Mental Model & Breakdown): Open with a vivid 2-sentence everyday analogy, break down `### How It Works` in 3 clear numbered stages, and close with `### Why It Matters` prose.\n"
+                "  • Chosen Format (Mental Model & Breakdown): Open with a crisp 2-sentence direct explanation (no 10-line walls of text and no `Confirmed:`/`Missing Context:` audit boxes!), break down `### How It Came Together` or `### How It Works` in 3–4 scannable numbered stages, and close with a short `### Why It Matters` paragraph.\n"
             AnswerFormatMode.MODULAR_BRIEF ->
                 if (turnCount % 2 == 1) {
                     "  • Chosen Format (Snapshot & Analysis): Open with a sharp 2-sentence answer, introduce 3 high-signal figures or takeaways under `### Key Numbers` (`- **Figure/Concept** — concise context`, preceded by 1 prose sentence), and finish with a crisp `### Deeper Context` prose section.\n"
@@ -1470,6 +1548,7 @@ object FokkAiEngine {
         pageUrl: String = "",
         conversationHistory: List<Pair<String, String>> = emptyList(),
         attachedImageBase64: String? = null,
+        epochMemoryContext: String = "",
         onPartialText: ((String) -> Unit)? = null
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
@@ -1497,7 +1576,7 @@ object FokkAiEngine {
             // Source text, timestamps, and classifications all participate in the fingerprint, so
             // an updated article at the same URL cannot reuse an earlier answer.
             val sourcesFingerprint = fingerprintSources(externalSources)
-            "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(7500).hashCode()}|$sourcesFingerprint"
+            "${userQuery.trim().lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(7500).hashCode()}|$sourcesFingerprint|${epochMemoryContext.hashCode()}"
         } else ""
         if (qaCacheKey.isNotEmpty()) {
             qaResponseCache[qaCacheKey]?.let { cached ->
@@ -1550,6 +1629,10 @@ object FokkAiEngine {
             } else {
                 append("CONTEXT: Open-domain research & synthesis query.\n\n")
             }
+            if (epochMemoryContext.isNotBlank()) {
+                append("\nPERSONAL EPOCH BROWSING MEMORY (Relevant snapshots previously saved by the user on-device; synthesize naturally when useful without citing irrelevant pages):\n")
+                append(epochMemoryContext.take(6000)).append('\n')
+            }
             if (externalSources.isNotEmpty()) {
                 append("\nLIVE WEB SOURCES:\n")
                 externalSources.forEachIndexed { i, s ->
@@ -1573,7 +1656,7 @@ object FokkAiEngine {
             }
             append("\nPRESENTATION & STRUCTURE (ADAPTIVE):\n")
             append("- Direct Natural Opener (1–2 sentences): Open immediately with the decisive answer, scene hook, or core idea—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold key entities naturally; use `==key insight==` sparingly ONLY on dense analytical/comparison/verification replies (omit it on stories, lyrics, creative writing, and short direct facts).\n")
-            append("- VISUAL SPACING & ANTI-REPETITION RULES: Follow the Tailored Blueprint below faithfully so consecutive answers feel fresh and varied! NEVER place a Markdown table, timeline list, quote stanza (`>`), or key-numbers list directly after another table/list/quote or raw under a `###` heading—always put at least 1 short prose sentence in between. NEVER stamp `**Bottom Line:**` on every response (omit it for stories, lyrics, timelines, lists, explainers, and quick facts).\n")
+            append("- VISUAL SPACING & ANTI-REPETITION RULES: Follow the Tailored Blueprint below faithfully so consecutive answers feel fresh and varied! Keep every prose paragraph concise (2–3 sentences / ~50 words max—NEVER write 10+ line walls of prose). NEVER place a Markdown table, timeline list, quote stanza (`>`), or key-numbers list directly after another table/list/quote or raw under a `###` heading—always put at least 1 short prose sentence in between. NEVER stamp `**Bottom Line:**` on every response (omit it for stories, lyrics, timelines, lists, explainers, and quick facts).\n")
             append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
             append(dynamicFormatBlueprint)
             append("  • Catalog & Work Expansion ('other songs', 'songs from this movie', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify the movie, album, or artist, then list verified entries directly from LIVE WEB SOURCES & Apple Music / Wikipedia data—NEVER fabricate unverified titles or restrict a full soundtrack/catalog to one track.\n")
