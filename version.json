@@ -1,6 +1,6 @@
 {
-    "changelog": "- Oryn AI Follow-Up Grounding & Media Disambiguation: Added entity-typed coreference resolution for follow-ups ('other songs from this movie', 'this series/album/artist/director') across YouTube, social, news, and Open Web sessions; upgraded Wikipedia soundtrack/cast/discography extraction and Apple Music 2-hop catalog verification; enforced strict validation tokens and homonym/year rejection on visual cards and audio previews; and scrubbed malformed source tags and unpaired italic formatting.",
-    "versionCode": 347,
-    "versionName": "3.2.20",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.20/app-direct-release.apk"
+    "changelog": "- ondwave Halo Live Sync Upgrade: Halo now reacts in real time. Frame sampling tracks the screen without overlapping captures, glow colors ease in milliseconds instead of seconds, scene cuts and bright flashes punch the edge light, a beat pulse and two traveling light orbs move around the border, and every new synced lyric line pulses the glow and animates the lyric capsule. Synced lyrics are now tracked about every 0.4 s with tighter extrapolation, and lyric lookup no longer sends the site domain as the artist, so more songs find synced lyrics. Oryn AI Follow-Up Grounding & Media Disambiguation: Added entity-typed coreference resolution for follow-ups ('other songs from this movie', 'this series/album/artist/director') across YouTube, social, news, and Open Web sessions; upgraded Wikipedia soundtrack/cast/discography extraction and Apple Music 2-hop catalog verification; enforced strict validation tokens and homonym/year rejection on visual cards and audio previews; and scrubbed malformed source tags and unpaired italic formatting.",
+    "versionCode": 348,
+    "versionName": "3.2.21",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.21/app-direct-release.apk"
 }
