@@ -720,6 +720,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private var haloArtworkPalette: com.adshield.app.engine.HaloEdgePalette? = null
     private var haloLastPosMs: Long = -1L
     private var haloLastPosRealtimeMs: Long = 0L
+    private var haloManualBpm = 0f
+    private var haloManualLocked = false
     private var isHaloSampleLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
     private val videoControlsHandler = Handler(Looper.getMainLooper())
@@ -4922,6 +4924,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 compactPortrait = !showFullscreenGlow
             )
             activeOverlay.setMediaPlaying(isMediaPlaying || showFullscreenGlow)
+            if (haloManualLocked) activeOverlay.applyTempoLock(haloManualBpm)
             val palette = when (settings.presetMode) {
                 com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC ->
                     haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
@@ -5024,6 +5027,7 @@ open class MediaHubActivity : AppCompatActivity() {
             "${p.label}$mark"
         } + listOf(
             if (current.enabled) "Turn Halo Off" else "Turn Halo On",
+            "Tap to beat...",
             "Halo Studio Settings..."
         )
         MaterialAlertDialogBuilder(this)
@@ -5051,6 +5055,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         syncHaloAmbientUi()
                         showVideoZoomHud(if (nextEnabled) "Halo Active" else "Halo Off")
                     }
+                    which == presets.size + 1 -> {
+                        showHaloTapTempoDialog()
+                    }
                     else -> {
                         hideCustomView()
                         mainHandler.postDelayed({ showFokkHaloSheet() }, 160L)
@@ -5058,6 +5065,72 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun activeHaloOverlay(): HaloAmbientOverlayView? =
+        if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
+
+    /**
+     * Tap-to-beat lock: the user taps the beat a few times and the glow pulses on that tempo.
+     * No microphone, no audio capture, no outside data.
+     */
+    private fun showHaloTapTempoDialog() {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), 0)
+        }
+        val info = TextView(this).apply {
+            text = "Tap the button on each beat. Four taps or more lock the glow to your tempo. No microphone and no data."
+            setTextColor(Color.parseColor("#94A3B8"))
+            textSize = 13f
+        }
+        val bpmText = TextView(this).apply {
+            text = if (haloManualLocked) {
+                "Locked at ${String.format(Locale.US, "%.0f", haloManualBpm)} BPM"
+            } else {
+                "Tap 4 times or more"
+            }
+            setTextColor(Color.parseColor("#2DD4BF"))
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(10))
+        }
+        val tapBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "TAP"
+            textSize = 20f
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F766E"))
+            setTextColor(Color.WHITE)
+            cornerRadius = dp(14)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(96))
+            setOnClickListener {
+                val bpm = activeHaloOverlay()?.tapBeat() ?: 0f
+                if (bpm > 0f) {
+                    haloManualBpm = bpm
+                    haloManualLocked = true
+                    val label = String.format(Locale.US, "%.0f", bpm)
+                    bpmText.text = "Locked at $label BPM"
+                    showVideoZoomHud("Beat locked · $label BPM")
+                } else {
+                    bpmText.text = "Keep tapping..."
+                }
+            }
+        }
+        root.addView(info)
+        root.addView(bpmText)
+        root.addView(tapBtn)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Tap to beat")
+            .setView(root)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Clear lock") { _, _ ->
+                haloManualLocked = false
+                haloManualBpm = 0f
+                activeHaloOverlay()?.applyTempoLock(0f)
+                showVideoZoomHud("Beat lock cleared")
+            }
             .show()
     }
 
@@ -5404,6 +5477,21 @@ open class MediaHubActivity : AppCompatActivity() {
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
             if (isPro) syncHaloAmbientUi()
         }
+
+        val tapTempoBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = if (haloManualLocked) "Tap to beat · locked" else "Tap to beat"
+            setTextColor(Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F766E"))
+            cornerRadius = dp(12)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                topMargin = dp(8)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                mainHandler.postDelayed({ showHaloTapTempoDialog() }, 160L)
+            }
+        }
+        root.addView(tapTempoBtn)
 
         masterSwitch.setOnCheckedChangeListener { _, checked ->
             if (!isPro && checked) {

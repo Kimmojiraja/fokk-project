@@ -53,6 +53,10 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private var transientEnergy: Float = 0f
     private var lyricPulse: Float = 0f
     private val beatTracker = HaloBeatTracker()
+    private var manualBpm = 0f
+    private var manualLocked = false
+    private val tapTimes = LongArray(8)
+    private var tapCount = 0
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -129,6 +133,53 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             invalidate()
         }
     }
+
+    /**
+     * Records one user tap on the beat. Returns the locked tempo once 4 or more taps
+     * give a steady interval, or 0 while the app is still collecting taps.
+     */
+    fun tapBeat(): Float {
+        val now = SystemClock.uptimeMillis()
+        if (tapCount > 0) {
+            val last = tapTimes[(tapCount - 1) % tapTimes.size]
+            if (now - last > 2_500L) tapCount = 0
+        }
+        tapTimes[tapCount % tapTimes.size] = now
+        tapCount++
+        if (tapCount < 4) return 0f
+        val n = min(tapCount, tapTimes.size)
+        val first = tapTimes[(tapCount - n) % tapTimes.size]
+        val last = tapTimes[(tapCount - 1) % tapTimes.size]
+        val avgMs = (last - first).toFloat() / (n - 1).toFloat()
+        if (avgMs < 250f || avgMs > 1_500f) return 0f
+        var bpm = 60_000f / avgMs
+        while (bpm > 180f) bpm /= 2f
+        while (bpm < 60f) bpm *= 2f
+        manualBpm = bpm
+        manualLocked = true
+        beatPhase = 0f
+        lyricPulse = max(lyricPulse, 0.55f)
+        if (visibility == VISIBLE) {
+            ensureAnimating()
+            invalidate()
+        }
+        return bpm
+    }
+
+    /** Applies a saved tap tempo. A value outside 60..180 BPM clears the lock. */
+    fun applyTempoLock(bpm: Float) {
+        if (bpm in 60f..180f) {
+            manualBpm = bpm
+            manualLocked = true
+        } else {
+            manualBpm = 0f
+            manualLocked = false
+            tapCount = 0
+        }
+        if (visibility == VISIBLE) invalidate()
+    }
+
+    fun isTempoLocked(): Boolean = manualLocked
 
     fun startGlow() {
         if (visibility != VISIBLE) comfortStartMs = SystemClock.uptimeMillis()
@@ -227,14 +278,16 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             else -> 88f
         }
         val trackedBpm = beatTracker.bpm
-        val useTrackedBeat = isPlayingMedia && beatTracker.confidence >= 0.22f && trackedBpm in 60f..170f
-        val bpm = (if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
+        val useManualBeat = manualLocked && manualBpm in 60f..180f
+        val useTrackedBeat = !useManualBeat && isPlayingMedia &&
+            beatTracker.confidence >= 0.22f && trackedBpm in 60f..170f
+        val bpm = (if (useManualBeat) manualBpm else if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
         beatPhase = (beatPhase + (bpm / 60f) * dtSec * playBoost) % 1f
         if (beatTracker.consumeOnset() && useTrackedBeat) {
             // Snap the pulse to a real detected hit so the beat lands on the action.
             beatPhase = 0f
         }
-        beatPunchScale = if (useTrackedBeat) 1f else 0.45f
+        beatPunchScale = if (useManualBeat || useTrackedBeat) 1f else 0.45f
 
         // Auto-comfort: after a minute of glow, ease brightness down slowly to rest the eyes.
         val visibleFor = (now - comfortStartMs).coerceAtLeast(0L)
