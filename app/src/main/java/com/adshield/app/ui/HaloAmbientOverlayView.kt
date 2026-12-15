@@ -26,7 +26,7 @@ import kotlin.math.sin
  *
  * Runs on a frame-rate independent simulation: colors ease toward the live palette in
  * milliseconds (not seconds), beat pulse and scene-change energy punch the glow, and
- * synced lyric changes call [triggerPulse] so the lighting reacts with the song.
+ * explicit beat hints call [triggerPulse] so the lighting reacts with the song.
  */
 class HaloAmbientOverlayView @JvmOverloads constructor(
     context: Context,
@@ -120,7 +120,7 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     }
 
     /**
-     * Soft accent pulse used on lyric line changes, seek events and explicit beat hints.
+     * Soft accent pulse used on seek events and explicit beat hints.
      */
     fun triggerPulse(strength: Float = 1f) {
         lyricPulse = max(lyricPulse, strength.coerceIn(0.15f, 1f))

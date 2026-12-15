@@ -64,8 +64,7 @@ data class HaloSettings(
     val thickness: Float,
     val speed: Float,
     val customPaletteIndex: Int,
-    val glowInPortraitMedia: Boolean,
-    val syncedLyricsEnabled: Boolean
+    val glowInPortraitMedia: Boolean
 )
 
 data class HaloCustomTheme(
@@ -74,13 +73,8 @@ data class HaloCustomTheme(
     val secondary: Int
 )
 
-data class SyncedLyricLine(
-    val timeMs: Long,
-    val text: String
-)
-
 /**
- * Pure on-device color & synced-lyrics engine powering ondwave Halo.
+ * Pure on-device color engine powering ondwave Halo.
  */
 object FokkHaloEngine {
     private const val PREFS_HALO = "fokk_halo_prefs"
@@ -91,7 +85,6 @@ object FokkHaloEngine {
     private const val KEY_SPEED = "halo_speed"
     private const val KEY_CUSTOM_IDX = "halo_custom_idx"
     private const val KEY_PORTRAIT_MEDIA = "halo_portrait_media"
-    private const val KEY_SYNCED_LYRICS = "halo_synced_lyrics"
 
     val WARM_THEATER_PALETTE = HaloEdgePalette(
         top = 0xFFFF9E44.toInt(),
@@ -129,8 +122,7 @@ object FokkHaloEngine {
             thickness = prefs.getFloat(KEY_THICKNESS, 0.95f).coerceIn(0.45f, 1.50f),
             speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
             customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
-            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
-            syncedLyricsEnabled = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
+            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true)
         )
     }
 
@@ -152,7 +144,6 @@ object FokkHaloEngine {
         edit.putFloat(KEY_SPEED, settings.speed.coerceIn(0.40f, 1.80f))
         edit.putInt(KEY_CUSTOM_IDX, settings.customPaletteIndex.coerceIn(0, CUSTOM_THEMES.lastIndex))
         edit.putBoolean(KEY_PORTRAIT_MEDIA, settings.glowInPortraitMedia)
-        edit.putBoolean(KEY_SYNCED_LYRICS, settings.syncedLyricsEnabled)
         edit.apply()
     }
 
@@ -341,56 +332,6 @@ object FokkHaloEngine {
         val palette = extractPaletteFromArtworkPixels(pixels, scaled.width, scaled.height)
         if (scaled !== bitmap) scaled.recycle()
         return palette
-    }
-
-    /**
-     * Parses standard `[MM:SS.xx]` / `[MM:SS]` LRC lyrics into sorted timestamped lines.
-     */
-    fun parseLrcLyrics(rawLrc: String): List<SyncedLyricLine> {
-        if (rawLrc.isBlank()) return emptyList()
-        val timeTagRx = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
-        val out = mutableListOf<SyncedLyricLine>()
-        for (line in rawLrc.lines()) {
-            val matches = timeTagRx.findAll(line).toList()
-            if (matches.isEmpty()) continue
-            val text = line.replace(timeTagRx, "").trim()
-            if (text.isBlank()) continue
-            for (m in matches) {
-                val mins = m.groupValues[1].toLongOrNull() ?: 0L
-                val secs = m.groupValues[2].toLongOrNull() ?: 0L
-                val fracRaw = m.groupValues[3]
-                val fracMs = when (fracRaw.length) {
-                    0 -> 0L
-                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                    else -> fracRaw.take(3).toLongOrNull() ?: 0L
-                }
-                val totalMs = mins * 60_000L + secs * 1000L + fracMs
-                out.add(SyncedLyricLine(totalMs, text))
-            }
-        }
-        return out.sortedBy { it.timeMs }
-    }
-
-    /**
-     * Binary-searches the active lyric line for the current playback position (`positionMs`).
-     */
-    fun findActiveLyricLine(lines: List<SyncedLyricLine>, positionMs: Long): SyncedLyricLine? {
-        if (lines.isEmpty() || positionMs < 0L) return null
-        val adjusted = positionMs + 180L // slight visual lead for natural anticipation
-        var lo = 0
-        var hi = lines.lastIndex
-        var best = -1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            if (lines[mid].timeMs <= adjusted) {
-                best = mid
-                lo = mid + 1
-            } else {
-                hi = mid - 1
-            }
-        }
-        return if (best >= 0) lines[best] else null
     }
 
     /**

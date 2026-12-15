@@ -127,28 +127,6 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Floating Live Synced Lyrics Capsule -->
-    <TextView
-        android:id="@+id/tvHaloSyncedLyric"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginHorizontal="36dp"
-        android:layout_marginBottom="74dp"
-        android:background="@drawable/bg_video_hud_capsule"
-        android:elevation="6dp"
-        android:fontFamily="sans-serif-medium"
-        android:gravity="center"
-        android:maxLines="2"
-        android:paddingStart="18dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="18dp"
-        android:paddingBottom="8dp"
-        android:textColor="#F8FAFC"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
     <!-- Center HUD Status Indicator Pill -->
     <TextView
         android:id="@+id/tvVideoZoomHud"
