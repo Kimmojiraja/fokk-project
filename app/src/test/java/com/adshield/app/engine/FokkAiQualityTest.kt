@@ -251,4 +251,56 @@ class FokkAiQualityTest {
         val splitResult = FokkAiEngine.sanitizeLlmOutput(denseWall)
         assertTrue(splitResult.contains("\n\n"))
     }
+
+    @Test
+    fun `FokkHaloEngine detects near black frames skips letterbox bars and parses synced lyrics`() {
+        val blackFrame = IntArray(24 * 14) { 0xFF030303.toInt() }
+        assertTrue(FokkHaloEngine.isFrameNearBlack(blackFrame))
+
+        // Simulate 21:9 letterboxed movie frame: pure black top & bottom rows, vibrant teal top scene & warm orange bottom scene
+        val w = 24
+        val h = 14
+        val letterboxed = IntArray(w * h) { 0xFF000000.toInt() }
+        for (y in 2 until 7) {
+            for (x in 0 until w) {
+                letterboxed[y * w + x] = 0xFF00B4D8.toInt()
+            }
+        }
+        for (y in 7 until 12) {
+            for (x in 0 until w) {
+                letterboxed[y * w + x] = 0xFFFF6B35.toInt()
+            }
+        }
+        assertFalse(FokkHaloEngine.isFrameNearBlack(letterboxed))
+        val edge = FokkHaloEngine.extractEdgePaletteFromPixels(letterboxed, w, h)
+        // Top strip skips outer black letterbox row and picks blue-cyan dominant channel (B > R)
+        val topR = (edge.top ushr 16) and 0xFF
+        val topB = edge.top and 0xFF
+        assertTrue(topB > topR)
+        // Bottom strip skips outer black letterbox row and picks warm orange-red channel (R > B)
+        val botR = (edge.bottom ushr 16) and 0xFF
+        val botB = edge.bottom and 0xFF
+        assertTrue(botR > botB)
+
+        // Artwork quantization ignores dark corners and picks saturated purple/indigo center
+        val artPixels = IntArray(16 * 16) { 0xFF0A0A0D.toInt() }
+        for (y in 4 until 12) {
+            for (x in 4 until 12) {
+                artPixels[y * 16 + x] = 0xFF7C3AED.toInt()
+            }
+        }
+        val artPalette = FokkHaloEngine.extractPaletteFromArtworkPixels(artPixels, 16, 16)
+        assertTrue(((artPalette.accent ushr 16) and 0xFF) > 60 && (artPalette.accent and 0xFF) > 120)
+
+        // Synced LRC parsing + binary search lookup
+        val lrc = """
+            [00:12.50][01:02.00]Waiting for love, my heart is open
+            [00:18.00]Thank God it's Friday
+        """.trimIndent()
+        val parsed = FokkHaloEngine.parseLrcLyrics(lrc)
+        assertEquals(3, parsed.size)
+        assertEquals("Waiting for love, my heart is open", FokkHaloEngine.findActiveLyricLine(parsed, 13_000L)?.text)
+        assertEquals("Thank God it's Friday", FokkHaloEngine.findActiveLyricLine(parsed, 18_500L)?.text)
+        assertEquals("Waiting for love, my heart is open", FokkHaloEngine.findActiveLyricLine(parsed, 62_500L)?.text)
+    }
 }

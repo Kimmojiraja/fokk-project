@@ -170,6 +170,33 @@
                 android:src="@drawable/ic_close"
                 app:tint="#94A3B8" />
         </LinearLayout>
+
+        <!-- ondwave Halo: Portrait Music & Video Perimeter Glow (non-interactive pass-through) -->
+        <com.adshield.app.ui.HaloAmbientOverlayView
+            android:id="@+id/haloMainOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:elevation="6dp"
+            android:visibility="gone" />
+
+        <!-- Portrait Live Synced Lyrics Capsule -->
+        <TextView
+            android:id="@+id/tvPortraitSyncedLyric"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="24dp"
+            android:layout_marginBottom="84dp"
+            android:background="@drawable/bg_video_hud_capsule"
+            android:elevation="10dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="2"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="7dp"
+            android:textColor="#F8FAFC"
+            android:textSize="13sp"
+            android:visibility="gone" />
     </FrameLayout>
 
     <!-- Floating Pinned Live Sports Mini-Bar -->

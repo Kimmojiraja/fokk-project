@@ -703,12 +703,31 @@ open class MediaHubActivity : AppCompatActivity() {
     private var videoScaleGestureDetector: ScaleGestureDetector? = null
     private var videoGestureDetector: GestureDetector? = null
     private var videoControlsOverlay: View? = null
+    private var videoTopControlsRow: View? = null
     private var videoZoomButton: View? = null
     private var videoZoomText: TextView? = null
     private var videoZoomIcon: ImageView? = null
     private var videoHudText: TextView? = null
+    private var videoHaloButton: View? = null
+    private var videoHaloIcon: ImageView? = null
+    private var videoHaloLabel: TextView? = null
+    private var videoSceneAiButton: View? = null
+    private var haloFullscreenOverlay: HaloAmbientOverlayView? = null
+    private var haloSyncedLyricText: TextView? = null
+    private var haloSampleBitmap: Bitmap? = null
+    private var haloConsecutiveBlackFrames = 0
+    private var haloArtworkPalette: com.adshield.app.engine.HaloEdgePalette? = null
+    private val haloSyncedLyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<com.adshield.app.engine.SyncedLyricLine>>()
+    private var activeSyncedLyrics: List<com.adshield.app.engine.SyncedLyricLine> = emptyList()
+    private var activeSyncedLyricTrackKey: String = ""
+    private var haloLastPosMs: Long = -1L
+    private var haloLastPosRealtimeMs: Long = 0L
+    private var lastLyricWebPollMs: Long = 0L
+    private var isHaloSampleLoopActive = false
+    private var isHaloLyricLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
     private val videoControlsHandler = Handler(Looper.getMainLooper())
+    private val haloHandler = Handler(Looper.getMainLooper())
     private var stopPlaybackRunnable: Runnable? = null
     private var backgroundMediaKeepAlive: Runnable? = null
     private var backgroundPlaybackArmed = false
@@ -4614,10 +4633,10 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
-    // Fullscreen Video Zoom & Aspect Ratio Fill Engine
+    // Fullscreen Video Zoom, Aspect Fill & ondwave Halo Engine
     private val hideVideoControlsRunnable = Runnable {
-        videoZoomButton?.animate()?.alpha(0f)?.setDuration(280)?.withEndAction {
-            videoZoomButton?.visibility = View.GONE
+        videoTopControlsRow?.animate()?.alpha(0f)?.setDuration(280)?.withEndAction {
+            videoTopControlsRow?.visibility = View.GONE
         }?.start()
     }
 
@@ -4634,10 +4653,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun revealVideoControls() {
         videoControlsHandler.removeCallbacks(hideVideoControlsRunnable)
-        videoZoomButton?.let { btn ->
-            if (btn.visibility != View.VISIBLE || btn.alpha < 0.95f) {
-                btn.visibility = View.VISIBLE
-                btn.animate().alpha(1f).setDuration(200).start()
+        videoTopControlsRow?.let { bar ->
+            if (bar.visibility != View.VISIBLE || bar.alpha < 0.95f) {
+                bar.visibility = View.VISIBLE
+                bar.animate().alpha(1f).setDuration(200).start()
             }
         }
         scheduleHideVideoControls()
@@ -4714,15 +4733,33 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val overlay = layoutInflater.inflate(R.layout.view_fullscreen_video_controls, binding.fullscreenContainer, false)
         videoControlsOverlay = overlay
+        videoTopControlsRow = overlay.findViewById(R.id.fullscreenTopControlsRow)
         videoZoomButton = overlay.findViewById(R.id.btnVideoZoomToggle)
         videoZoomText = overlay.findViewById(R.id.tvVideoZoomLabel)
         videoZoomIcon = overlay.findViewById(R.id.ivVideoZoomIcon)
         videoHudText = overlay.findViewById(R.id.tvVideoZoomHud)
+        videoHaloButton = overlay.findViewById(R.id.btnVideoHaloToggle)
+        videoHaloIcon = overlay.findViewById(R.id.ivVideoHaloIcon)
+        videoHaloLabel = overlay.findViewById(R.id.tvVideoHaloLabel)
+        videoSceneAiButton = overlay.findViewById(R.id.btnVideoSceneAi)
+        haloFullscreenOverlay = overlay.findViewById(R.id.haloFullscreenOverlay)
+        haloSyncedLyricText = overlay.findViewById(R.id.tvHaloSyncedLyric)
 
         updateZoomButtonUi()
 
         videoZoomButton?.setOnClickListener {
             toggleFullscreenVideoZoom()
+        }
+        videoHaloButton?.setOnClickListener {
+            revealVideoControls()
+            if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
+                showFokkHaloSheet(isFromFullscreen = true)
+            } else {
+                showQuickFullscreenHaloPicker()
+            }
+        }
+        videoSceneAiButton?.setOnClickListener {
+            launchSceneAiFromFullscreen()
         }
 
         videoScaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -4772,6 +4809,7 @@ open class MediaHubActivity : AppCompatActivity() {
         )
 
         revealVideoControls()
+        syncHaloAmbientUi()
     }
 
     private fun teardownFullscreenVideoControls() {
@@ -4780,12 +4818,20 @@ open class MediaHubActivity : AppCompatActivity() {
         videoControlsHandler.removeCallbacks(hideVideoControlsRunnable)
         videoControlsHandler.removeCallbacks(hideVideoHudRunnable)
 
+        haloFullscreenOverlay?.stopGlow()
         videoControlsOverlay?.let { binding.fullscreenContainer.removeView(it) }
         videoControlsOverlay = null
+        videoTopControlsRow = null
         videoZoomButton = null
         videoZoomText = null
         videoZoomIcon = null
         videoHudText = null
+        videoHaloButton = null
+        videoHaloIcon = null
+        videoHaloLabel = null
+        videoSceneAiButton = null
+        haloFullscreenOverlay = null
+        haloSyncedLyricText = null
         videoScaleGestureDetector = null
         videoGestureDetector = null
 
@@ -4800,6 +4846,715 @@ open class MediaHubActivity : AppCompatActivity() {
             "if (typeof window.__fokkResetVideoZoom === 'function') window.__fokkResetVideoZoom();",
             null
         )
+        mainHandler.post { syncHaloAmbientUi() }
+    }
+
+    // -------------------------------------------------------------------------
+    // ondwave Halo — Ambient Cinema, Music Glow, Synced Lyrics & Scene AI (Pro)
+    // -------------------------------------------------------------------------
+
+    private val haloSampleRunnable = object : Runnable {
+        override fun run() {
+            if (!isHaloSampleLoopActive || isFinishing || isDestroyed || !isActivityResumed) {
+                isHaloSampleLoopActive = false
+                return
+            }
+            sampleViewportEdgeColorsForHalo()
+            haloHandler.postDelayed(this, 130L)
+        }
+    }
+
+    private val haloLyricTickRunnable = object : Runnable {
+        override fun run() {
+            if (!isHaloLyricLoopActive || isFinishing || isDestroyed || !isActivityResumed) {
+                isHaloLyricLoopActive = false
+                return
+            }
+            updateSyncedLyricDisplay()
+            haloHandler.postDelayed(this, 260L)
+        }
+    }
+
+    private fun stopHaloLoops() {
+        isHaloSampleLoopActive = false
+        isHaloLyricLoopActive = false
+        haloHandler.removeCallbacks(haloSampleRunnable)
+        haloHandler.removeCallbacks(haloLyricTickRunnable)
+        haloFullscreenOverlay?.stopGlow()
+        binding.haloMainOverlay.stopGlow()
+        haloSyncedLyricText?.visibility = View.GONE
+        binding.tvPortraitSyncedLyric.visibility = View.GONE
+    }
+
+    private fun syncHaloAmbientUi() {
+        if (isFinishing || isDestroyed) return
+        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val showFullscreenGlow = settings.enabled && isFullscreenCustomView && !inPip
+        val showPortraitGlow = settings.enabled &&
+            !isFullscreenCustomView &&
+            !inPip &&
+            settings.glowInPortraitMedia &&
+            isMediaPlaying &&
+            !isHomePageUrl(activeTab?.url)
+
+        val fullscreenIconTint = if (settings.enabled) Color.parseColor("#2DD4BF") else Color.parseColor("#CBD5E1")
+        videoHaloIcon?.imageTintList = ColorStateList.valueOf(fullscreenIconTint)
+        videoHaloLabel?.text = if (settings.enabled) settings.presetMode.label.split(" ").first() else "Halo"
+
+        val activeOverlay: HaloAmbientOverlayView? = when {
+            showFullscreenGlow -> {
+                binding.haloMainOverlay.stopGlow()
+                haloFullscreenOverlay
+            }
+            showPortraitGlow -> {
+                haloFullscreenOverlay?.stopGlow()
+                binding.haloMainOverlay
+            }
+            else -> {
+                haloFullscreenOverlay?.stopGlow()
+                binding.haloMainOverlay.stopGlow()
+                null
+            }
+        }
+
+        if (activeOverlay != null && isActivityResumed) {
+            activeOverlay.applyConfig(
+                mode = settings.presetMode,
+                intensity = settings.intensity,
+                thickness = settings.thickness,
+                speed = settings.speed,
+                compactPortrait = !showFullscreenGlow
+            )
+            activeOverlay.setMediaPlaying(isMediaPlaying || showFullscreenGlow)
+            val palette = when (settings.presetMode) {
+                com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC ->
+                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ->
+                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT ->
+                    com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.THEATER_WARM ->
+                    com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+                com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE ->
+                    com.adshield.app.engine.FokkHaloEngine.paletteForCustomTheme(settings.customPaletteIndex)
+            }
+            if (settings.presetMode != com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC) {
+                activeOverlay.updateTargetPalette(palette)
+            } else if (haloConsecutiveBlackFrames >= 3) {
+                activeOverlay.updateTargetPalette(
+                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+                )
+            }
+            activeOverlay.startGlow()
+        }
+
+        val shouldRunCinemaSampler = isActivityResumed &&
+            activeOverlay != null &&
+            settings.presetMode == com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC &&
+            (isMediaPlaying || showFullscreenGlow)
+        if (shouldRunCinemaSampler && !isHaloSampleLoopActive) {
+            isHaloSampleLoopActive = true
+            haloHandler.post(haloSampleRunnable)
+        } else if (!shouldRunCinemaSampler && isHaloSampleLoopActive) {
+            isHaloSampleLoopActive = false
+            haloHandler.removeCallbacks(haloSampleRunnable)
+        }
+
+        val shouldRunLyricsLoop = isActivityResumed &&
+            settings.enabled &&
+            settings.syncedLyricsEnabled &&
+            isMediaPlaying &&
+            !inPip &&
+            (isFullscreenCustomView || showPortraitGlow) &&
+            activeSyncedLyrics.isNotEmpty()
+        if (shouldRunLyricsLoop && !isHaloLyricLoopActive) {
+            isHaloLyricLoopActive = true
+            haloHandler.post(haloLyricTickRunnable)
+        } else if (!shouldRunLyricsLoop) {
+            isHaloLyricLoopActive = false
+            haloHandler.removeCallbacks(haloLyricTickRunnable)
+            haloSyncedLyricText?.visibility = View.GONE
+            binding.tvPortraitSyncedLyric.visibility = View.GONE
+        }
+    }
+
+    private fun sampleViewportEdgeColorsForHalo() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing || isDestroyed) return
+        val targetView: View = if (isFullscreenCustomView) {
+            binding.fullscreenContainer
+        } else {
+            activeWebView ?: return
+        }
+        if (targetView.width <= 16 || targetView.height <= 16) return
+        val loc = IntArray(2)
+        targetView.getLocationInWindow(loc)
+        val rect = android.graphics.Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
+        if (rect.width() <= 0 || rect.height() <= 0) return
+
+        val sampleW = 24
+        val sampleH = 14
+        val bmp = haloSampleBitmap?.takeIf { !it.isRecycled && it.width == sampleW && it.height == sampleH }
+            ?: Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { haloSampleBitmap = it }
+
+        try {
+            PixelCopy.request(window, rect, bmp, { result ->
+                if (isFinishing || isDestroyed) return@request
+                val overlay = if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
+                if (overlay == null || overlay.visibility != View.VISIBLE) return@request
+                if (result == PixelCopy.SUCCESS) {
+                    val palette = com.adshield.app.engine.FokkHaloEngine.extractFromBitmap(bmp)
+                    if (palette != null) {
+                        haloConsecutiveBlackFrames = 0
+                        overlay.updateTargetPalette(palette)
+                    } else {
+                        haloConsecutiveBlackFrames++
+                        if (haloConsecutiveBlackFrames >= 3) {
+                            overlay.updateTargetPalette(
+                                haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+                            )
+                        }
+                    }
+                } else {
+                    haloConsecutiveBlackFrames++
+                    if (haloConsecutiveBlackFrames >= 3) {
+                        overlay.updateTargetPalette(
+                            haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+                        )
+                    }
+                }
+            }, haloHandler)
+        } catch (_: Throwable) {
+            // Gracefully fall back without disturbing playback
+        }
+    }
+
+    private fun refreshSyncedLyricsIfNeeded(title: String, artist: String) {
+        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        if (!settings.enabled || !settings.syncedLyricsEnabled) {
+            activeSyncedLyrics = emptyList()
+            return
+        }
+        val cleanT = title.trim()
+        val cleanA = artist.trim()
+        if (cleanT.length < 3 || cleanT.equals("ondwave", true)) return
+        val key = "${cleanA.lowercase(Locale.ROOT)}|${cleanT.lowercase(Locale.ROOT)}"
+        if (key == activeSyncedLyricTrackKey) return
+        activeSyncedLyricTrackKey = key
+        haloSyncedLyricsCache[key]?.let { cached ->
+            activeSyncedLyrics = cached
+            syncHaloAmbientUi()
+            return
+        }
+        activeSyncedLyrics = emptyList()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val fetched = com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(cleanT, cleanA)
+            haloSyncedLyricsCache[key] = fetched
+            withContext(Dispatchers.Main) {
+                if (activeSyncedLyricTrackKey == key && !isFinishing && !isDestroyed) {
+                    activeSyncedLyrics = fetched
+                    syncHaloAmbientUi()
+                }
+            }
+        }
+    }
+
+    private fun updateSyncedLyricDisplay() {
+        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        if (!settings.enabled || !settings.syncedLyricsEnabled || activeSyncedLyrics.isEmpty() || !isMediaPlaying) {
+            haloSyncedLyricText?.visibility = View.GONE
+            binding.tvPortraitSyncedLyric.visibility = View.GONE
+            return
+        }
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        if (nowElapsed - lastLyricWebPollMs >= 1400L) {
+            lastLyricWebPollMs = nowElapsed
+            resolveMediaWebView()?.evaluateJavascript(
+                "(function(){var m=document.querySelector('video,audio');return m&&isFinite(m.currentTime)?Math.round(m.currentTime*1000):-1;})()"
+            ) { raw ->
+                val ms = raw?.trim()?.toLongOrNull() ?: -1L
+                if (ms >= 0L) {
+                    haloLastPosMs = ms
+                    haloLastPosRealtimeMs = android.os.SystemClock.elapsedRealtime()
+                }
+            }
+        }
+        val estPos = if (haloLastPosMs >= 0L) {
+            haloLastPosMs + (nowElapsed - haloLastPosRealtimeMs).coerceIn(0L, 2600L)
+        } else {
+            currentMediaPositionMs
+        }
+        val activeLine = com.adshield.app.engine.FokkHaloEngine.findActiveLyricLine(activeSyncedLyrics, estPos)
+        val targetTv = if (isFullscreenCustomView) haloSyncedLyricText else binding.tvPortraitSyncedLyric
+        val otherTv = if (isFullscreenCustomView) binding.tvPortraitSyncedLyric else haloSyncedLyricText
+        otherTv?.visibility = View.GONE
+        if (activeLine != null && activeLine.text.isNotBlank()) {
+            if (targetTv?.text?.toString() != activeLine.text) {
+                targetTv?.text = activeLine.text
+            }
+            targetTv?.visibility = View.VISIBLE
+        } else {
+            targetTv?.visibility = View.GONE
+        }
+    }
+
+    private fun showQuickFullscreenHaloPicker() {
+        val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        val presets = com.adshield.app.engine.HaloPresetMode.entries
+        val labels = presets.map { p ->
+            val mark = if (current.enabled && current.presetMode == p) "  ✓" else ""
+            "${p.label}$mark"
+        } + listOf(
+            if (current.syncedLyricsEnabled) "Synced Lyrics: ON" else "Synced Lyrics: OFF",
+            if (current.enabled) "Turn Halo Off" else "Turn Halo On",
+            "Halo Studio Settings..."
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("ondwave Halo")
+            .setItems(labels.toTypedArray()) { _, which ->
+                when {
+                    which < presets.size -> {
+                        val chosen = presets[which]
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(enabled = true, presetMode = chosen),
+                            rawToggleState = true
+                        )
+                        haloConsecutiveBlackFrames = 0
+                        syncHaloAmbientUi()
+                        showVideoZoomHud("Halo · ${chosen.label}")
+                    }
+                    which == presets.size -> {
+                        val nextLyrics = !current.syncedLyricsEnabled
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(syncedLyricsEnabled = nextLyrics)
+                        )
+                        syncHaloAmbientUi()
+                        showVideoZoomHud(if (nextLyrics) "Synced Lyrics ON" else "Synced Lyrics OFF")
+                    }
+                    which == presets.size + 1 -> {
+                        val nextEnabled = !com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(enabled = nextEnabled),
+                            rawToggleState = nextEnabled
+                        )
+                        syncHaloAmbientUi()
+                        showVideoZoomHud(if (nextEnabled) "Halo Active" else "Halo Off")
+                    }
+                    else -> {
+                        hideCustomView()
+                        mainHandler.postDelayed({ showFokkHaloSheet() }, 160L)
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun launchSceneAiFromFullscreen() {
+        val mediaUrl = activeTab?.url.orEmpty()
+        val mediaHost = runCatching { Uri.parse(mediaUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { "web" }
+        val mediaTitle = currentMediaTitle.ifBlank { activeWebView?.title.orEmpty() }.ifBlank { "Active Video" }
+        val estPos = if (haloLastPosMs >= 0L && isMediaPlaying) {
+            haloLastPosMs + (android.os.SystemClock.elapsedRealtime() - haloLastPosRealtimeMs).coerceIn(0L, 2600L)
+        } else {
+            currentMediaPositionMs
+        }
+        val secs = (estPos.coerceAtLeast(0L) / 1000L).toInt()
+        val mmSs = String.format(Locale.US, "%02d:%02d", secs / 60, secs % 60)
+
+        // Pause cleanly before leaving fullscreen
+        resolveMediaWebView()?.evaluateJavascript(
+            "document.querySelectorAll('video,audio').forEach(function(m){try{m.pause();}catch(e){}});",
+            null
+        )
+
+        val captureTarget: View = binding.fullscreenContainer
+        val openSheetWithFrame: (Bitmap?) -> Unit = { sceneBmp ->
+            hideCustomView()
+            if (sceneBmp != null && !sceneBmp.isRecycled) {
+                val smallPixels = IntArray(24 * 14)
+                val scaledCheck = Bitmap.createScaledBitmap(sceneBmp, 24, 14, true)
+                scaledCheck.getPixels(smallPixels, 0, 24, 0, 0, 24, 14)
+                val nearBlack = com.adshield.app.engine.FokkHaloEngine.isFrameNearBlack(smallPixels)
+                if (scaledCheck !== sceneBmp) scaledCheck.recycle()
+                if (!nearBlack) {
+                    lastAiPageSnapshotBitmap = sceneBmp
+                    lastAiPageSnapshotUrl = mediaUrl
+                }
+            }
+            val lyricHint = activeSyncedLyrics
+                .takeIf { it.isNotEmpty() }
+                ?.let { lines -> com.adshield.app.engine.FokkHaloEngine.findActiveLyricLine(lines, estPos)?.text.orEmpty() }
+                .orEmpty()
+            val ctxText = buildString {
+                append("Video Title: ").append(mediaTitle).append('\n')
+                if (currentMediaArtist.isNotBlank()) append("Creator / Artist: ").append(currentMediaArtist).append('\n')
+                append("Playback Position: [").append(mmSs).append("]\n")
+                if (lyricHint.isNotBlank()) append("Current Line / Lyrics: ").append(lyricHint).append('\n')
+            }
+            mainHandler.postDelayed({
+                launchFokkAiWithCustomContext(
+                    title = mediaTitle,
+                    url = mediaUrl,
+                    domain = mediaHost,
+                    contextText = ctxText,
+                    autoAskPrompt = "What is happening in this scene around [$mmSs]? Identify key characters, visual details, song/score, or story context."
+                )
+            }, 140L)
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && captureTarget.width > 0 && captureTarget.height > 0) {
+            val loc = IntArray(2)
+            captureTarget.getLocationInWindow(loc)
+            val rect = android.graphics.Rect(loc[0], loc[1], loc[0] + captureTarget.width, loc[1] + captureTarget.height)
+            try {
+                val bmp = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+                PixelCopy.request(window, rect, bmp, { status ->
+                    runOnUiThread {
+                        if (status == PixelCopy.SUCCESS) {
+                            openSheetWithFrame(bmp)
+                        } else {
+                            bmp.recycle()
+                            openSheetWithFrame(null)
+                        }
+                    }
+                }, mainHandler)
+                return
+            } catch (_: Throwable) {}
+        }
+        openSheetWithFrame(null)
+    }
+
+    private fun showFokkHaloSheet(isFromFullscreen: Boolean = false) {
+        if (!shouldOpenBottomSheet("fokk_halo")) return
+        val dialog = BottomSheetDialog(this)
+        trackActiveBottomSheet("fokk_halo", dialog)
+
+        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+        var settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        var rawToggle = com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
+        val isLight = isAppInLightMode()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#131720")
+        val pillBgCol = Color.parseColor(if (isLight) "#F1F5F9" else "#181D27")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#222938")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding(dp(18), dp(16), dp(18), dp(20))
+        }
+
+        // Header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val titleColBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        titleColBox.addView(TextView(this).apply {
+            text = if (isPro) "ondwave Halo" else "ondwave Halo · Pro Preview"
+            setTextColor(titleCol)
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
+        })
+        titleColBox.addView(TextView(this).apply {
+            text = "Cinema, video & music ambient lighting + synced lyrics"
+            setTextColor(subCol)
+            textSize = 12f
+        })
+        header.addView(titleColBox)
+
+        val masterSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+            isChecked = if (isPro) rawToggle else false
+        }
+        header.addView(masterSwitch)
+        root.addView(header)
+
+        // Live Interactive Mini-Preview Cinema Box (lets Free users preview smoothly too!)
+        val previewFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(126)).apply {
+                bottomMargin = dp(14)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#06090F"))
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 16f * d
+            }
+            clipChildren = true
+            clipToOutline = true
+        }
+        val previewOverlay = HaloAmbientOverlayView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val previewInnerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        val previewModeTitle = TextView(this).apply {
+            text = settings.presetMode.label
+            setTextColor(Color.WHITE)
+            textSize = 14.5f
+            setTypeface(null, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        val previewModeSub = TextView(this).apply {
+            text = settings.presetMode.subtitle
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(3), dp(24), 0)
+        }
+        previewInnerCard.addView(previewModeTitle)
+        previewInnerCard.addView(previewModeSub)
+        previewFrame.addView(previewOverlay)
+        previewFrame.addView(previewInnerCard)
+        root.addView(previewFrame)
+
+        fun refreshPreviewOverlay() {
+            previewModeTitle.text = settings.presetMode.label
+            previewModeSub.text = settings.presetMode.subtitle
+            previewOverlay.applyConfig(
+                mode = settings.presetMode,
+                intensity = settings.intensity,
+                thickness = settings.thickness,
+                speed = settings.speed,
+                compactPortrait = false
+            )
+            previewOverlay.setMediaPlaying(true)
+            val prevPalette = when (settings.presetMode) {
+                com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC ->
+                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ->
+                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT ->
+                    com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+                com.adshield.app.engine.HaloPresetMode.THEATER_WARM ->
+                    com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+                com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE ->
+                    com.adshield.app.engine.FokkHaloEngine.paletteForCustomTheme(settings.customPaletteIndex)
+            }
+            previewOverlay.updateTargetPalette(prevPalette)
+            previewOverlay.startGlow()
+        }
+        refreshPreviewOverlay()
+
+        // Preset Mode Chips
+        val chipScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipViews = mutableMapOf<com.adshield.app.engine.HaloPresetMode, TextView>()
+        val customRowHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) View.VISIBLE else View.GONE
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+        fun updatePresetChips() {
+            chipViews.forEach { (mode, tv) ->
+                val selected = settings.presetMode == mode
+                tv.setTextColor(if (selected) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (selected) accentCol else pillBgCol)
+                    if (!selected) setStroke(dp(1), strokeCol)
+                    cornerRadius = 18f * d
+                }
+            }
+            customRowHolder.visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
+        }
+
+        com.adshield.app.engine.HaloPresetMode.entries.forEach { mode ->
+            val chip = TextView(this).apply {
+                text = mode.label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(13), dp(7), dp(13), dp(7))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(8)
+                }
+                setOnClickListener {
+                    settings = settings.copy(presetMode = mode)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    updatePresetChips()
+                    refreshPreviewOverlay()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            chipViews[mode] = chip
+            chipRow.addView(chip)
+        }
+        chipScroll.addView(chipRow)
+        root.addView(chipScroll)
+
+        // Custom Palette Swatches (shown when Custom Glow active)
+        com.adshield.app.engine.FokkHaloEngine.CUSTOM_THEMES.forEachIndexed { idx, theme ->
+            val swatch = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(theme.primary, theme.secondary)
+                ).apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setStroke(if (settings.customPaletteIndex == idx) dp(2) else 0, Color.WHITE)
+                }
+                setOnClickListener {
+                    settings = settings.copy(customPaletteIndex = idx)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    for (cIdx in 0 until customRowHolder.childCount) {
+                        val v = customRowHolder.getChildAt(cIdx)
+                        (v.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
+                            if (cIdx == idx) dp(2) else 0,
+                            Color.WHITE
+                        )
+                    }
+                    refreshPreviewOverlay()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            customRowHolder.addView(swatch)
+        }
+        root.addView(customRowHolder)
+        updatePresetChips()
+
+        fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, onChanged: (Float) -> Unit) {
+            val lbl = TextView(this).apply {
+                text = "$label · ${((minVal + initialNorm * (maxVal - minVal)) * 100).toInt()}%"
+                setTextColor(titleCol)
+                textSize = 12.5f
+                setTypeface(null, Typeface.BOLD)
+            }
+            val bar = android.widget.SeekBar(this).apply {
+                max = 100
+                progress = (initialNorm * 100f).toInt().coerceIn(0, 100)
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
+                        val v = minVal + (p / 100f) * (maxVal - minVal)
+                        lbl.text = "$label · ${(v * 100).toInt()}%"
+                        onChanged(v)
+                    }
+                    override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                        if (isPro) syncHaloAmbientUi()
+                    }
+                })
+            }
+            root.addView(lbl)
+            root.addView(bar)
+        }
+
+        addSliderRow("Glow Intensity", (settings.intensity - 0.25f) / 0.75f, 0.25f, 1.0f) { v ->
+            settings = settings.copy(intensity = v)
+            refreshPreviewOverlay()
+        }
+        addSliderRow("Edge Spread", (settings.thickness - 0.45f) / 1.05f, 0.45f, 1.50f) { v ->
+            settings = settings.copy(thickness = v)
+            refreshPreviewOverlay()
+        }
+
+        fun addToggleRow(titleTxt: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, dp(4))
+            }
+            row.addView(TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                text = titleTxt
+                setTextColor(titleCol)
+                textSize = 13f
+            })
+            val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                isChecked = checked
+                setOnCheckedChangeListener { _, c -> onToggle(c) }
+            }
+            row.addView(sw)
+            root.addView(row)
+        }
+
+        addToggleRow("Glow softly on portrait music & video tabs", settings.glowInPortraitMedia) { checked ->
+            settings = settings.copy(glowInPortraitMedia = checked)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
+            if (isPro) syncHaloAmbientUi()
+        }
+        addToggleRow("Floating synced lyrics during songs", settings.syncedLyricsEnabled) { checked ->
+            settings = settings.copy(syncedLyricsEnabled = checked)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
+            if (isPro) syncHaloAmbientUi()
+        }
+
+        masterSwitch.setOnCheckedChangeListener { _, checked ->
+            if (!isPro && checked) {
+                masterSwitch.isChecked = false
+                dialog.dismiss()
+                showVpnProDialog()
+                return@setOnCheckedChangeListener
+            }
+            rawToggle = checked
+            settings = settings.copy(enabled = isPro && checked)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
+            syncHaloAmbientUi()
+        }
+
+        if (!isPro) {
+            val unlockBtn = com.google.android.material.button.MaterialButton(this).apply {
+                text = "Unlock ondwave Halo with Pro"
+                setTextColor(Color.WHITE)
+                backgroundTintList = ColorStateList.valueOf(Color.parseColor("#4F46E5"))
+                cornerRadius = dp(12)
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply {
+                    topMargin = dp(10)
+                }
+                setOnClickListener {
+                    dialog.dismiss()
+                    showVpnProDialog()
+                }
+            }
+            root.addView(unlockBtn)
+        }
+
+        root.addView(TextView(this).apply {
+            text = "100% on-device edge sampling — no microphone access, no frames stored or sent anywhere."
+            setTextColor(subCol)
+            textSize = 11f
+            setPadding(0, dp(10), 0, 0)
+            gravity = Gravity.CENTER
+        })
+
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        }
+        dialog.setContentView(scroll)
+        dialog.setOnDismissListener {
+            previewOverlay.stopGlow()
+            if (isFromFullscreen) syncHaloAmbientUi()
+        }
+        dialog.show()
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
@@ -6836,6 +7591,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!isHomePageUrl(current.url)) {
             setBrowserChromeVisible(true)
         }
+        mainHandler.post { syncHaloAmbientUi() }
         val previousTab = activeTab
         previousTab?.lastActiveTime = System.currentTimeMillis()
         if (previousTab != null && previousTab !== current) {
@@ -11293,6 +12049,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnToolSavedSummaries to "saved summaries bookmark",
             sheetBinding.rowBurnSession to "burn session clear",
             sheetBinding.btnMenuFokkEpoch to "fokk epoch watch snapshots memory diff",
+            sheetBinding.btnToolHalo to "ondwave halo cinema ambient glow music lyrics",
             sheetBinding.btnToolDualScreen to "dual screen split",
             sheetBinding.btnToolThemes to "wallpapers themes",
             sheetBinding.btnToolAiBlocker to "ai defuser blocker",
@@ -11346,6 +12103,24 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnMenuFokkEpoch.setOnClickListener {
             dialog.dismiss()
             showFokkEpochDialog()
+        }
+
+        run {
+            val haloCfg = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+            val isProHalo = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            sheetBinding.textMenuHaloStatus.text = when {
+                !isProHalo -> "PRO"
+                haloCfg.enabled -> haloCfg.presetMode.label.split(" ").first().uppercase(Locale.ROOT)
+                else -> "OFF"
+            }
+            sheetBinding.textMenuHaloStatus.setTextColor(
+                Color.parseColor(if (haloCfg.enabled) "#2DD4BF" else "#94A3B8")
+            )
+        }
+
+        sheetBinding.btnToolHalo.setOnClickListener {
+            dialog.dismiss()
+            showFokkHaloSheet()
         }
 
         sheetBinding.btnToolDualScreen.setOnClickListener {
@@ -13500,7 +14275,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
                 "Active (${licStatus.activeDevices}/${licStatus.maxDevices} devices) · Expires $exp"
             }
-            isPro -> "All Pro Oryn AI, Epoch & Vault features active"
+            isPro -> "All Pro Oryn AI, Epoch, Halo & Vault features active"
             hasRawLicense -> "Pro paused · Tap switch to re-enable"
             else -> "Standard free mode active"
         }
@@ -13512,13 +14287,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             com.adshield.app.engine.VpnEngine.setProModeEnabled(this, isChecked)
+            syncHaloAmbientUi()
             b.textProStatusHeader.text = if (isChecked) "ondwave Pro Active" else "ondwave Pro Inactive"
             b.textProStatusSub.text = when {
                 isChecked && hasRawLicense && licStatus.expiresAt > 0L -> {
                     val exp = android.text.format.DateFormat.format("MMM d, yyyy", licStatus.expiresAt)
                     "Active (${licStatus.activeDevices}/${licStatus.maxDevices} devices) · Expires $exp"
                 }
-                isChecked -> "All Pro Oryn AI, Epoch & Vault features active"
+                isChecked -> "All Pro Oryn AI, Epoch, Halo & Vault features active"
                 hasRawLicense -> "Pro paused · Tap switch to re-enable"
                 else -> "Standard free mode active"
             }
@@ -26614,6 +27390,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isHomePageUrl(activeWebView?.url)) {
             pushHomeLiveSportsToWebView(activeWebView)
         }
+        syncHaloAmbientUi()
         val routeFingerprint = getVpnRouteFingerprint()
         if (lastVpnRouteFingerprint != null && lastVpnRouteFingerprint != routeFingerprint) {
             activeWebView?.reload()
@@ -26866,6 +27643,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onPause() {
         isActivityResumed = false
+        stopHaloLoops()
         armWebMediaForBackground()
         super.onPause()
         activeTab?.let { cur -> captureActiveTabThumbnail(cur) }
@@ -27168,6 +27946,9 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopHaloLoops()
+        haloSampleBitmap?.recycle()
+        haloSampleBitmap = null
         contentMarginAnimator?.cancel()
         contentMarginAnimator = null
         runCatching { unregisterReceiver(meshStateReceiver) }
@@ -27589,6 +28370,8 @@ open class MediaHubActivity : AppCompatActivity() {
     ) {
         if (positionMs >= 0L) {
             currentMediaPositionMs = positionMs
+            haloLastPosMs = positionMs
+            haloLastPosRealtimeMs = android.os.SystemClock.elapsedRealtime()
         }
         if (durationMs >= 0L) {
             currentMediaDurationMs = durationMs
@@ -27661,7 +28444,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
             extractAndApplyMediaArtwork(host, artworkUrl)
+            refreshSyncedLyricsIfNeeded(currentMediaTitle, host)
+            syncHaloAmbientUi()
         } else if (!pausedByAudioFocusLoss) {
+            syncHaloAmbientUi()
             backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
             backgroundMediaKeepAlive = null
             stopPlaybackRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -27768,8 +28554,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             decoded
                         }
+                        val artPalette = com.adshield.app.engine.FokkHaloEngine.extractFromArtworkBitmap(bmp)
                         runOnUiThread {
                             if (artUrl == currentMediaArtUrl) {
+                                haloArtworkPalette = artPalette
                                 com.adshield.app.service.FokkMediaPlaybackService.activeArtBitmap = bmp
                                 updateMediaMetadata(currentMediaTitle, host, bmp)
                                 com.adshield.app.service.FokkMediaPlaybackService.start(
@@ -27778,6 +28566,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     host,
                                     isPlaying = isMediaPlaying
                                 )
+                                syncHaloAmbientUi()
                             }
                         }
                     }

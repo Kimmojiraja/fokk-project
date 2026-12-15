@@ -1769,9 +1769,6 @@ object FokkSearchAggregator {
         }
     }
 
-    /**
-     * Fetches structured news articles via GNews API with automatic round-robin across configured keys.
-     */
     fun fetchGNewsApi(query: String, max: Int = 3): List<CorroboratedSource> {
         val keys = BuildConfig.FOKK_AI_GNEWS_KEYS.split(",").map { it.trim() }.filter { it.isNotBlank() }
         if (keys.isEmpty()) return emptyList()
@@ -2129,6 +2126,64 @@ object FokkSearchAggregator {
             conn?.disconnect()
         }
     }
+
+    /**
+     * Fetches timestamped LRC lyrics lines for real-time active line display during playback.
+     */
+    suspend fun fetchSyncedLyricsLrc(songTitle: String, artistName: String): List<SyncedLyricLine> =
+        withContext(Dispatchers.IO) {
+            val cleanTrack = songTitle
+                .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+                .replace(Regex("""\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio)|ft\.?|feat\.?|4k|hd|lyrics?)\b""", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            val cleanArtist = artistName
+                .replace(Regex("""\s*(?:-|VEVO|Official|Topic)\s*$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            val queryStr = listOf(cleanArtist, cleanTrack).filter { it.length >= 2 }.joinToString(" ").trim()
+            if (queryStr.length < 3) return@withContext emptyList()
+            val tokens = queryStr.lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 3 && !isFunctionalStopWord(it) }
+                .distinct()
+            var conn: HttpURLConnection? = null
+            try {
+                val apiUrl = "https://lrclib.net/api/search?q=${Uri.encode(queryStr)}"
+                conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                    setRequestProperty("Accept", "application/json")
+                    connectTimeout = 2500
+                    readTimeout = 2800
+                }
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) return@withContext emptyList()
+                val arr = JSONArray(conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() })
+                val coverRx = Regex("""\b(cover|karaoke|instrumental|tribute|made famous|8-bit|lullaby)\b""", RegexOption.IGNORE_CASE)
+                var bestScore = -1
+                var bestSynced = ""
+                for (i in 0 until minOf(arr.length(), 10)) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val synced = obj.optString("syncedLyrics", "").trim()
+                    if (synced.length < 40) continue
+                    val t = obj.optString("trackName", "").trim()
+                    val a = obj.optString("artistName", "").trim()
+                    val hay = "$t $a".lowercase(Locale.ROOT)
+                    if (coverRx.containsMatchIn(hay)) continue
+                    val hits = if (tokens.isNotEmpty()) tokens.count { hay.contains(it) } else 1
+                    if (tokens.isNotEmpty() && hits == 0) continue
+                    val score = hits * 30 + (if (synced.length > 200) 10 else 0)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestSynced = synced
+                    }
+                }
+                if (bestSynced.isBlank()) emptyList() else FokkHaloEngine.parseLrcLyrics(bestSynced)
+            } catch (_: Exception) {
+                emptyList()
+            } finally {
+                conn?.disconnect()
+            }
+        }
 
     /**
      * Verifies whether a web/news candidate genuinely matches the query's concrete subject entities
@@ -2728,9 +2783,6 @@ object FokkSearchAggregator {
         }
     }
 
-    /**
-     * Queries Wikipedia REST API for clean, authoritative, zero-hallucination entity summary extract.
-     */
     fun fetchWikipediaSummaryExtract(title: String): String {
         var conn: HttpURLConnection? = null
         return try {
@@ -2809,9 +2861,6 @@ object FokkSearchAggregator {
         }
     }
 
-    /**
-     * Fetches encyclopedic summaries from Wikipedia search API.
-     */
     fun fetchWikipedia(query: String, max: Int = 2, focusQuery: String = query): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
