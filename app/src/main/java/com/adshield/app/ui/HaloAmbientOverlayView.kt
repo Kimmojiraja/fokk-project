@@ -2,7 +2,6 @@ package com.adshield.app.ui
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -10,10 +9,13 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import com.adshield.app.engine.FokkHaloEngine
+import com.adshield.app.engine.HaloBeatTracker
 import com.adshield.app.engine.HaloEdgePalette
 import com.adshield.app.engine.HaloPresetMode
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -21,6 +23,10 @@ import kotlin.math.sin
  * Hardware-friendly ambient edge glow overlay for ondwave Halo.
  * Strictly non-interactive (passes all touches through to underlying video/webview)
  * and pauses animation immediately when invisible or detached.
+ *
+ * Runs on a frame-rate independent simulation: colors ease toward the live palette in
+ * milliseconds (not seconds), beat pulse and scene-change energy punch the glow, and
+ * synced lyric changes call [triggerPulse] so the lighting reacts with the song.
  */
 class HaloAmbientOverlayView @JvmOverloads constructor(
     context: Context,
@@ -38,10 +44,18 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private var currentPalette: HaloEdgePalette = FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
     private var targetPalette: HaloEdgePalette = FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
     private var lastFrameMs: Long = 0L
+    private var lastDrawMs: Long = 0L
+    private var comfortStartMs: Long = 0L
+    private var comfortFactor: Float = 1f
+    private var beatPunchScale: Float = 0.45f
     private var phaseRad: Float = 0f
+    private var beatPhase: Float = 0f
+    private var transientEnergy: Float = 0f
+    private var lyricPulse: Float = 0f
+    private val beatTracker = HaloBeatTracker()
 
-    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var animRunning = false
 
     private val frameTick = object : Runnable {
@@ -50,6 +64,13 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
                 animRunning = false
                 return
             }
+            // ~30 fps is enough for soft ambient light and halves GPU work versus 60 fps.
+            val now = SystemClock.uptimeMillis()
+            if (now - lastDrawMs < 30L) {
+                postOnAnimation(this)
+                return
+            }
+            lastDrawMs = now
             stepSimulation()
             invalidate()
             postOnAnimation(this)
@@ -80,6 +101,10 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     fun setMediaPlaying(playing: Boolean) {
         if (this.isPlayingMedia == playing) return
         this.isPlayingMedia = playing
+        if (playing) {
+            comfortStartMs = SystemClock.uptimeMillis()
+            beatTracker.clear()
+        }
         if (visibility == VISIBLE) invalidate()
     }
 
@@ -94,9 +119,22 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Soft accent pulse used on lyric line changes, seek events and explicit beat hints.
+     */
+    fun triggerPulse(strength: Float = 1f) {
+        lyricPulse = max(lyricPulse, strength.coerceIn(0.15f, 1f))
+        if (visibility == VISIBLE) {
+            ensureAnimating()
+            invalidate()
+        }
+    }
+
     fun startGlow() {
+        if (visibility != VISIBLE) comfortStartMs = SystemClock.uptimeMillis()
         visibility = VISIBLE
         lastFrameMs = SystemClock.uptimeMillis()
+        lastDrawMs = lastFrameMs
         ensureAnimating()
         invalidate()
     }
@@ -141,28 +179,71 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         val dtSec = ((now - lastFrameMs).coerceIn(4L, 64L)) / 1000f
         lastFrameMs = now
 
-        val rate = when (presetMode) {
-            HaloPresetMode.CINEMA_SYNC -> 0.14f
-            HaloPresetMode.MUSIC_PULSE -> 0.16f
-            else -> 0.12f
+        val responseSec = when (presetMode) {
+            HaloPresetMode.CINEMA_SYNC -> 0.045f
+            HaloPresetMode.MUSIC_PULSE -> 0.075f
+            HaloPresetMode.SPECTRUM_DRIFT -> 0.12f
+            HaloPresetMode.THEATER_WARM -> 0.18f
+            HaloPresetMode.CUSTOM_DUOTONE -> 0.10f
         }
+
+        // A big jump between the current glow and the incoming frame palette means a scene cut or flash.
+        val dist = FokkHaloEngine.paletteDistance(currentPalette, targetPalette)
+        if (dist > 0.16f) {
+            transientEnergy = max(transientEnergy, (dist * 1.5f).coerceAtMost(1f))
+        }
+        if (isPlayingMedia) {
+            beatTracker.push(dist, now)
+        } else if (beatTracker.bpm != 0f || beatTracker.confidence != 0f) {
+            beatTracker.clear()
+        }
+
         currentPalette = HaloEdgePalette(
-            top = FokkHaloEngine.lerpColor(currentPalette.top, targetPalette.top, rate),
-            right = FokkHaloEngine.lerpColor(currentPalette.right, targetPalette.right, rate),
-            bottom = FokkHaloEngine.lerpColor(currentPalette.bottom, targetPalette.bottom, rate),
-            left = FokkHaloEngine.lerpColor(currentPalette.left, targetPalette.left, rate),
-            accent = FokkHaloEngine.lerpColor(currentPalette.accent, targetPalette.accent, rate)
+            top = FokkHaloEngine.smoothColor(currentPalette.top, targetPalette.top, dtSec, responseSec),
+            right = FokkHaloEngine.smoothColor(currentPalette.right, targetPalette.right, dtSec, responseSec),
+            bottom = FokkHaloEngine.smoothColor(currentPalette.bottom, targetPalette.bottom, dtSec, responseSec),
+            left = FokkHaloEngine.smoothColor(currentPalette.left, targetPalette.left, dtSec, responseSec),
+            accent = FokkHaloEngine.smoothColor(currentPalette.accent, targetPalette.accent, dtSec, responseSec)
         )
 
-        val playBoost = if (isPlayingMedia) 1.0f else 0.35f
+        transientEnergy *= exp(-dtSec / 0.20f)
+        lyricPulse *= exp(-dtSec / 0.16f)
+        if (transientEnergy < 0.002f) transientEnergy = 0f
+        if (lyricPulse < 0.002f) lyricPulse = 0f
+
+        val playBoost = if (isPlayingMedia) 1.0f else 0.32f
         val angularVel = when (presetMode) {
             HaloPresetMode.MUSIC_PULSE -> 2.4f
             HaloPresetMode.SPECTRUM_DRIFT -> 1.3f
-            HaloPresetMode.CINEMA_SYNC -> 0.8f
+            HaloPresetMode.CINEMA_SYNC -> 0.9f
             HaloPresetMode.THEATER_WARM -> 0.45f
             HaloPresetMode.CUSTOM_DUOTONE -> 1.1f
         } * speedScale * playBoost
         phaseRad = (phaseRad + angularVel * dtSec) % (2f * PI.toFloat())
+
+        val baseBpm = when (presetMode) {
+            HaloPresetMode.MUSIC_PULSE -> 104f
+            HaloPresetMode.CINEMA_SYNC -> 96f
+            else -> 88f
+        }
+        val trackedBpm = beatTracker.bpm
+        val useTrackedBeat = isPlayingMedia && beatTracker.confidence >= 0.22f && trackedBpm in 60f..170f
+        val bpm = (if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
+        beatPhase = (beatPhase + (bpm / 60f) * dtSec * playBoost) % 1f
+        if (beatTracker.consumeOnset() && useTrackedBeat) {
+            // Snap the pulse to a real detected hit so the beat lands on the action.
+            beatPhase = 0f
+        }
+        beatPunchScale = if (useTrackedBeat) 1f else 0.45f
+
+        // Auto-comfort: after a minute of glow, ease brightness down slowly to rest the eyes.
+        val visibleFor = (now - comfortStartMs).coerceAtLeast(0L)
+        comfortFactor = if (visibleFor <= 60_000L) {
+            1f
+        } else {
+            val t = ((visibleFor - 60_000L) / 120_000f).coerceIn(0f, 1f)
+            1f - 0.32f * t * t * (3f - 2f * t)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -186,86 +267,161 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             currentPalette
         }
 
-        val pulseFactor = when {
-            presetMode == HaloPresetMode.MUSIC_PULSE && isPlayingMedia ->
-                0.86f + 0.14f * ((sin(phaseRad * 2.0) * 0.65 + sin(phaseRad * 3.5) * 0.35).toFloat() * 0.5f + 0.5f)
-            isPlayingMedia ->
-                0.93f + 0.07f * (sin(phaseRad.toDouble()).toFloat() * 0.5f + 0.5f)
-            else -> 0.85f
+        // Sharp-attack beat punch (decays across the beat), scaled by the user's speed setting
+        val beatPunch = when (presetMode) {
+            HaloPresetMode.MUSIC_PULSE -> {
+                val p = 1f - beatPhase
+                p * p * p
+            }
+            HaloPresetMode.CINEMA_SYNC -> {
+                val p = 1f - beatPhase
+                p * p * 0.45f
+            }
+            HaloPresetMode.CUSTOM_DUOTONE -> {
+                val p = 1f - beatPhase
+                p * p * 0.6f
+            }
+            else -> 0f
         }
+        val liveEnergy = (transientEnergy * 0.85f + lyricPulse).coerceIn(0f, 1.2f)
+        val breath = if (isPlayingMedia) 0.93f + 0.07f * sin(phaseRad.toDouble()).toFloat() else 0.80f
+        val scaledBeat = beatPunch * beatPunchScale
+        val pulseFactor = (breath + scaledBeat * 0.20f + liveEnergy * 0.34f).coerceIn(0.65f, 1.8f)
 
-        val baseDepth = min(w, h) * (if (isCompactPortraitMode) 0.085f else 0.135f) * thicknessScale
-        val alphaScale = intensity * pulseFactor * (if (isCompactPortraitMode) 0.72f else 1.0f)
-        val primaryAlpha = (145f * alphaScale).toInt().coerceIn(18, 195)
-        val midAlpha = (primaryAlpha * 0.42f).toInt()
+        val baseDepth = min(w, h) * (if (isCompactPortraitMode) 0.09f else 0.14f) *
+            thicknessScale * (1f + 0.22f * scaledBeat + 0.30f * liveEnergy) * (0.85f + 0.15f * comfortFactor)
+        val alphaScale = intensity * pulseFactor * comfortFactor * (if (isCompactPortraitMode) 0.78f else 1.0f)
+        val primaryAlpha = (150f * alphaScale).toInt().coerceIn(20, 220)
 
-        // Top inward glow
-        edgePaint.shader = LinearGradient(
-            0f, 0f, 0f, baseDepth,
-            intArrayOf(
-                FokkHaloEngine.withAlpha(drawPalette.top, primaryAlpha),
-                FokkHaloEngine.withAlpha(drawPalette.top, midAlpha),
-                0x00000000
-            ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP
+        drawEdgeBands(canvas, w, h, baseDepth, drawPalette, primaryAlpha)
+
+        // Thin luminous rim line along the very edge (crisp neon border)
+        val rimAlpha = (primaryAlpha * 0.85f + 40f * liveEnergy).toInt().coerceIn(20, 255)
+        val rimThickness = (context.resources.displayMetrics.density * 1.6f).coerceAtLeast(1f)
+        fillPaint.color = FokkHaloEngine.withAlpha(
+            FokkHaloEngine.lerpColor(drawPalette.accent, 0xFFFFFFFF.toInt(), 0.35f),
+            rimAlpha
         )
-        canvas.drawRect(0f, 0f, w, baseDepth, edgePaint)
+        canvas.drawRect(0f, 0f, w, rimThickness, fillPaint)
+        canvas.drawRect(0f, h - rimThickness, w, h, fillPaint)
+        canvas.drawRect(0f, 0f, rimThickness, h, fillPaint)
+        canvas.drawRect(w - rimThickness, 0f, w, h, fillPaint)
 
-        // Bottom inward glow
-        edgePaint.shader = LinearGradient(
-            0f, h, 0f, h - baseDepth,
-            intArrayOf(
-                FokkHaloEngine.withAlpha(drawPalette.bottom, primaryAlpha),
-                FokkHaloEngine.withAlpha(drawPalette.bottom, midAlpha),
-                0x00000000
-            ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, h - baseDepth, w, h, edgePaint)
+        drawCornerBlooms(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
+        drawTravelingGlow(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
+    }
 
-        // Left inward glow
-        edgePaint.shader = LinearGradient(
-            0f, 0f, baseDepth, 0f,
-            intArrayOf(
-                FokkHaloEngine.withAlpha(drawPalette.left, primaryAlpha),
-                FokkHaloEngine.withAlpha(drawPalette.left, midAlpha),
-                0x00000000
-            ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, baseDepth, h, edgePaint)
+    /** Banded inward falloff: no per-frame gradient objects, very cheap on the GPU. */
+    private fun drawEdgeBands(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        maxAlpha: Int
+    ) {
+        val bands = 8
+        val bandH = (depth / bands).coerceAtLeast(0.5f)
+        for (i in 0 until bands) {
+            val t = i.toFloat() / (bands - 1).toFloat()
+            val falloff = (1f - t) * (1f - t)
+            val a = (maxAlpha * falloff).toInt()
+            if (a <= 0) continue
+            val start = i * bandH
+            val end = (i + 1) * bandH
+            fillPaint.color = FokkHaloEngine.withAlpha(palette.top, a)
+            canvas.drawRect(0f, start, w, end, fillPaint)
+            fillPaint.color = FokkHaloEngine.withAlpha(palette.bottom, a)
+            canvas.drawRect(0f, h - end, w, h - start, fillPaint)
+            fillPaint.color = FokkHaloEngine.withAlpha(palette.left, a)
+            canvas.drawRect(start, 0f, end, h, fillPaint)
+            fillPaint.color = FokkHaloEngine.withAlpha(palette.right, a)
+            canvas.drawRect(w - end, 0f, w - start, h, fillPaint)
+        }
+    }
 
-        // Right inward glow
-        edgePaint.shader = LinearGradient(
-            w, 0f, w - baseDepth, 0f,
-            intArrayOf(
-                FokkHaloEngine.withAlpha(drawPalette.right, primaryAlpha),
-                FokkHaloEngine.withAlpha(drawPalette.right, midAlpha),
-                0x00000000
-            ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(w - baseDepth, 0f, w, h, edgePaint)
-
-        // Subtle atmospheric corner blooms for organic cinema wrapping
-        val cornerRadius = baseDepth * 1.45f
-        val cornerAlpha = (primaryAlpha * 0.48f).toInt().coerceIn(8, 110)
-        fun drawCornerBloom(cx: Float, cy: Float, col: Int) {
-            cornerPaint.shader = RadialGradient(
+    private fun drawCornerBlooms(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        primaryAlpha: Int,
+        liveEnergy: Float
+    ) {
+        val cornerRadius = depth * 1.6f
+        val cornerAlpha = (primaryAlpha * (0.45f + 0.25f * liveEnergy)).toInt().coerceIn(8, 140)
+        fun bloom(cx: Float, cy: Float, col: Int) {
+            if (cornerRadius <= 1f) return
+            glowPaint.shader = RadialGradient(
                 cx, cy, cornerRadius,
                 intArrayOf(FokkHaloEngine.withAlpha(col, cornerAlpha), 0x00000000),
                 null,
                 Shader.TileMode.CLAMP
             )
-            canvas.drawCircle(cx, cy, cornerRadius, cornerPaint)
+            canvas.drawCircle(cx, cy, cornerRadius, glowPaint)
         }
-        drawCornerBloom(0f, 0f, FokkHaloEngine.lerpColor(drawPalette.top, drawPalette.left, 0.5f))
-        drawCornerBloom(w, 0f, FokkHaloEngine.lerpColor(drawPalette.top, drawPalette.right, 0.5f))
-        drawCornerBloom(0f, h, FokkHaloEngine.lerpColor(drawPalette.bottom, drawPalette.left, 0.5f))
-        drawCornerBloom(w, h, FokkHaloEngine.lerpColor(drawPalette.bottom, drawPalette.right, 0.5f))
+        bloom(0f, 0f, FokkHaloEngine.lerpColor(palette.top, palette.left, 0.5f))
+        bloom(w, 0f, FokkHaloEngine.lerpColor(palette.top, palette.right, 0.5f))
+        bloom(0f, h, FokkHaloEngine.lerpColor(palette.bottom, palette.left, 0.5f))
+        bloom(w, h, FokkHaloEngine.lerpColor(palette.bottom, palette.right, 0.5f))
+    }
+
+    /** Two soft light orbs that travel around the screen border with the current phase. */
+    private fun drawTravelingGlow(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        primaryAlpha: Int,
+        liveEnergy: Float
+    ) {
+        val perim = 2f * (w + h)
+        val orbRadius = depth * (1.9f + 0.5f * liveEnergy)
+        if (perim <= 0f || orbRadius <= 1f) return
+        val orbAlpha = (primaryAlpha * (0.75f + 0.25f * liveEnergy)).toInt().coerceIn(10, 200)
+        val t0 = (phaseRad / (2f * PI.toFloat())) % 1f
+        val offsets = floatArrayOf(0f, 0.5f)
+        for (offset in offsets) {
+            val t = ((t0 + offset) % 1f + 1f) % 1f
+            val d = t * perim
+            val cx: Float
+            val cy: Float
+            val col: Int
+            when {
+                d < w -> {
+                    cx = d
+                    cy = 0f
+                    col = palette.top
+                }
+                d < w + h -> {
+                    cx = w
+                    cy = d - w
+                    col = palette.right
+                }
+                d < 2f * w + h -> {
+                    cx = w - (d - w - h)
+                    cy = h
+                    col = palette.bottom
+                }
+                else -> {
+                    cx = 0f
+                    cy = h - (d - 2f * w - h)
+                    col = palette.left
+                }
+            }
+            glowPaint.shader = RadialGradient(
+                cx, cy, orbRadius,
+                intArrayOf(
+                    FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(col, 0xFFFFFFFF.toInt(), 0.25f), orbAlpha),
+                    FokkHaloEngine.withAlpha(col, (orbAlpha * 0.45f).toInt()),
+                    0x00000000
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, orbRadius, glowPaint)
+        }
     }
 }

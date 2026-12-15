@@ -393,6 +393,30 @@ object FokkHaloEngine {
         return if (best >= 0) lines[best] else null
     }
 
+    /**
+     * Frame-rate independent colour smoothing (exponential approach).
+     * [responseSec] is the time to cover most of the distance to the target color.
+     */
+    fun smoothColor(from: Int, to: Int, dtSec: Float, responseSec: Float): Int {
+        val factor = (1f - kotlin.math.exp(-dtSec / responseSec.coerceAtLeast(0.001f))).coerceIn(0f, 1f)
+        return lerpColor(from, to, factor)
+    }
+
+    /**
+     * Normalised 0..1 visual difference between two edge palettes.
+     * Callers use it to detect scene cuts / bright flashes for glow energy.
+     */
+    fun paletteDistance(a: HaloEdgePalette, b: HaloEdgePalette): Float {
+        fun dist(c1: Int, c2: Int): Int {
+            val dr = kotlin.math.abs(((c1 ushr 16) and 0xFF) - ((c2 ushr 16) and 0xFF))
+            val dg = kotlin.math.abs(((c1 ushr 8) and 0xFF) - ((c2 ushr 8) and 0xFF))
+            val db = kotlin.math.abs((c1 and 0xFF) - (c2 and 0xFF))
+            return (dr + dg + db) / 3
+        }
+        val avg = (dist(a.top, b.top) + dist(a.right, b.right) + dist(a.bottom, b.bottom) + dist(a.left, b.left)) / 4
+        return (avg / 255f).coerceIn(0f, 1f)
+    }
+
     fun lerpColor(c1: Int, c2: Int, t: Float): Int {
         val f = t.coerceIn(0f, 1f)
         val a = (((c1 ushr 24) and 0xFF) + (((c2 ushr 24) and 0xFF) - ((c1 ushr 24) and 0xFF)) * f).roundToInt().coerceIn(0, 255)
@@ -455,5 +479,127 @@ object FokkHaloEngine {
         val g = ((gf + m) * 255f).roundToInt().coerceIn(0, 255)
         val b = ((bf + m) * 255f).roundToInt().coerceIn(0, 255)
         return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+}
+
+/**
+ * Lightweight on-device tempo tracker for ondwave Halo.
+ *
+ * It watches visual change onsets (scene cuts, flashes, colour hits) from the live frame
+ * sampler, autocorrelates the last few seconds of onsets and reports an estimated tempo.
+ * It falls back softly (low confidence) when no clear rhythm is found.
+ * No audio capture, no microphone, no recording permission.
+ */
+class HaloBeatTracker {
+    private val capacity = 192
+    private val samples = FloatArray(capacity)
+    private var head = 0
+    private var count = 0
+    private var envelope = 0f
+    private var lastOnsetMs = 0L
+    private var lastComputeMs = 0L
+    private var onsetPending = false
+    private var smoothedBpm = 0f
+
+    /** Estimated tempo in beats per minute (0 when unknown). */
+    var bpm: Float = 0f
+        private set
+
+    /** 0..1 how sure the tracker is about [bpm]. */
+    var confidence: Float = 0f
+        private set
+
+    fun clear() {
+        for (i in 0 until capacity) samples[i] = 0f
+        head = 0
+        count = 0
+        envelope = 0f
+        lastOnsetMs = 0L
+        lastComputeMs = 0L
+        onsetPending = false
+        smoothedBpm = 0f
+        bpm = 0f
+        confidence = 0f
+    }
+
+    /**
+     * Feed one visual change amount (0..1) from the live frame loop, about 30 times a second.
+     */
+    fun push(energy: Float, nowMs: Long) {
+        val e = energy.coerceIn(0f, 1f)
+        val flux = max(0f, e - envelope)
+        envelope = envelope * 0.82f + e * 0.18f
+        samples[head] = flux
+        head = (head + 1) % capacity
+        if (count < capacity) count++
+        if (flux > 0.10f && nowMs - lastOnsetMs > 200L) {
+            lastOnsetMs = nowMs
+            onsetPending = true
+        }
+        if (nowMs - lastComputeMs >= 500L && count >= 64) {
+            lastComputeMs = nowMs
+            estimateTempo()
+        }
+    }
+
+    /** True once after a strong onset; callers use it to re-phase the beat pulse. */
+    fun consumeOnset(): Boolean {
+        val v = onsetPending
+        onsetPending = false
+        return v
+    }
+
+    private fun sampleAt(index: Int): Float {
+        val start = if (count < capacity) 0 else head
+        return samples[(start + index) % capacity]
+    }
+
+    private fun estimateTempo() {
+        val n = count
+        if (n < 64) return
+        var mean = 0f
+        for (i in 0 until n) mean += sampleAt(i)
+        mean /= n.toFloat()
+        var norm = 0f
+        for (i in 0 until n) {
+            val v = sampleAt(i) - mean
+            norm += v * v
+        }
+        if (norm <= 1e-4f) {
+            confidence *= 0.8f
+            return
+        }
+        // Frame spacing is about 1/30 s, so lags 9..34 cover roughly 53..200 bpm.
+        val minLag = 9
+        val maxLag = 34
+        var bestLag = 0
+        var bestScore = 0f
+        for (lag in minLag..maxLag) {
+            if (lag >= n) break
+            var sum = 0f
+            for (i in 0 until n - lag) {
+                sum += (sampleAt(i) - mean) * (sampleAt(i + lag) - mean)
+            }
+            val score = sum / norm
+            if (score > bestScore) {
+                bestScore = score
+                bestLag = lag
+            }
+        }
+        if (bestLag > 0 && bestScore > 0.18f) {
+            var candidate = 60f / (bestLag * (1f / 30f))
+            while (candidate > 150f) candidate /= 2f
+            while (candidate < 70f) candidate *= 2f
+            smoothedBpm = if (smoothedBpm <= 0f) candidate else smoothedBpm * 0.75f + candidate * 0.25f
+            bpm = smoothedBpm
+            confidence = bestScore.coerceIn(0f, 1f)
+        } else {
+            confidence *= 0.8f
+            if (confidence < 0.05f) {
+                confidence = 0f
+                bpm = 0f
+                smoothedBpm = 0f
+            }
+        }
     }
 }

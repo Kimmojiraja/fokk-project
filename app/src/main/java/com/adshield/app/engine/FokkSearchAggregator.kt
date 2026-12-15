@@ -2130,17 +2130,18 @@ object FokkSearchAggregator {
     /**
      * Fetches timestamped LRC lyrics lines for real-time active line display during playback.
      */
-    suspend fun fetchSyncedLyricsLrc(songTitle: String, artistName: String): List<SyncedLyricLine> =
+    suspend fun fetchSyncedLyricsLrc(songTitle: String, artistName: String, durationMs: Long = 0L): List<SyncedLyricLine> =
         withContext(Dispatchers.IO) {
             val cleanTrack = songTitle
                 .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
                 .replace(Regex("""\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio)|ft\.?|feat\.?|4k|hd|lyrics?)\b""", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
-            val cleanArtist = artistName
+            val cleanArtistRaw = artistName
                 .replace(Regex("""\s*(?:-|VEVO|Official|Topic)\s*$""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
+            val cleanArtist = if (cleanArtistRaw.contains(".")) "" else cleanArtistRaw
             val queryStr = listOf(cleanArtist, cleanTrack).filter { it.length >= 2 }.joinToString(" ").trim()
             if (queryStr.length < 3) return@withContext emptyList()
             val tokens = queryStr.lowercase(Locale.ROOT)
@@ -2171,7 +2172,17 @@ object FokkSearchAggregator {
                     if (coverRx.containsMatchIn(hay)) continue
                     val hits = if (tokens.isNotEmpty()) tokens.count { hay.contains(it) } else 1
                     if (tokens.isNotEmpty() && hits == 0) continue
-                    val score = hits * 30 + (if (synced.length > 200) 10 else 0)
+                    var score = hits * 30 + (if (synced.length > 200) 10 else 0)
+                    val entryDurationMs = (obj.optDouble("duration", 0.0) * 1000.0).toLong()
+                    if (durationMs > 5_000L && entryDurationMs > 5_000L) {
+                        val diff = kotlin.math.abs(durationMs - entryDurationMs)
+                        score += when {
+                            diff <= 2_500L -> 15
+                            diff <= 6_000L -> 8
+                            diff > 20_000L -> -8
+                            else -> 0
+                        }
+                    }
                     if (score > bestScore) {
                         bestScore = score
                         bestSynced = synced

@@ -715,6 +715,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private var haloFullscreenOverlay: HaloAmbientOverlayView? = null
     private var haloSyncedLyricText: TextView? = null
     private var haloSampleBitmap: Bitmap? = null
+    private var haloSampleInFlight = false
+    private var haloSampleStartedAt = 0L
     private var haloConsecutiveBlackFrames = 0
     private var haloArtworkPalette: com.adshield.app.engine.HaloEdgePalette? = null
     private val haloSyncedLyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<com.adshield.app.engine.SyncedLyricLine>>()
@@ -723,6 +725,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var haloLastPosMs: Long = -1L
     private var haloLastPosRealtimeMs: Long = 0L
     private var lastLyricWebPollMs: Long = 0L
+    private var haloLastLyricLineText: String = ""
     private var isHaloSampleLoopActive = false
     private var isHaloLyricLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
@@ -4857,10 +4860,25 @@ open class MediaHubActivity : AppCompatActivity() {
         override fun run() {
             if (!isHaloSampleLoopActive || isFinishing || isDestroyed || !isActivityResumed) {
                 isHaloSampleLoopActive = false
+                haloSampleInFlight = false
                 return
             }
-            sampleViewportEdgeColorsForHalo()
-            haloHandler.postDelayed(this, 130L)
+            if (haloSampleInFlight) {
+                // Wait for the previous frame capture instead of piling up stale requests.
+                if (android.os.SystemClock.uptimeMillis() - haloSampleStartedAt > 600L) {
+                    haloSampleInFlight = false
+                } else {
+                    haloHandler.postDelayed(this, 16L)
+                    return
+                }
+            }
+            haloSampleInFlight = true
+            haloSampleStartedAt = android.os.SystemClock.uptimeMillis()
+            val requested = sampleViewportEdgeColorsForHalo()
+            if (!requested) {
+                haloSampleInFlight = false
+                haloHandler.postDelayed(this, 45L)
+            }
         }
     }
 
@@ -4871,13 +4889,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 return
             }
             updateSyncedLyricDisplay()
-            haloHandler.postDelayed(this, 260L)
+            haloHandler.postDelayed(this, 90L)
         }
     }
 
     private fun stopHaloLoops() {
         isHaloSampleLoopActive = false
         isHaloLyricLoopActive = false
+        haloSampleInFlight = false
         haloHandler.removeCallbacks(haloSampleRunnable)
         haloHandler.removeCallbacks(haloLyricTickRunnable)
         haloFullscreenOverlay?.stopGlow()
@@ -4955,9 +4974,11 @@ open class MediaHubActivity : AppCompatActivity() {
             (isMediaPlaying || showFullscreenGlow)
         if (shouldRunCinemaSampler && !isHaloSampleLoopActive) {
             isHaloSampleLoopActive = true
+            haloSampleInFlight = false
             haloHandler.post(haloSampleRunnable)
         } else if (!shouldRunCinemaSampler && isHaloSampleLoopActive) {
             isHaloSampleLoopActive = false
+            haloSampleInFlight = false
             haloHandler.removeCallbacks(haloSampleRunnable)
         }
 
@@ -4979,26 +5000,30 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun sampleViewportEdgeColorsForHalo() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing || isDestroyed) return
+    private fun sampleViewportEdgeColorsForHalo(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isFinishing || isDestroyed) return false
         val targetView: View = if (isFullscreenCustomView) {
             binding.fullscreenContainer
         } else {
-            activeWebView ?: return
+            activeWebView ?: return false
         }
-        if (targetView.width <= 16 || targetView.height <= 16) return
+        if (targetView.width <= 16 || targetView.height <= 16) return false
         val loc = IntArray(2)
         targetView.getLocationInWindow(loc)
         val rect = android.graphics.Rect(loc[0], loc[1], loc[0] + targetView.width, loc[1] + targetView.height)
-        if (rect.width() <= 0 || rect.height() <= 0) return
+        if (rect.width() <= 0 || rect.height() <= 0) return false
 
         val sampleW = 24
         val sampleH = 14
         val bmp = haloSampleBitmap?.takeIf { !it.isRecycled && it.width == sampleW && it.height == sampleH }
             ?: Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { haloSampleBitmap = it }
 
-        try {
+        return try {
             PixelCopy.request(window, rect, bmp, { result ->
+                haloSampleInFlight = false
+                if (isHaloSampleLoopActive && isActivityResumed && !isFinishing && !isDestroyed) {
+                    haloHandler.postDelayed(haloSampleRunnable, 60L)
+                }
                 if (isFinishing || isDestroyed) return@request
                 val overlay = if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
                 if (overlay == null || overlay.visibility != View.VISIBLE) return@request
@@ -5024,8 +5049,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             }, haloHandler)
+            true
         } catch (_: Throwable) {
             // Gracefully fall back without disturbing playback
+            false
         }
     }
 
@@ -5036,7 +5063,11 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         val cleanT = title.trim()
-        val cleanA = artist.trim()
+            .replace(Regex("""\s*[-|]\s*YouTube\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        // Some sites hand the page domain as the "artist". That breaks lyric lookup.
+        val rawArtist = artist.trim()
+        val cleanA = if (rawArtist.isBlank() || rawArtist.contains(".")) "" else rawArtist
         if (cleanT.length < 3 || cleanT.equals("ondwave", true)) return
         val key = "${cleanA.lowercase(Locale.ROOT)}|${cleanT.lowercase(Locale.ROOT)}"
         if (key == activeSyncedLyricTrackKey) return
@@ -5048,11 +5079,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         activeSyncedLyrics = emptyList()
         lifecycleScope.launch(Dispatchers.IO) {
-            val fetched = com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(cleanT, cleanA)
+            val fetched = com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(cleanT, cleanA, currentMediaDurationMs)
             haloSyncedLyricsCache[key] = fetched
             withContext(Dispatchers.Main) {
                 if (activeSyncedLyricTrackKey == key && !isFinishing && !isDestroyed) {
                     activeSyncedLyrics = fetched
+                    haloLastLyricLineText = ""
                     syncHaloAmbientUi()
                 }
             }
@@ -5064,10 +5096,11 @@ open class MediaHubActivity : AppCompatActivity() {
         if (!settings.enabled || !settings.syncedLyricsEnabled || activeSyncedLyrics.isEmpty() || !isMediaPlaying) {
             haloSyncedLyricText?.visibility = View.GONE
             binding.tvPortraitSyncedLyric.visibility = View.GONE
+            haloLastLyricLineText = ""
             return
         }
         val nowElapsed = android.os.SystemClock.elapsedRealtime()
-        if (nowElapsed - lastLyricWebPollMs >= 1400L) {
+        if (nowElapsed - lastLyricWebPollMs >= 420L) {
             lastLyricWebPollMs = nowElapsed
             resolveMediaWebView()?.evaluateJavascript(
                 "(function(){var m=document.querySelector('video,audio');return m&&isFinite(m.currentTime)?Math.round(m.currentTime*1000):-1;})()"
@@ -5080,7 +5113,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         val estPos = if (haloLastPosMs >= 0L) {
-            haloLastPosMs + (nowElapsed - haloLastPosRealtimeMs).coerceIn(0L, 2600L)
+            haloLastPosMs + (nowElapsed - haloLastPosRealtimeMs).coerceIn(0L, 1500L)
         } else {
             currentMediaPositionMs
         }
@@ -5089,8 +5122,16 @@ open class MediaHubActivity : AppCompatActivity() {
         val otherTv = if (isFullscreenCustomView) binding.tvPortraitSyncedLyric else haloSyncedLyricText
         otherTv?.visibility = View.GONE
         if (activeLine != null && activeLine.text.isNotBlank()) {
-            if (targetTv?.text?.toString() != activeLine.text) {
-                targetTv?.text = activeLine.text
+            if (targetTv != null && targetTv.text?.toString() != activeLine.text) {
+                targetTv.text = activeLine.text
+                haloLastLyricLineText = activeLine.text
+                // New lyric line: animate the capsule in and pulse the Halo glow with the song.
+                targetTv.animate().cancel()
+                targetTv.alpha = 0.25f
+                targetTv.translationY = 6f * resources.displayMetrics.density
+                targetTv.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+                val pulseOverlay = if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
+                pulseOverlay?.triggerPulse(1f)
             }
             targetTv?.visibility = View.VISIBLE
         } else {
@@ -28444,7 +28485,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
             extractAndApplyMediaArtwork(host, artworkUrl)
-            refreshSyncedLyricsIfNeeded(currentMediaTitle, host)
+            refreshSyncedLyricsIfNeeded(currentMediaTitle, currentMediaArtist)
             syncHaloAmbientUi()
         } else if (!pausedByAudioFocusLoss) {
             syncHaloAmbientUi()
