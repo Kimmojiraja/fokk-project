@@ -89,7 +89,7 @@ class HaloMicBeatDetector {
 
     @SuppressLint("MissingPermission")
     private fun openRecord(): AudioRecord? {
-        val sampleRate = 22050
+        val sampleRate = 16000
         val minBuf = AudioRecord.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_IN_MONO,
@@ -98,6 +98,7 @@ class HaloMicBeatDetector {
         if (minBuf <= 0) return null
         val bufSize = maxOf(minBuf * 2, sampleRate / 5)
         val sources = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
             MediaRecorder.AudioSource.UNPROCESSED,
             MediaRecorder.AudioSource.MIC
         )
@@ -119,9 +120,7 @@ class HaloMicBeatDetector {
         return null
     }
 
-    private fun goertzelMag(samples: FloatArray, n: Int, targetHz: Float, sampleRate: Int): Float {
-        val omega = (2.0 * PI * targetHz / sampleRate.toDouble())
-        val coeff = (2.0 * cos(omega)).toFloat()
+    private fun goertzelMag(samples: FloatArray, n: Int, coeff: Float): Float {
         var q1 = 0f
         var q2 = 0f
         for (i in 0 until n) {
@@ -133,17 +132,28 @@ class HaloMicBeatDetector {
         return sqrt(power) / n.toFloat()
     }
 
+    private fun precomputeCoeff(targetHz: Float, sampleRate: Int): Float {
+        return (2.0 * cos(2.0 * PI * targetHz / sampleRate.toDouble())).toFloat()
+    }
+
     private fun readLoop(record: AudioRecord) {
-        Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-        val sampleRate = 22050
-        val frame = 1024 // about 46 ms at 22 kHz
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        val sampleRate = 16000
+        val frame = 512 // ~32 ms low-CPU frame at 16 kHz
         val pcm = ShortArray(frame)
         val norm = FloatArray(frame)
+        val cBass1 = precomputeCoeff(68f, sampleRate)
+        val cBass2 = precomputeCoeff(125f, sampleRate)
+        val cMid1 = precomputeCoeff(440f, sampleRate)
+        val cMid2 = precomputeCoeff(1180f, sampleRate)
+        val cHigh1 = precomputeCoeff(3400f, sampleRate)
+        val cHigh2 = precomputeCoeff(6200f, sampleRate)
         var bassEnvelope = 0f
         var bassPeak = 0.08f
         var midPeak = 0.07f
         var highPeak = 0.05f
         var lastOnsetMs = 0L
+        var lastEmitMs = 0L
         try {
             record.startRecording()
             while (running.get()) {
@@ -163,13 +173,13 @@ class HaloMicBeatDetector {
                 val rms = sqrt(sum / n)
                 val level = (rms * 5f).coerceIn(0f, 1f)
 
-                val rawBass = (goertzelMag(norm, n, 68f, sampleRate) + goertzelMag(norm, n, 125f, sampleRate)) * 0.5f
-                val rawMid = (goertzelMag(norm, n, 440f, sampleRate) + goertzelMag(norm, n, 1180f, sampleRate)) * 0.5f
-                val rawHigh = (goertzelMag(norm, n, 3600f, sampleRate) + goertzelMag(norm, n, 6800f, sampleRate)) * 0.5f
+                val rawBass = (goertzelMag(norm, n, cBass1) + goertzelMag(norm, n, cBass2)) * 0.5f
+                val rawMid = (goertzelMag(norm, n, cMid1) + goertzelMag(norm, n, cMid2)) * 0.5f
+                val rawHigh = (goertzelMag(norm, n, cHigh1) + goertzelMag(norm, n, cHigh2)) * 0.5f
 
-                bassPeak = max(0.03f, max(rawBass, bassPeak * 0.992f))
-                midPeak = max(0.025f, max(rawMid, midPeak * 0.992f))
-                highPeak = max(0.02f, max(rawHigh, highPeak * 0.992f))
+                bassPeak = max(0.03f, max(rawBass, bassPeak * 0.990f))
+                midPeak = max(0.025f, max(rawMid, midPeak * 0.990f))
+                highPeak = max(0.02f, max(rawHigh, highPeak * 0.990f))
 
                 val bass = if (rms < 0.008f) 0f else (rawBass / bassPeak).coerceIn(0f, 1f)
                 val mid = if (rms < 0.008f) 0f else (rawMid / midPeak).coerceIn(0f, 1f)
@@ -179,19 +189,21 @@ class HaloMicBeatDetector {
                 val now = SystemClock.uptimeMillis()
                 val flux = maxOf(0f, weighted - bassEnvelope)
                 bassEnvelope = bassEnvelope * 0.78f + weighted * 0.22f
-                // Quiet room noise stays calm; kick/bass/snare transients punch accurately.
                 val onset = flux > 0.11f && rms > 0.015f && now - lastOnsetMs > 190L
                 if (onset) lastOnsetMs = now
                 tracker.push(min(1f, flux * 4.5f), now)
-                listener?.onMicBeatBands(
-                    bass = bass,
-                    mid = mid,
-                    high = high,
-                    level = max(level, weighted),
-                    bpm = tracker.bpm,
-                    confidence = tracker.confidence,
-                    onset = onset
-                )
+                if (onset || now - lastEmitMs >= 32L) {
+                    lastEmitMs = now
+                    listener?.onMicBeatBands(
+                        bass = bass,
+                        mid = mid,
+                        high = high,
+                        level = max(level, weighted),
+                        bpm = tracker.bpm,
+                        confidence = tracker.confidence,
+                        onset = onset
+                    )
+                }
             }
         } catch (_: Throwable) {
             // Fall through to cleanup.

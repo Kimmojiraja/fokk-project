@@ -115,10 +115,7 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private val eqLeftPath = Path()
     private val eqRightPath = Path()
 
-    // Cached edge shaders refreshed only when size, depth, or quantized palette changes
-    private var cachedW = 0f
-    private var cachedH = 0f
-    private var cachedDepth = -1f
+    // Cached unit shaders refreshed only when quantized palette shifts (>12 per RGB channel)
     private var cachedTopCol = 0
     private var cachedRightCol = 0
     private var cachedBottomCol = 0
@@ -127,17 +124,19 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private var bottomEdgeShader: LinearGradient? = null
     private var leftEdgeShader: LinearGradient? = null
     private var rightEdgeShader: LinearGradient? = null
+    private var tlCornerShader: RadialGradient? = null
+    private var trCornerShader: RadialGradient? = null
+    private var blCornerShader: RadialGradient? = null
+    private var brCornerShader: RadialGradient? = null
     private var sweepShader: SweepGradient? = null
     private var cachedSweepKey = 0L
 
-    private val unitWhiteBloomShader = RadialGradient(
-        0f,
-        0f,
-        1f,
-        intArrayOf(0xFFFFFFFF.toInt(), 0xAAFFFFFF.toInt(), 0x26FFFFFF.toInt(), 0x00FFFFFF),
-        floatArrayOf(0f, 0.34f, 0.72f, 1f),
-        Shader.TileMode.CLAMP
-    )
+    private fun colorShiftSignificant(a: Int, b: Int, threshold: Int = 12): Boolean {
+        val dr = abs(((a ushr 16) and 0xFF) - ((b ushr 16) and 0xFF))
+        val dg = abs(((a ushr 8) and 0xFF) - ((b ushr 8) and 0xFF))
+        val db = abs((a and 0xFF) - (b and 0xFF))
+        return dr > threshold || dg > threshold || db > threshold
+    }
 
     private var animRunning = false
 
@@ -174,12 +173,26 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         visualStyle: HaloVisualStyle = this.visualStyle,
         sensitivity: Float = this.sensitivity
     ) {
+        val nextIntensity = intensity.coerceIn(0.20f, 1.0f)
+        val nextThickness = thickness.coerceIn(0.45f, 1.50f)
+        val nextSpeed = speed.coerceIn(0.35f, 1.80f)
+        val nextSens = sensitivity.coerceIn(0.50f, 2.0f)
+        if (this.presetMode == mode &&
+            this.visualStyle == visualStyle &&
+            abs(this.intensity - nextIntensity) < 0.005f &&
+            abs(this.thicknessScale - nextThickness) < 0.005f &&
+            abs(this.speedScale - nextSpeed) < 0.005f &&
+            abs(this.sensitivity - nextSens) < 0.005f &&
+            this.isCompactPortraitMode == compactPortrait
+        ) {
+            return
+        }
         this.presetMode = mode
         this.visualStyle = visualStyle
-        this.intensity = intensity.coerceIn(0.20f, 1.0f)
-        this.thicknessScale = thickness.coerceIn(0.45f, 1.50f)
-        this.speedScale = speed.coerceIn(0.35f, 1.80f)
-        this.sensitivity = sensitivity.coerceIn(0.50f, 2.0f)
+        this.intensity = nextIntensity
+        this.thicknessScale = nextThickness
+        this.speedScale = nextSpeed
+        this.sensitivity = nextSens
         this.isCompactPortraitMode = compactPortrait
         invalidate()
     }
@@ -200,6 +213,7 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     }
 
     fun updateTargetPalette(palette: HaloEdgePalette, snapImmediately: Boolean = false) {
+        if (!snapImmediately && this.targetPalette == palette) return
         this.targetPalette = palette
         if (snapImmediately) {
             this.currentPalette = palette
@@ -345,6 +359,7 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     }
 
     fun startGlow() {
+        if (visibility == VISIBLE && animRunning) return
         if (visibility != VISIBLE) comfortStartMs = SystemClock.uptimeMillis()
         visibility = VISIBLE
         lastFrameMs = SystemClock.uptimeMillis()
@@ -614,27 +629,19 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     }
 
     private fun refreshEdgeShadersIfNeeded(w: Float, h: Float, depth: Float, p: HaloEdgePalette) {
-        val quantDepth = (depth / 4f).toInt() * 4f
-        val sizeChanged = abs(w - cachedW) > 1f || abs(h - cachedH) > 1f
-        val depthChanged = abs(quantDepth - cachedDepth) >= 4f
-        if (!sizeChanged && !depthChanged &&
-            topEdgeShader != null &&
-            p.top == cachedTopCol &&
-            p.right == cachedRightCol &&
-            p.bottom == cachedBottomCol &&
-            p.left == cachedLeftCol
+        if (topEdgeShader != null &&
+            !colorShiftSignificant(p.top, cachedTopCol) &&
+            !colorShiftSignificant(p.right, cachedRightCol) &&
+            !colorShiftSignificant(p.bottom, cachedBottomCol) &&
+            !colorShiftSignificant(p.left, cachedLeftCol)
         ) {
             return
         }
-        cachedW = w
-        cachedH = h
-        cachedDepth = quantDepth.coerceAtLeast(8f)
         cachedTopCol = p.top
         cachedRightCol = p.right
         cachedBottomCol = p.bottom
         cachedLeftCol = p.left
 
-        val d = cachedDepth
         val stops = floatArrayOf(0f, 0.28f, 0.68f, 1f)
         fun ramp(col: Int): IntArray = intArrayOf(
             FokkHaloEngine.withAlpha(col, 240),
@@ -643,10 +650,18 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             0x00000000
         )
 
-        topEdgeShader = LinearGradient(0f, 0f, 0f, d, ramp(p.top), stops, Shader.TileMode.CLAMP)
-        bottomEdgeShader = LinearGradient(0f, h, 0f, h - d, ramp(p.bottom), stops, Shader.TileMode.CLAMP)
-        leftEdgeShader = LinearGradient(0f, 0f, d, 0f, ramp(p.left), stops, Shader.TileMode.CLAMP)
-        rightEdgeShader = LinearGradient(w, 0f, w - d, 0f, ramp(p.right), stops, Shader.TileMode.CLAMP)
+        // Unit 0..1 gradients scaled via Matrix on draw so beat depth never reallocates shaders
+        topEdgeShader = LinearGradient(0f, 0f, 0f, 1f, ramp(p.top), stops, Shader.TileMode.CLAMP)
+        bottomEdgeShader = LinearGradient(0f, 0f, 0f, -1f, ramp(p.bottom), stops, Shader.TileMode.CLAMP)
+        leftEdgeShader = LinearGradient(0f, 0f, 1f, 0f, ramp(p.left), stops, Shader.TileMode.CLAMP)
+        rightEdgeShader = LinearGradient(0f, 0f, -1f, 0f, ramp(p.right), stops, Shader.TileMode.CLAMP)
+
+        val cornerStops = floatArrayOf(0f, 0.34f, 0.72f, 1f)
+        fun radial(col: Int): RadialGradient = RadialGradient(0f, 0f, 1f, ramp(col), cornerStops, Shader.TileMode.CLAMP)
+        tlCornerShader = radial(FokkHaloEngine.lerpColor(p.top, p.left, 0.5f))
+        trCornerShader = radial(FokkHaloEngine.lerpColor(p.top, p.right, 0.5f))
+        blCornerShader = radial(FokkHaloEngine.lerpColor(p.bottom, p.left, 0.5f))
+        brCornerShader = radial(FokkHaloEngine.lerpColor(p.bottom, p.right, 0.5f))
     }
 
     private fun drawSmoothGradientWash(
@@ -663,21 +678,35 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         val highGain = (0.85f + 0.35f * smoothHigh).coerceIn(0.75f, 1.25f)
 
         topEdgeShader?.let { sh ->
+            reusableMatrix.reset()
+            reusableMatrix.setScale(1f, d)
+            sh.setLocalMatrix(reusableMatrix)
             glowPaint.shader = sh
             glowPaint.alpha = (primaryAlpha * highGain).toInt().coerceIn(8, 245)
             canvas.drawRect(0f, 0f, w, d, glowPaint)
         }
         bottomEdgeShader?.let { sh ->
+            reusableMatrix.reset()
+            reusableMatrix.setScale(1f, d)
+            reusableMatrix.postTranslate(0f, h)
+            sh.setLocalMatrix(reusableMatrix)
             glowPaint.shader = sh
             glowPaint.alpha = (primaryAlpha * bassGain).toInt().coerceIn(8, 250)
             canvas.drawRect(0f, h - d, w, h, glowPaint)
         }
         leftEdgeShader?.let { sh ->
+            reusableMatrix.reset()
+            reusableMatrix.setScale(d, 1f)
+            sh.setLocalMatrix(reusableMatrix)
             glowPaint.shader = sh
             glowPaint.alpha = (primaryAlpha * midGain).toInt().coerceIn(8, 245)
             canvas.drawRect(0f, 0f, d, h, glowPaint)
         }
         rightEdgeShader?.let { sh ->
+            reusableMatrix.reset()
+            reusableMatrix.setScale(d, 1f)
+            reusableMatrix.postTranslate(w, 0f)
+            sh.setLocalMatrix(reusableMatrix)
             glowPaint.shader = sh
             glowPaint.alpha = (primaryAlpha * midGain).toInt().coerceIn(8, 245)
             canvas.drawRect(w - d, 0f, w, h, glowPaint)
@@ -698,25 +727,21 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         val cornerRadius = (depth * (1.55f + 0.25f * smoothBass)).coerceAtLeast(16f)
         val cornerAlpha = (primaryAlpha * (0.48f + 0.24f * liveEnergy)).toInt().coerceIn(8, 165)
 
-        fun bloomAt(cx: Float, cy: Float, tintCol: Int) {
+        fun bloomAt(cx: Float, cy: Float, shader: RadialGradient?) {
+            if (shader == null) return
             reusableMatrix.reset()
             reusableMatrix.setScale(cornerRadius, cornerRadius)
             reusableMatrix.postTranslate(cx, cy)
-            unitWhiteBloomShader.setLocalMatrix(reusableMatrix)
-            glowPaint.shader = unitWhiteBloomShader
-            glowPaint.colorFilter = null
-            // Tint via Paint.setColorFilter for zero shader allocation
-            glowPaint.color = FokkHaloEngine.withAlpha(tintCol, cornerAlpha)
+            shader.setLocalMatrix(reusableMatrix)
+            glowPaint.shader = shader
             glowPaint.alpha = cornerAlpha
-            glowPaint.colorFilter = android.graphics.PorterDuffColorFilter(tintCol, android.graphics.PorterDuff.Mode.SRC_IN)
             canvas.drawCircle(cx, cy, cornerRadius, glowPaint)
         }
 
-        bloomAt(0f, 0f, FokkHaloEngine.lerpColor(palette.top, palette.left, 0.5f))
-        bloomAt(w, 0f, FokkHaloEngine.lerpColor(palette.top, palette.right, 0.5f))
-        bloomAt(0f, h, FokkHaloEngine.lerpColor(palette.bottom, palette.left, 0.5f))
-        bloomAt(w, h, FokkHaloEngine.lerpColor(palette.bottom, palette.right, 0.5f))
-        glowPaint.colorFilter = null
+        bloomAt(0f, 0f, tlCornerShader)
+        bloomAt(w, 0f, trCornerShader)
+        bloomAt(0f, h, blCornerShader)
+        bloomAt(w, h, brCornerShader)
         glowPaint.shader = null
         glowPaint.alpha = 255
     }
