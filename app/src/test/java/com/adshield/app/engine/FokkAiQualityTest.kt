@@ -232,4 +232,23 @@ class FokkAiQualityTest {
         assertTrue(singlePlan.showMiddleVisual)
         assertFalse(singlePlan.showBottomVisual)
     }
+
+    @Test
+    fun `youtube behind the scenes routes to MECHANISM_EXPLAINER and sanitizeLlmOutput preserves escaped stars and splits walls of prose`() {
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.MECHANISM_EXPLAINER,
+            FokkAiEngine.classifyAnswerFormatMode(
+                "How did the choreography for the opening scene get created",
+                pageHost = "m.youtube.com"
+            )
+        )
+
+        val starSample = "- **Artist** — \\*NSYNC (American boy band)"
+        val cleanedStar = FokkAiEngine.sanitizeLlmOutput(starSample)
+        assertTrue(cleanedStar.contains("\\*NSYNC"))
+
+        val denseWall = "The choreography for the opening scene was not newly created for the film and instead adapts the classic music video dance. Director Shawn Levy and Ryan Reynolds chose the track specifically for its recognizable puppetry movement. Choreographer Darrin Dewitt Henson originally designed those signature synchronized steps for the group in 2000. Synchronizing the suit costume with sharp robotic gestures immediately gave the opening title sequence its viral punch."
+        val splitResult = FokkAiEngine.sanitizeLlmOutput(denseWall)
+        assertTrue(splitResult.contains("\n\n"))
+    }
 }
