@@ -118,11 +118,13 @@ object FokkSearchAggregator {
         "ebay.com", "amazon.com", "aliexpress.com", "walmart.com",
         "etsy.com", "flipkart.com", "meesho.com",
         "liveauctioneers.com", "invaluable.com", "sothebys.com", "christies.com",
-        // Football rumor farms & clickbait aggregators
+        // Football rumor farms & clickbait/AI-slop aggregators
         "sportslens.com", "footballtransfers.com", "givemesport.com", "sportsmole.co.uk",
         "caughtoffside.com", "hitc.com", "tbrfootball.com", "nowarsenal.com",
         "dailycannon.com", "footballinsider247.com", "ghanasoccernet.com", "soccersouls.com",
-        "tribuna.com", "fabrizio-romano-fan.com", "esportport.com", "kickscore.com", "vitalfootball.co.uk",
+        "tribuna.com", "fabrizio-romano-fan.com", "esportport.com",
+        "kickscore.com", "kickscore.net", "kickscore.co.uk", "kickscore.org", "kickscore.io",
+        "vitalfootball.co.uk", "footballwhispers.com", "howpremium.com",
         // Gossip & tabloid clickbait
         "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "dailymail.co.uk",
         "mirror.co.uk", "ok.co.uk", "heatworld.com", "tmz.com",
@@ -2125,6 +2127,129 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Fetches time-synced LRC lyrics from LRCLIB for ondwave Halo's kinetic lyric stage.
+     * Supports exact `/api/get` lookup when track+artist are known plus scored `/api/search`
+     * with duration matching so YouTube Music, Spotify web, and video titles resolve cleanly.
+     */
+    fun fetchSyncedLyricsLrc(
+        rawTitle: String,
+        rawArtist: String = "",
+        durationMs: Long = -1L
+    ): List<SyncedLyricLine> {
+        val noiseTagRx = Regex(
+            """[\[(](?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visualizer|hd|4k)|lyric(?:s)?(?:\s+video)?|audio|hd|4k|8k|remaster(?:ed)?(?:\s+\d{4})?|full\s*(?:video|song|audio)|explicit|clean|live(?:\s+at[^)\]]*)?|slowed(?:\s*\+\s*reverb)?|sped\s*up)[\])]""",
+            RegexOption.IGNORE_CASE
+        )
+        val cleanRaw = rawTitle
+            .replace(noiseTagRx, " ")
+            .replace(Regex("""\s*\|\s*YouTube.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+[-–—]\s*Topic\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(?:official\s+music\s+video|official\s+video|official\s+audio|full\s+song|with\s+lyrics)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val cleanArtistInput = rawArtist
+            .replace(Regex("""\s+[-–—]\s*Topic\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+VEVO\b""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        if (cleanRaw.length < 2 && cleanArtistInput.length < 2) return emptyList()
+
+        val durationSec = if (durationMs in 15_000L..1_800_000L) (durationMs / 1000L).toInt() else -1
+        var guessArtist = cleanArtistInput
+        var guessTrack = cleanRaw
+        if (guessArtist.isBlank()) {
+            val parts = cleanRaw.split(Regex("""\s+[-–—]\s+"""), limit = 2)
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                guessArtist = parts[0].trim()
+                guessTrack = parts[1].trim()
+            }
+        }
+        val stripFeatRx = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s+.*$""", RegexOption.IGNORE_CASE)
+        val normalizedTrack = guessTrack.replace(stripFeatRx, "").trim().ifBlank { guessTrack }
+        val normalizedArtist = guessArtist.replace(stripFeatRx, "").trim().ifBlank { guessArtist }
+
+        fun httpGetJson(url: String): String? {
+            var c: HttpURLConnection? = null
+            return try {
+                c = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                    setRequestProperty("Accept", "application/json")
+                    connectTimeout = 2800
+                    readTimeout = 3000
+                }
+                if (c.responseCode == HttpURLConnection.HTTP_OK) {
+                    c.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else null
+            } catch (_: Exception) {
+                null
+            } finally {
+                c?.disconnect()
+            }
+        }
+
+        // 1. Direct LRCLIB exact lookup when both artist & track are present
+        if (normalizedArtist.isNotBlank() && normalizedTrack.isNotBlank()) {
+            val pairs = listOf(normalizedArtist to normalizedTrack, normalizedTrack to normalizedArtist)
+            for ((aName, tName) in pairs) {
+                val durParam = if (durationSec > 0) "&duration=$durationSec" else ""
+                val exactUrl = "https://lrclib.net/api/get?artist_name=${Uri.encode(aName)}&track_name=${Uri.encode(tName)}$durParam"
+                val exactBody = httpGetJson(exactUrl)
+                if (!exactBody.isNullOrBlank()) {
+                    val synced = runCatching { JSONObject(exactBody).optString("syncedLyrics", "") }.getOrDefault("")
+                    val lines = FokkHaloEngine.parseLrcLyrics(synced)
+                    if (lines.size >= 4) return lines
+                }
+            }
+        }
+
+        // 2. Fallback scored search on LRCLIB
+        val searchQueries = listOfNotNull(
+            listOf(normalizedTrack, normalizedArtist).filter { it.isNotBlank() }.joinToString(" ").trim().takeIf { it.length >= 3 },
+            normalizedTrack.takeIf { it.length >= 3 && it != normalizedArtist }
+        ).distinct()
+
+        val wantsCover = Regex("""\b(cover|acoustic|karaoke|instrumental|remix|sped|slowed|live)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawTitle)
+        val coverRx = Regex("""\b(karaoke|tribute|8-bit|lullaby|made famous|ringtone)\b""", RegexOption.IGNORE_CASE)
+
+        for (sq in searchQueries) {
+            val searchTokens = sq.lowercase(Locale.ROOT)
+                .split(Regex("""[^\p{L}\p{N}]+"""))
+                .filter { it.length >= 2 && !isFunctionalStopWord(it) }
+                .distinct()
+            val body = httpGetJson("https://lrclib.net/api/search?q=${Uri.encode(sq)}") ?: continue
+            val arr = runCatching { JSONArray(body) }.getOrNull() ?: continue
+            var bestScore = -1
+            var bestLines: List<SyncedLyricLine> = emptyList()
+            for (i in 0 until minOf(arr.length(), 12)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val syncedLrc = obj.optString("syncedLyrics", "").trim()
+                if (syncedLrc.length < 24) continue
+                val track = obj.optString("trackName", "").trim()
+                val artist = obj.optString("artistName", "").trim()
+                val hay = "$track $artist".lowercase(Locale.ROOT)
+                if (!wantsCover && coverRx.containsMatchIn(hay)) continue
+                val hits = if (searchTokens.isNotEmpty()) searchTokens.count { hay.contains(it) } else 1
+                if (searchTokens.isNotEmpty() && hits == 0) continue
+                val itemDur = obj.optInt("duration", -1)
+                val durBonus = when {
+                    durationSec <= 0 || itemDur <= 0 -> 0
+                    kotlin.math.abs(itemDur - durationSec) <= 6 -> 45
+                    kotlin.math.abs(itemDur - durationSec) <= 15 -> 20
+                    else -> -25
+                }
+                val parsed = FokkHaloEngine.parseLrcLyrics(syncedLrc)
+                if (parsed.size < 4) continue
+                val score = hits * 30 + durBonus + minOf(parsed.size, 30)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestLines = parsed
+                }
+            }
+            if (bestLines.isNotEmpty()) return bestLines
+        }
+        return emptyList()
     }
 
     /**

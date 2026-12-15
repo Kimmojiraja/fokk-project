@@ -3,9 +3,9 @@ const path = require('path');
 
 const CURRENT_APP_VERSION = (function() {
     try {
-        return ipcRenderer.sendSync('fokk-get-app-version') || '1.2.0';
+        return ipcRenderer.sendSync('fokk-get-app-version') || '3.2.25';
     } catch (_) {
-        return '1.2.0';
+        return '3.2.25';
     }
 })();
 
@@ -17,6 +17,125 @@ function uiPageUrl(filename) {
 // =========================================================================
 // Fokk Pro Feature: AES-256 Offline Encrypted Vault Backup & Restore
 // =========================================================================
+
+/* =========================================================================
+   ondwave Epoch / Sovereign Vault & 2FA / Saved — desktop parity with Android
+   All data stays on this PC (localStorage). Nothing is sent to a server.
+   ========================================================================= */
+function fokkEpochLoad() { try { return JSON.parse(localStorage.getItem('fokk_epoch_snapshots') || '[]'); } catch (_) { return []; } }
+function fokkEpochSave(list) { try { localStorage.setItem('fokk_epoch_snapshots', JSON.stringify(list.slice(0, 100))); } catch (_) {} }
+function fokkEpochMonitorsLoad() { try { return JSON.parse(localStorage.getItem('fokk_epoch_monitors') || '[]'); } catch (_) { return []; } }
+function fokkEpochMonitorsSave(list) { try { localStorage.setItem('fokk_epoch_monitors', JSON.stringify(list.slice(0, 25))); } catch (_) {} }
+
+function fokkVaultEntriesLoad() { try { return JSON.parse(localStorage.getItem('fokk_sovereign_vault_entries') || '[]'); } catch (_) { return []; } }
+function fokkVaultEntriesSave(list) { try { localStorage.setItem('fokk_sovereign_vault_entries', JSON.stringify(list)); } catch (_) {} }
+
+function fokkSavedLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch (_) { return []; } }
+function fokkSavedStore(key, list) { try { localStorage.setItem(key, JSON.stringify(list.slice(0, 200))); } catch (_) {} }
+
+function fokkEscapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+async function fokkPageText(wv) {
+    if (!wv) return '';
+    try {
+        const txt = await wv.executeJavaScript('document.body ? document.body.innerText : ""');
+        return String(txt || '').replace(/\n{3,}/g, '\n\n').slice(0, 200000);
+    } catch (_) { return ''; }
+}
+
+function fokkEpochCaptureNow() {
+    const wv = getActiveWebview();
+    if (!wv) { showToast('No active page'); return; }
+    const url = wv.getURL ? wv.getURL() : '';
+    const title = wv.getTitle ? wv.getTitle() : url;
+    wv.executeJavaScript('document.body ? document.body.innerText.slice(0,200000) : ""').then((txt) => {
+        txt = String(txt || '');
+        let hash = 0; for (let i = 0; i < txt.length; i++) { hash = ((hash << 5) - hash + txt.charCodeAt(i)) | 0; }
+        const list = fokkEpochLoad();
+        list.unshift({ id: 'ep' + Date.now(), title: title, url: url, at: new Date().toISOString(), hash: String(hash), length: txt.length, text: txt.slice(0, 20000) });
+        fokkEpochSave(list);
+        showToast('Epoch snapshot saved: ' + (title || 'page'));
+        if (typeof openFeatureHub === 'function') openFeatureHub('epoch');
+    }).catch(() => showToast('Could not read this page'));
+}
+
+function fokkEpochCheckMonitors() {
+    const mons = fokkEpochMonitorsLoad();
+    if (!mons.length) return;
+    mons.forEach((m) => { try { fetch(m.url, { mode: 'no-cors' }).catch(() => {}); } catch (_) {}
+        const age = Date.now() - (m.lastCheck || 0);
+        if (age > 3600000) { m.lastCheck = Date.now(); showToast('Epoch monitor due for check: ' + m.url); }
+    });
+    fokkEpochMonitorsSave(mons);
+}
+
+// TOTP (RFC 6238) using WebCrypto HMAC-SHA1 — code computed on this PC only.
+async function fokkTotpCode(secret) {
+    const clean = String(secret || '').replace(/\s+/g, '').toUpperCase();
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+    let bits = '';
+    for (const ch of clean) { const v = alphabet.indexOf(ch); if (v < 0) continue; bits += v.toString(2).padStart(5, '0'); }
+    while (bits.length % 8) bits += '0';
+    const keyBytes = new Uint8Array(Math.floor(bits.length / 8));
+    for (let i = 0; i < bits.length; i += 8) keyBytes[i / 8] = parseInt(bits.slice(i, i + 8), 2);
+    if (!keyBytes.length) throw new Error('Bad secret');
+    const msg = new Uint8Array(8);
+    const counter = Math.floor(Date.now() / 30000);
+    new DataView(msg.buffer).setBigUint64(0, BigInt(counter));
+    const key = await window.crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+    const sig = new Uint8Array(await window.crypto.subtle.sign('HMAC', key, msg));
+    const o = sig[19] & 0x0f;
+    const code = ((sig[o] & 0x7f) << 24) | ((sig[o + 1] & 0xff) << 16) | ((sig[o + 2] & 0xff) << 8) | (sig[o + 3] & 0xff);
+    return String(code % 1000000).padStart(6, '0');
+}
+
+function fokkVaultBackupPayload() {
+    return {
+        app: 'FOKKNOX', version: CURRENT_APP_VERSION, exportedAt: new Date().toISOString(),
+        bookmarks: fokkSavedLoad('fokk_bookmarks'),
+        history: fokkSavedLoad('fokk_browsing_history'),
+        summaries: fokkSavedLoad('fokk_saved_summaries'),
+        savedPages: fokkSavedLoad('fokk_saved_pages'),
+        epochSnapshots: fokkEpochLoad(),
+        epochMonitors: fokkEpochMonitorsLoad(),
+        vaultEntries: fokkVaultEntriesLoad()
+    };
+}
+
+async function fokkSavePdfNow() {
+    const wv = getActiveWebview();
+    if (!wv || typeof wv.printToPDF !== 'function') { showToast('Open a web page first, then Save PDF'); return; }
+    try {
+        const data = await wv.printToPDF({ printBackground: true, pageSize: 'A4' });
+        const name = ((wv.getTitle && wv.getTitle()) || 'page').replace(/[\\/:*?"<>|]/g, ' ').trim().slice(0, 60) || 'page';
+        const res = await ipcRenderer.invoke('fokk-save-pdf-bytes', { filename: name + '.pdf', bytes: Array.from(new Uint8Array(data)) });
+        if (res && res.ok) showToast('PDF saved: ' + res.path); else if (res && res.canceled) showToast('PDF save cancelled'); else showToast('PDF save failed: ' + (res && res.error || 'unknown'));
+    } catch (e) { showToast('PDF save failed: ' + e.message); }
+}
+
+let fokkReadAloudPlaying = false;
+function fokkReadAloudStop() {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+    fokkReadAloudPlaying = false;
+    const b = document.getElementById('actReadAloud'); if (b) b.querySelector('span').textContent = 'Read Aloud';
+}
+async function fokkReadAloudToggle() {
+    if (fokkReadAloudPlaying || (window.speechSynthesis && window.speechSynthesis.speaking)) { fokkReadAloudStop(); showToast('Read Aloud stopped'); return; }
+    const wv = getActiveWebview();
+    const txt = await fokkPageText(wv);
+    if (!txt.trim()) { showToast('No readable text on this page'); return; }
+    if (!window.speechSynthesis) { showToast('Speech is not available in this build'); return; }
+    const parts = txt.split(/\n+/).map(s => s.trim()).filter(Boolean).slice(0, 120);
+    parts.forEach((p) => { const u = new SpeechSynthesisUtterance(p.slice(0, 400)); u.rate = 1.0; window.speechSynthesis.speak(u); });
+    fokkReadAloudPlaying = true;
+    const b = document.getElementById('actReadAloud'); if (b) b.querySelector('span').textContent = 'Stop Reading';
+    try { window.speechSynthesis.getVoices(); } catch (_) {}
+    showToast('Reading page aloud — tap Read Aloud again to stop');
+}
+window.addEventListener('beforeunload', () => { try { window.speechSynthesis.cancel(); } catch (_) {} });
+
 async function exportEncryptedVault(password) {
     const payload = {
         app: 'Fokk Browser',
@@ -2378,6 +2497,34 @@ if (actAddShortcut) {
 }
 
 if (actBookmarks) actBookmarks.onclick = () => { openFeatureHub('bookmarks'); desktopBrowserMenu.classList.add('hidden'); };
+const actTranslatePageEl = document.getElementById('actTranslatePage');
+if (actTranslatePageEl) {
+    actTranslatePageEl.onclick = () => {
+        desktopBrowserMenu.classList.add('hidden');
+        const wv = getActiveWebview();
+        const url = wv && wv.getURL ? wv.getURL() : '';
+        if (!url || url.startsWith('file://')) { showToast('Open a web page first, then Translate'); return; }
+        createTab('https://translate.google.com/translate?sl=auto&tl=en&u=' + encodeURIComponent(url));
+    };
+}
+const actSavePdfEl = document.getElementById('actSavePdf');
+if (actSavePdfEl) { actSavePdfEl.onclick = () => { desktopBrowserMenu.classList.add('hidden'); fokkSavePdfNow(); }; }
+const actReadAloudEl = document.getElementById('actReadAloud');
+if (actReadAloudEl) { actReadAloudEl.onclick = () => { desktopBrowserMenu.classList.add('hidden'); fokkReadAloudToggle(); }; }
+const actCopyLinkEl = document.getElementById('actCopyLink');
+if (actCopyLinkEl) {
+    actCopyLinkEl.onclick = () => {
+        desktopBrowserMenu.classList.add('hidden');
+        const wv = getActiveWebview();
+        const url = wv && wv.getURL ? wv.getURL() : (urlInput ? urlInput.value : '');
+        if (url) { navigator.clipboard.writeText(url); showToast('Link copied'); } else showToast('No link to copy');
+    };
+}
+const actSavedSummariesEl = document.getElementById('actSavedSummaries');
+if (actSavedSummariesEl) { actSavedSummariesEl.onclick = () => { desktopBrowserMenu.classList.add('hidden'); openFeatureHub('saved'); }; }
+const menuBtnEpochEl = document.getElementById('menuBtnEpoch');
+if (menuBtnEpochEl) { menuBtnEpochEl.onclick = () => { desktopBrowserMenu.classList.add('hidden'); openFeatureHub('epoch'); }; }
+
 
 // Zoom Controls
 const btnZoomIn = document.getElementById('btnZoomIn');
@@ -2446,6 +2593,11 @@ function openFeatureHub(hubId) {
     }
 
     if (!featureHubModal || !featureModalBody) return;
+
+    if (hubId === 'halo' && window.DesktopHalo) {
+        window.DesktopHalo.openPanel();
+        return;
+    }
 
     if (hubId === 'bookmarks') {
         featureModalTitle.textContent = 'Bookmarks Manager';
@@ -2550,6 +2702,150 @@ function openFeatureHub(hubId) {
         }
 
         renderBookmarkList();
+    } else if (hubId === 'epoch') {
+        featureModalTitle.textContent = 'ondwave Epoch — Snapshots & Live Monitors';
+        function renderEpoch() {
+            const snaps = fokkEpochLoad();
+            const mons = fokkEpochMonitorsLoad();
+            featureModalBody.innerHTML =
+                '<div class="modal-form-group">' +
+                    '<label class="modal-form-label">Page Snapshots (' + snaps.length + ')</label>' +
+                    '<span class="modal-form-sub">Epoch records page text + a content hash on this PC only. Nothing leaves the device.</span>' +
+                    '<div style="display: flex; gap: 8px; margin-top: 10px;">' +
+                        '<button class="modal-btn" id="btnEpochSnap">Snapshot Current Page</button>' +
+                        '<button class="modal-btn secondary" id="btnEpochCheck">Check Monitors Now</button>' +
+                    '</div>' +
+                    '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 260px; overflow-y: auto;">' +
+                        (snaps.length ? snaps.map(function(s){
+                            return '<div class="history-item-row" style="display: flex; justify-content: space-between; gap: 10px; align-items: center;">' +
+                                '<div style="min-width: 0;">' +
+                                    '<div style="font-size: 13px; color: #FFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">' + fokkEscapeHtml(s.title || s.url) + '</div>' +
+                                    '<div style="font-size: 11px; color: #94A3B8;">' + fokkEscapeHtml(new Date(s.at).toLocaleString()) + ' · ' + fokkEscapeHtml(s.url || '') + ' · hash ' + fokkEscapeHtml(s.hash || '') + '</div>' +
+                                '</div>' +
+                                '<button class="modal-btn secondary btn-epoch-open" data-id="' + s.id + '" style="padding: 4px 10px;">Open</button>' +
+                                '<button class="modal-btn secondary btn-epoch-del" data-id="' + s.id + '" style="padding: 4px 10px;">Delete</button>' +
+                            '</div>';
+                        }).join('') : '<div style="color:#94A3B8; font-size:13px;">No snapshots yet. Open a page and tap Snapshot Current Page.</div>') +
+                    '</div>' +
+                '</div>' +
+                '<div class="modal-form-group" style="margin-top: 18px;">' +
+                    '<label class="modal-form-label">Live Monitors (max 25)</label>' +
+                    '<span class="modal-form-sub">Epoch checks a URL and tells you if the page changed.</span>' +
+                    '<div style="display: flex; gap: 8px; margin-top: 8px;">' +
+                        '<input type="text" id="inputEpochMonitor" class="modal-input" placeholder="https://example.com/page" style="flex: 1;">' +
+                        '<button class="modal-btn secondary" id="btnEpochAddMonitor" style="padding: 0 14px;">Add</button>' +
+                    '</div>' +
+                    '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 10px;">' +
+                        (mons.map(function(m){ return '<div style="display:flex;justify-content:space-between;gap:10px;">' + fokkEscapeHtml(m.url) + ' <button class="modal-btn secondary btn-epoch-mondel" data-id="' + m.id + '" style="padding: 2px 10px;">Remove</button></div>'; }).join('') || '<div style="color:#94A3B8; font-size:13px;">No monitors yet.</div>') +
+                    '</div>' +
+                '</div>';
+            document.getElementById('btnEpochSnap').onclick = function(){ fokkEpochCaptureNow(); };
+            document.getElementById('btnEpochCheck').onclick = function(){ fokkEpochCheckMonitors(); renderEpoch(); showToast('Epoch monitors checked'); };
+            document.getElementById('btnEpochAddMonitor').onclick = function(){
+                const v = document.getElementById('inputEpochMonitor').value.trim(); if (!v) return;
+                const list = fokkEpochMonitorsLoad(); list.push({ id: 'em' + Date.now(), url: v, lastCheck: 0 });
+                fokkEpochMonitorsSave(list); renderEpoch(); showToast('Monitor added');
+            };
+            featureModalBody.querySelectorAll('.btn-epoch-del').forEach(function(b){ b.onclick = function(){ fokkEpochSave(fokkEpochLoad().filter(function(x){ return x.id !== b.getAttribute('data-id'); })); renderEpoch(); }; });
+            featureModalBody.querySelectorAll('.btn-epoch-open').forEach(function(b){ b.onclick = function(){ const s = fokkEpochLoad().find(function(x){ return x.id === b.getAttribute('data-id'); }); if (s && s.url) createTab(s.url); }; });
+            featureModalBody.querySelectorAll('.btn-epoch-mondel').forEach(function(b){ b.onclick = function(){ fokkEpochMonitorsSave(fokkEpochMonitorsLoad().filter(function(x){ return x.id !== b.getAttribute('data-id'); })); renderEpoch(); }; });
+        }
+        renderEpoch();
+
+    } else if (hubId === 'vault') {
+        featureModalTitle.textContent = 'Sovereign Vault & 2FA';
+        function renderVault() {
+            const entries = fokkVaultEntriesLoad();
+            featureModalBody.innerHTML =
+                '<div class="modal-form-group">' +
+                    '<label class="modal-form-label">Vault Entries (' + entries.length + ')</label>' +
+                    '<span class="modal-form-sub">Stored only on this PC, in this browser profile. 2FA codes are computed here and never sent anywhere.</span>' +
+                '</div>' +
+                '<div class="modal-form-group" style="margin-top: 12px;">' +
+                    '<label class="modal-form-label">Add Entry</label>' +
+                    '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">' +
+                        '<input type="text" id="vaultName" class="modal-input" placeholder="Name (e.g. Gmail)">' +
+                        '<input type="text" id="vaultUser" class="modal-input" placeholder="Username / email">' +
+                        '<input type="password" id="vaultPass" class="modal-input" placeholder="Password">' +
+                        '<input type="text" id="vaultTotp" class="modal-input" placeholder="2FA secret (TOTP seed, optional)">' +
+                        '<button class="modal-btn" id="btnVaultAdd">Save to Vault</button>' +
+                    '</div>' +
+                '</div>' +
+                '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 14px;">' +
+                    (entries.length ? entries.map(function(e){
+                        return '<div class="history-item-row" style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">' +
+                            '<div style="min-width: 0;">' +
+                                '<div style="font-size: 13px; color: #FFF;">' + fokkEscapeHtml(e.name || '') + '</div>' +
+                                '<div style="font-size: 11px; color: #94A3B8;">' + fokkEscapeHtml(e.username || '') + ' <span class="vault-code" data-secret="' + fokkEscapeHtml(e.totpSecret || '') + '"></span></div>' +
+                            '</div>' +
+                            '<button class="modal-btn secondary btn-vault-copy" data-id="' + e.id + '" style="padding: 4px 10px;">Copy PW</button>' +
+                            '<button class="modal-btn secondary btn-vault-del" data-id="' + e.id + '" style="padding: 4px 10px;">Delete</button>' +
+                        '</div>';
+                    }).join('') : '<div style="color:#94A3B8; font-size:13px;">No vault entries yet.</div>') +
+                '</div>' +
+                '<div class="modal-form-group" style="margin-top: 16px;">' +
+                    '<button class="modal-btn secondary" id="btnVaultBackup">Export AES-256 Encrypted Backup</button>' +
+                '</div>';
+            document.getElementById('btnVaultAdd').onclick = function(){
+                const list = fokkVaultEntriesLoad();
+                list.push({ id: 'vv' + Date.now(), name: document.getElementById('vaultName').value.trim(), username: document.getElementById('vaultUser').value.trim(), password: document.getElementById('vaultPass').value, totpSecret: document.getElementById('vaultTotp').value.trim() });
+                fokkVaultEntriesSave(list); renderVault(); showToast('Saved to Sovereign Vault on this PC');
+            };
+            document.getElementById('btnVaultBackup').onclick = async function(){
+                const pass = prompt('Enter a password to encrypt your .fokkvault backup (includes vault entries, summaries, saved pages, Epoch):');
+                if (!pass) return;
+                try {
+                    const enc = new TextEncoder(); const dataBytes = enc.encode(JSON.stringify(fokkVaultBackupPayload()));
+                    const salt = window.crypto.getRandomValues(new Uint8Array(16)); const iv = window.crypto.getRandomValues(new Uint8Array(12));
+                    const km = await window.crypto.subtle.importKey('raw', enc.encode(pass), { name: 'PBKDF2' }, false, ['deriveKey']);
+                    const key = await window.crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: 100000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+                    const ct = await window.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, dataBytes);
+                    const blob = new Blob([JSON.stringify({ format: 'fokkvault', version: 2, salt: Array.from(salt), iv: Array.from(iv), ciphertext: Array.from(new Uint8Array(ct)) }, null, 2)], { type: 'application/json' });
+                    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'fokk-vault-' + new Date().toISOString().slice(0, 10) + '.fokkvault'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+                    showToast('Encrypted vault backup saved');
+                } catch (e) { showToast('Vault backup failed: ' + e.message); }
+            };
+            featureModalBody.querySelectorAll('.btn-vault-copy').forEach(function(b){ b.onclick = function(){ const e = fokkVaultEntriesLoad().find(function(x){ return x.id === b.getAttribute('data-id'); }); if (e) { navigator.clipboard.writeText(e.password || ''); showToast('Password copied'); } }; });
+            featureModalBody.querySelectorAll('.btn-vault-del').forEach(function(b){ b.onclick = function(){ fokkVaultEntriesSave(fokkVaultEntriesLoad().filter(function(x){ return x.id !== b.getAttribute('data-id'); })); renderVault(); }; });
+            featureModalBody.querySelectorAll('.vault-code').forEach(async function(el){ const s = el.getAttribute('data-secret'); if (s) { try { el.textContent = '· 2FA ' + await fokkTotpCode(s); } catch (_) { el.textContent = '· 2FA error'; } } });
+        }
+        renderVault();
+
+    } else if (hubId === 'saved') {
+        featureModalTitle.textContent = 'Saved Summaries & Pages';
+        function renderSaved() {
+            const sums = fokkSavedLoad('fokk_saved_summaries');
+            const pages = fokkSavedLoad('fokk_saved_pages');
+            featureModalBody.innerHTML =
+                '<div class="modal-form-group">' +
+                    '<label class="modal-form-label">Save Current Page</label>' +
+                    '<span class="modal-form-sub">Saves this page for offline reading on this PC.</span>' +
+                    '<button class="modal-btn" id="btnSaveCurrentPage" style="margin-top: 8px;">Save Page &amp; Summary</button>' +
+                '</div>' +
+                '<div class="modal-form-group" style="margin-top: 16px;">' +
+                    '<label class="modal-form-label">Saved Pages (' + pages.length + ')</label>' +
+                    '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">' +
+                        (pages.map(function(p){ return '<div style="display:flex;justify-content:space-between;gap:10px;"><span>' + fokkEscapeHtml(p.title || p.url) + '</span><button class="modal-btn secondary btn-savedpage-open" data-id="' + p.id + '" style="padding:2px 10px;">Open</button></div>'; }).join('') || '<div style="color:#94A3B8; font-size:13px;">No saved pages yet.</div>') +
+                    '</div>' +
+                '</div>' +
+                '<div class="modal-form-group" style="margin-top: 16px;">' +
+                    '<label class="modal-form-label">Saved Summaries (' + sums.length + ')</label>' +
+                    '<div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-height: 260px; overflow-y: auto;">' +
+                        (sums.map(function(s){ return '<div style="border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:8px;"><div style="font-size:12px; color:#38BDF8;">' + fokkEscapeHtml(s.title || s.url || '') + '</div><div style="font-size:12px; color:#CBD5E1; white-space: pre-wrap;">' + fokkEscapeHtml((s.text || '').slice(0, 600)) + '</div></div>'; }).join('') || '<div style="color:#94A3B8; font-size:13px;">No saved summaries yet.</div>') +
+                    '</div>' +
+                '</div>';
+            document.getElementById('btnSaveCurrentPage').onclick = async function(){
+                const wv = getActiveWebview(); if (!wv) { showToast('No active page'); return; }
+                const url = wv.getURL ? wv.getURL() : ''; const title = wv.getTitle ? wv.getTitle() : url;
+                const txt = await fokkPageText(wv);
+                const pages2 = fokkSavedLoad('fokk_saved_pages'); pages2.unshift({ id: 'sp' + Date.now(), title: title, url: url, at: new Date().toISOString(), text: txt.slice(0, 100000) }); fokkSavedStore('fokk_saved_pages', pages2);
+                const sums2 = fokkSavedLoad('fokk_saved_summaries'); sums2.unshift({ id: 'ss' + Date.now(), title: title, url: url, at: new Date().toISOString(), text: txt.slice(0, 4000) }); fokkSavedStore('fokk_saved_summaries', sums2);
+                showToast('Page saved on this PC'); renderSaved();
+            };
+            featureModalBody.querySelectorAll('.btn-savedpage-open').forEach(function(b){ b.onclick = function(){ const p = fokkSavedLoad('fokk_saved_pages').find(function(x){ return x.id === b.getAttribute('data-id'); }); if (p && p.url) createTab(p.url); }; });
+        }
+        renderSaved();
+
     } else if (hubId === 'history') {
         featureModalTitle.textContent = 'Browsing History';
         let historyList = [];

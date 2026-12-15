@@ -1,6 +1,6 @@
 {
-    "changelog": "- ondwave Halo microphone beats (optional): Halo can now listen to the beat with the microphone, for example on phone speakers. Turn it on in Halo Studio or in the Tap to beat dialog and allow the microphone once. It starts by itself while media plays and stops when playback stops or the app is in the background. Audio is analysed in memory only: nothing is recorded, stored, logged or sent anywhere. A tapped tempo lock still wins over the microphone. Tap to beat, the picture tempo, comfort dim and the battery limits stay the same.",
-    "versionCode": 351,
-    "versionName": "3.2.24",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.24/app-direct-release.apk"
+    "changelog": "- ondwave Halo stronger beat reaction: the glow now punches clearly on every beat and hit. Microphone beats flash on each hit as soon as sound is heard, without waiting for the tempo estimate. The beat punch now works on all presets, not only Music Pulse and Cinema Sync. Auto-comfort dim and the battery limits stay the same.",
+    "versionCode": 352,
+    "versionName": "3.2.25",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.25/app-direct-release.apk"
 }

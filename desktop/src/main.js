@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session, nativeImage, webContents, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, session, nativeImage, webContents, dialog, shell, nativeTheme, desktopCapturer } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -37,6 +37,55 @@ const ICON_PATH = fs.existsSync(path.join(__dirname, 'ui', 'icon.png'))
     : path.join(__dirname, '..', 'assets', 'icon.png');
 
 let mainWindow = null;
+let haloOverlayWindow = null;
+let haloOverlayWant = false;
+let haloOverlayFrame = null;
+
+function haloOverlaySyncBounds() {
+    if (!haloOverlayWindow || haloOverlayWindow.isDestroyed() || !mainWindow || mainWindow.isDestroyed()) return;
+    try {
+        const b = mainWindow.getBounds();
+        haloOverlayWindow.setBounds({ x: b.x, y: b.y, width: b.width, height: b.height });
+    } catch (_) {}
+}
+function haloOverlayPush() {
+    if (!haloOverlayWindow || haloOverlayWindow.isDestroyed()) return;
+    try {
+        haloOverlayWindow.webContents.executeJavaScript('window.__haloPushFrame && window.__haloPushFrame(' + JSON.stringify(haloOverlayFrame || { show: false }) + ');').catch(() => {});
+    } catch (_) {}
+}
+function haloOverlayEnsure() {
+    if (haloOverlayWindow && !haloOverlayWindow.isDestroyed()) return haloOverlayWindow;
+    haloOverlayWindow = new BrowserWindow({
+        width: 1280, height: 850, frame: false, transparent: true, resizable: false, movable: false,
+        skipTaskbar: true, focusable: false, show: false, hasShadow: false,
+        backgroundColor: '#00000000',
+        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+    });
+    try { haloOverlayWindow.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    try { haloOverlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (_) {}
+    haloOverlayWindow.setIgnoreMouseEvents(true);
+    haloOverlayWindow.loadFile(path.join(__dirname, 'ui', 'halo_overlay.html'));
+    haloOverlayWindow.webContents.on('did-finish-load', () => { haloOverlaySyncBounds(); haloOverlayPush(); if (haloOverlayWant) { try { haloOverlayWindow.showInactive(); } catch (_) {} try { haloOverlayWindow.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {} } });
+    haloOverlayWindow.on('closed', () => { haloOverlayWindow = null; });
+    return haloOverlayWindow;
+}
+function haloOverlaySetVisible(want) {
+    haloOverlayWant = !!want;
+    if (!want) {
+        haloOverlayFrame = { show: false };
+        if (haloOverlayWindow && !haloOverlayWindow.isDestroyed()) { haloOverlayPush(); haloOverlayWindow.hide(); }
+        return;
+    }
+    const win = haloOverlayEnsure();
+    haloOverlaySyncBounds();
+    if (win.isDestroyed()) return;
+    if (!win.isVisible()) { try { win.showInactive(); } catch (_) {} }
+    try { win.setAlwaysOnTop(true, 'screen-saver'); } catch (_) {}
+    try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch (_) {}
+    haloOverlayPush();
+}
+
 let shieldEnabled = true;
 const adblock = new AdBlockEngine(ASSETS_DIR);
 
@@ -150,9 +199,28 @@ function broadcastDownloadUpdate(dl) {
     });
 }
 
+// ondwave Halo (desktop): share system audio loopback with the browser UI.
+// The screen video track is stopped right away by the renderer and never read.
+function setupHaloAudioCapture(sess) {
+    if (!sess || sess.__fokkHaloAudio || typeof sess.setDisplayMediaRequestHandler !== 'function') return;
+    sess.__fokkHaloAudio = true;
+    sess.setDisplayMediaRequestHandler((request, callback) => {
+        desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+            .then((sources) => {
+                if (sources && sources.length > 0) {
+                    callback({ video: sources[0], audio: 'loopback' });
+                } else {
+                    callback({});
+                }
+            })
+            .catch(() => callback({}));
+    });
+}
+
 function setupAdblockingForSession(sess) {
     if (!sess || sess.__fokk_configured) return;
     sess.__fokk_configured = true;
+    setupHaloAudioCapture(sess);
 
     if (vpnEngine) {
         vpnEngine.registerSession(sess);
@@ -330,6 +398,7 @@ function createWindow() {
         minWidth: 800,
         minHeight: 600,
         frame: false,
+        title: 'ondwave',
         backgroundColor: '#090A0C',
         icon: appIcon,
         webPreferences: {
@@ -342,6 +411,20 @@ function createWindow() {
 
     mainWindow.loadFile(path.join(__dirname, 'ui', 'browser.html'));
     mainWindow.maximize();
+    // Keep the shell title stable and let Halo resize in fullscreen.
+    mainWindow.on('page-title-updated', (e) => { try { e.preventDefault(); } catch (_) {} if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('ondwave'); });
+    const syncHaloFullscreen = () => { try { executeInMainWindow('document.body.classList.toggle("halo-fullscreen", !!document.fullscreenElement); window.dispatchEvent(new Event("resize")); setTimeout(() => { document.body.classList.toggle("halo-fullscreen", !!document.fullscreenElement); }, 120);'); } catch (_) {} };
+    mainWindow.on('enter-full-screen', syncHaloFullscreen);
+    mainWindow.on('resize', () => haloOverlaySyncBounds());
+    mainWindow.on('move', () => haloOverlaySyncBounds());
+    mainWindow.on('maximize', () => haloOverlaySyncBounds());
+    mainWindow.on('unmaximize', () => haloOverlaySyncBounds());
+    mainWindow.on('restore', () => haloOverlaySyncBounds());
+    mainWindow.on('enter-full-screen', () => haloOverlaySyncBounds());
+    mainWindow.on('leave-full-screen', () => haloOverlaySyncBounds());
+    mainWindow.on('leave-full-screen', syncHaloFullscreen);
+    mainWindow.webContents.on('enter-html-full-screen', syncHaloFullscreen);
+    mainWindow.webContents.on('leave-html-full-screen', syncHaloFullscreen);
 
     if (process.argv.includes('--open-vpn')) {
         mainWindow.webContents.once('did-finish-load', () => {
@@ -475,7 +558,7 @@ ipcMain.on('fokk-get-user-agent', (event) => {
 });
 
 ipcMain.on('fokk-get-app-version', (event) => {
-    event.returnValue = app.getVersion() || '1.2.0';
+    event.returnValue = app.getVersion() || '3.2.25';
 });
 
 // AI Defuser: Stealth-fetch a URL server-side (bypasses browser-level CDN fingerprinting)
@@ -592,6 +675,19 @@ ipcMain.on('fokk-open-tabs', () => {
     }
 });
 
+ipcMain.handle('fokk-save-pdf-bytes', async (event, data) => {
+    try {
+        const { dialog } = require('electron');
+        const res = await dialog.showSaveDialog(mainWindow, { defaultPath: (data && data.filename) || 'page.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+        if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+        const buf = Buffer.from(data.bytes);
+        require('fs').writeFileSync(res.filePath, buf);
+        return { ok: true, path: res.filePath };
+    } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+});
+
+ipcMain.on('fokk-halo-overlay-set', (event, want) => { try { haloOverlaySetVisible(!!want); } catch (_) {} });
+ipcMain.on('fokk-halo-overlay-frame', (event, frame) => { haloOverlayFrame = frame || { show: false }; if (haloOverlayWant && haloOverlayWindow && !haloOverlayWindow.isDestroyed()) haloOverlayPush(); });
 ipcMain.on('fokk-save-offline-page', () => {
     if (mainWindow) {
         executeInMainWindow(`
@@ -1451,6 +1547,8 @@ ipcMain.handle('fokk-install-update', async (event, { filePath }) => {
 
 // Application Lifecycle
 app.whenReady().then(() => {
+    app.setName('ondwave');
+    if (process.platform === 'win32' && app.setAppUserModelId) app.setAppUserModelId('com.adshield.fokk');
     nativeTheme.themeSource = 'dark';
     app.userAgentFallback = CHROME_USER_AGENT;
     createWindow();

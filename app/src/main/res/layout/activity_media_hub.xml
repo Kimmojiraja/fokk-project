@@ -178,6 +178,69 @@
             android:layout_height="match_parent"
             android:elevation="6dp"
             android:visibility="gone" />
+
+        <!-- ondwave Halo: Compact Kinetic Synced Lyric Stage (portrait mode) -->
+        <LinearLayout
+            android:id="@+id/layoutPortraitHaloLyrics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginStart="20dp"
+            android:layout_marginEnd="20dp"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/bg_video_hud_capsule"
+            android:clickable="false"
+            android:elevation="7dp"
+            android:focusable="false"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="7dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvPortraitHaloLyricCurrent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="2"
+                android:shadowColor="#99000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="4"
+                android:textColor="#FFFFFF"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvPortraitHaloLyricNext"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="1"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:layout_width="76dp"
+                android:layout_height="2.5dp"
+                android:layout_marginTop="5dp"
+                android:background="#26FFFFFF">
+
+                <View
+                    android:id="@+id/viewPortraitHaloLyricProgress"
+                    android:layout_width="24dp"
+                    android:layout_height="match_parent"
+                    android:background="#38BDF8" />
+            </FrameLayout>
+        </LinearLayout>
     </FrameLayout>
 
     <!-- Floating Pinned Live Sports Mini-Bar -->

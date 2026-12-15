@@ -2,9 +2,14 @@ package com.adshield.app.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
@@ -12,7 +17,9 @@ import com.adshield.app.engine.FokkHaloEngine
 import com.adshield.app.engine.HaloBeatTracker
 import com.adshield.app.engine.HaloEdgePalette
 import com.adshield.app.engine.HaloPresetMode
+import com.adshield.app.engine.HaloVisualStyle
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -20,13 +27,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Hardware-friendly ambient edge glow overlay for ondwave Halo.
- * Strictly non-interactive (passes all touches through to underlying video/webview)
- * and pauses animation immediately when invisible or detached.
- *
- * Runs on a frame-rate independent simulation: colors ease toward the live palette in
- * milliseconds (not seconds), beat pulse and scene-change energy punch the glow, and
- * explicit beat hints call [triggerPulse] so the lighting reacts with the song.
+ * Hardware-friendly ambient OLED edge lighting overlay for ondwave Halo.
+ * Strictly non-interactive (passes all touches through to underlying video/webview),
+ * allocates zero gradient shaders per frame once settled, and drives four modern
+ * lighting shaders from direct system audio FFT, 3-band mic beats, or frame colors.
  */
 class HaloAmbientOverlayView @JvmOverloads constructor(
     context: Context,
@@ -35,9 +39,12 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var presetMode: HaloPresetMode = HaloPresetMode.CINEMA_SYNC
+    private var visualStyle: HaloVisualStyle = HaloVisualStyle.AURORA_WASH
     private var intensity: Float = 0.78f
     private var thicknessScale: Float = 0.95f
     private var speedScale: Float = 1.0f
+    private var sensitivity: Float = 1.05f
+    private var fadeMultiplier: Float = 1.0f
     private var isPlayingMedia: Boolean = false
     private var isCompactPortraitMode: Boolean = false
 
@@ -52,19 +59,86 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private var beatPhase: Float = 0f
     private var transientEnergy: Float = 0f
     private var lyricPulse: Float = 0f
+    private var hitPulse: Float = 0f
     private val beatTracker = HaloBeatTracker()
+
     private var manualBpm = 0f
     private var manualLocked = false
     private val tapTimes = LongArray(8)
     private var tapCount = 0
+
+    // Direct Visualizer FFT or 3-band mic telemetry
+    @Volatile private var directAudioEnabled = false
+    @Volatile private var directHasSignal = false
+    @Volatile private var directBass = 0f
+    @Volatile private var directMid = 0f
+    @Volatile private var directHigh = 0f
+    @Volatile private var directLevel = 0f
+    @Volatile private var directBpm = 0f
+    @Volatile private var directConfidence = 0f
+    @Volatile private var directOnsetAtMs = 0L
+
     @Volatile private var micBeatEnabled = false
     @Volatile private var micBeatBpm = 0f
     @Volatile private var micBeatConfidence = 0f
     @Volatile private var micBeatLevel = 0f
+    @Volatile private var micBass = 0f
+    @Volatile private var micMid = 0f
+    @Volatile private var micHigh = 0f
     @Volatile private var micOnsetAtMs = 0L
 
+    private var smoothBass = 0f
+    private var smoothMid = 0f
+    private var smoothHigh = 0f
+    private var lastActiveBeatSource = "Auto"
+
+    // Pre-allocated paint and geometry helpers for glitch-free 30fps rendering
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val eqPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val eqGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val reusableRect = RectF()
+    private val reusableMatrix = Matrix()
+    private val eqTopPath = Path()
+    private val eqBottomPath = Path()
+    private val eqLeftPath = Path()
+    private val eqRightPath = Path()
+
+    // Cached edge shaders refreshed only when size, depth, or quantized palette changes
+    private var cachedW = 0f
+    private var cachedH = 0f
+    private var cachedDepth = -1f
+    private var cachedTopCol = 0
+    private var cachedRightCol = 0
+    private var cachedBottomCol = 0
+    private var cachedLeftCol = 0
+    private var topEdgeShader: LinearGradient? = null
+    private var bottomEdgeShader: LinearGradient? = null
+    private var leftEdgeShader: LinearGradient? = null
+    private var rightEdgeShader: LinearGradient? = null
+    private var sweepShader: SweepGradient? = null
+    private var cachedSweepKey = 0L
+
+    private val unitWhiteBloomShader = RadialGradient(
+        0f,
+        0f,
+        1f,
+        intArrayOf(0xFFFFFFFF.toInt(), 0xAAFFFFFF.toInt(), 0x26FFFFFF.toInt(), 0x00FFFFFF),
+        floatArrayOf(0f, 0.34f, 0.72f, 1f),
+        Shader.TileMode.CLAMP
+    )
+
     private var animRunning = false
 
     private val frameTick = object : Runnable {
@@ -73,9 +147,8 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
                 animRunning = false
                 return
             }
-            // ~30 fps is enough for soft ambient light and halves GPU work versus 60 fps.
             val now = SystemClock.uptimeMillis()
-            if (now - lastDrawMs < 30L) {
+            if (now - lastDrawMs < 28L) {
                 postOnAnimation(this)
                 return
             }
@@ -97,14 +170,23 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         intensity: Float,
         thickness: Float,
         speed: Float,
-        compactPortrait: Boolean = false
+        compactPortrait: Boolean = false,
+        visualStyle: HaloVisualStyle = this.visualStyle,
+        sensitivity: Float = this.sensitivity
     ) {
         this.presetMode = mode
+        this.visualStyle = visualStyle
         this.intensity = intensity.coerceIn(0.20f, 1.0f)
         this.thicknessScale = thickness.coerceIn(0.45f, 1.50f)
         this.speedScale = speed.coerceIn(0.35f, 1.80f)
+        this.sensitivity = sensitivity.coerceIn(0.50f, 2.0f)
         this.isCompactPortraitMode = compactPortrait
         invalidate()
+    }
+
+    fun setFadeMultiplier(mult: Float) {
+        fadeMultiplier = mult.coerceIn(0f, 1f)
+        if (visibility == VISIBLE) invalidate()
     }
 
     fun setMediaPlaying(playing: Boolean) {
@@ -128,21 +210,15 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * Soft accent pulse used on seek events and explicit beat hints.
-     */
+    /** Soft accent pulse triggered by lyric changes, seek events, and scene cuts. */
     fun triggerPulse(strength: Float = 1f) {
-        lyricPulse = max(lyricPulse, strength.coerceIn(0.15f, 1f))
+        lyricPulse = max(lyricPulse, (strength * sensitivity).coerceIn(0.15f, 1.15f))
         if (visibility == VISIBLE) {
             ensureAnimating()
             invalidate()
         }
     }
 
-    /**
-     * Records one user tap on the beat. Returns the locked tempo once 4 or more taps
-     * give a steady interval, or 0 while the app is still collecting taps.
-     */
     fun tapBeat(): Float {
         val now = SystemClock.uptimeMillis()
         if (tapCount > 0) {
@@ -163,7 +239,7 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         manualBpm = bpm
         manualLocked = true
         beatPhase = 0f
-        lyricPulse = max(lyricPulse, 0.55f)
+        hitPulse = max(hitPulse, 0.72f)
         if (visibility == VISIBLE) {
             ensureAnimating()
             invalidate()
@@ -171,7 +247,6 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         return bpm
     }
 
-    /** Applies a saved tap tempo. A value outside 60..180 BPM clears the lock. */
     fun applyTempoLock(bpm: Float) {
         if (bpm in 60f..180f) {
             manualBpm = bpm
@@ -186,24 +261,86 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
 
     fun isTempoLocked(): Boolean = manualLocked
 
-    /**
-     * Called from the microphone beat thread. Only writes a few plain fields, so no locking is needed.
-     */
-    fun feedMicBeat(level: Float, bpm: Float, confidence: Float, onset: Boolean) {
-        micBeatLevel = level
+    fun feedAudioSpectrum(
+        bass: Float,
+        mid: Float,
+        high: Float,
+        level: Float,
+        bpm: Float,
+        confidence: Float,
+        onset: Boolean,
+        hasSignal: Boolean
+    ) {
+        directHasSignal = hasSignal
+        directBass = bass.coerceIn(0f, 1f)
+        directMid = mid.coerceIn(0f, 1f)
+        directHigh = high.coerceIn(0f, 1f)
+        directLevel = level.coerceIn(0f, 1f)
+        directBpm = bpm
+        directConfidence = confidence
+        if (onset) directOnsetAtMs = SystemClock.uptimeMillis()
+    }
+
+    fun setDirectAudioActive(active: Boolean) {
+        directAudioEnabled = active
+        if (!active) {
+            directHasSignal = false
+            directBass = 0f
+            directMid = 0f
+            directHigh = 0f
+            directLevel = 0f
+            directBpm = 0f
+            directConfidence = 0f
+            directOnsetAtMs = 0L
+        }
+    }
+
+    fun feedMicBeat(
+        level: Float,
+        bpm: Float,
+        confidence: Float,
+        onset: Boolean,
+        bass: Float = level,
+        mid: Float = level * 0.85f,
+        high: Float = level * 0.65f
+    ) {
+        micBeatLevel = level.coerceIn(0f, 1f)
+        micBass = bass.coerceIn(0f, 1f)
+        micMid = mid.coerceIn(0f, 1f)
+        micHigh = high.coerceIn(0f, 1f)
         micBeatBpm = bpm
         micBeatConfidence = confidence
         if (onset) micOnsetAtMs = SystemClock.uptimeMillis()
     }
 
-    /** Turns the microphone beat source on or off. Off clears its state. */
     fun setMicBeatActive(active: Boolean) {
         micBeatEnabled = active
         if (!active) {
             micBeatBpm = 0f
             micBeatConfidence = 0f
             micBeatLevel = 0f
+            micBass = 0f
+            micMid = 0f
+            micHigh = 0f
             micOnsetAtMs = 0L
+        }
+    }
+
+    fun getLiveSyncLabel(): String {
+        val bpm = when {
+            manualLocked && manualBpm in 60f..180f -> manualBpm
+            directAudioEnabled && directHasSignal && directBpm in 60f..180f -> directBpm
+            micBeatEnabled && micBeatBpm in 60f..180f -> micBeatBpm
+            beatTracker.confidence >= 0.22f && beatTracker.bpm in 60f..170f -> beatTracker.bpm
+            else -> 0f
+        }
+        val bpmSuffix = if (bpm > 0f) " · ${bpm.toInt()} BPM" else ""
+        return when {
+            manualLocked -> "Tap Sync$bpmSuffix"
+            directAudioEnabled && directHasSignal -> "Direct Mix$bpmSuffix"
+            micBeatEnabled -> "Mic 3-Band$bpmSuffix"
+            lastActiveBeatSource == "Visual" -> "Visual Lock$bpmSuffix"
+            else -> "Ambient Flow"
         }
     }
 
@@ -258,16 +395,15 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
 
         val responseSec = when (presetMode) {
             HaloPresetMode.CINEMA_SYNC -> 0.045f
-            HaloPresetMode.MUSIC_PULSE -> 0.075f
-            HaloPresetMode.SPECTRUM_DRIFT -> 0.12f
+            HaloPresetMode.MUSIC_PULSE -> 0.068f
+            HaloPresetMode.SPECTRUM_DRIFT -> 0.11f
             HaloPresetMode.THEATER_WARM -> 0.18f
-            HaloPresetMode.CUSTOM_DUOTONE -> 0.10f
+            HaloPresetMode.CUSTOM_DUOTONE -> 0.095f
         }
 
-        // A big jump between the current glow and the incoming frame palette means a scene cut or flash.
         val dist = FokkHaloEngine.paletteDistance(currentPalette, targetPalette)
-        if (dist > 0.16f) {
-            transientEnergy = max(transientEnergy, (dist * 1.5f).coerceAtMost(1f))
+        if (dist > 0.14f) {
+            transientEnergy = max(transientEnergy, (dist * 1.45f).coerceAtMost(1f))
         }
         if (isPlayingMedia) {
             beatTracker.push(dist, now)
@@ -284,50 +420,109 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         )
 
         transientEnergy *= exp(-dtSec / 0.20f)
-        lyricPulse *= exp(-dtSec / 0.16f)
+        lyricPulse *= exp(-dtSec / 0.17f)
+        hitPulse *= exp(-dtSec / 0.12f)
         if (transientEnergy < 0.002f) transientEnergy = 0f
         if (lyricPulse < 0.002f) lyricPulse = 0f
+        if (hitPulse < 0.002f) hitPulse = 0f
 
-        val playBoost = if (isPlayingMedia) 1.0f else 0.32f
+        val playBoost = if (isPlayingMedia) 1.0f else 0.30f
         val angularVel = when (presetMode) {
-            HaloPresetMode.MUSIC_PULSE -> 2.4f
-            HaloPresetMode.SPECTRUM_DRIFT -> 1.3f
-            HaloPresetMode.CINEMA_SYNC -> 0.9f
-            HaloPresetMode.THEATER_WARM -> 0.45f
-            HaloPresetMode.CUSTOM_DUOTONE -> 1.1f
+            HaloPresetMode.MUSIC_PULSE -> 2.35f
+            HaloPresetMode.SPECTRUM_DRIFT -> 1.35f
+            HaloPresetMode.CINEMA_SYNC -> 0.92f
+            HaloPresetMode.THEATER_WARM -> 0.44f
+            HaloPresetMode.CUSTOM_DUOTONE -> 1.15f
         } * speedScale * playBoost
         phaseRad = (phaseRad + angularVel * dtSec) % (2f * PI.toFloat())
 
         val baseBpm = when (presetMode) {
-            HaloPresetMode.MUSIC_PULSE -> 104f
-            HaloPresetMode.CINEMA_SYNC -> 96f
+            HaloPresetMode.MUSIC_PULSE -> 106f
+            HaloPresetMode.CINEMA_SYNC -> 94f
             else -> 88f
         }
-        val trackedBpm = beatTracker.bpm
         val useManualBeat = manualLocked && manualBpm in 60f..180f
-        val micBpm = micBeatBpm
-        val useMicBeat = !useManualBeat && micBeatEnabled && isPlayingMedia &&
-            micBeatLevel > 0.015f && micBeatConfidence >= 0.18f && micBpm in 60f..180f
-        val useTrackedBeat = !useManualBeat && !useMicBeat && isPlayingMedia &&
+        val directLive = !useManualBeat && directAudioEnabled && directHasSignal && isPlayingMedia
+        val useDirectTempo = directLive && directConfidence >= 0.16f && directBpm in 60f..180f
+        val micLive = !useManualBeat && !directLive && micBeatEnabled && isPlayingMedia && micBeatLevel > 0.012f
+        val useMicTempo = micLive && micBeatConfidence >= 0.16f && micBeatBpm in 60f..180f
+        val trackedBpm = beatTracker.bpm
+        val useTrackedTempo = !useManualBeat && !directLive && !micLive && isPlayingMedia &&
             beatTracker.confidence >= 0.22f && trackedBpm in 60f..170f
-        val bpm = (if (useManualBeat) manualBpm else if (useMicBeat) micBpm else if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
+
+        lastActiveBeatSource = when {
+            useManualBeat -> "Tap"
+            directLive -> "Direct"
+            micLive -> "Mic"
+            useTrackedTempo -> "Visual"
+            else -> "Auto"
+        }
+
+        val bpm = (when {
+            useManualBeat -> manualBpm
+            useDirectTempo -> directBpm
+            useMicTempo -> micBeatBpm
+            useTrackedTempo -> trackedBpm
+            else -> baseBpm
+        }) * speedScale
         beatPhase = (beatPhase + (bpm / 60f) * dtSec * playBoost) % 1f
-        val micHitNow = useMicBeat && micOnsetAtMs > 0L &&
-            SystemClock.uptimeMillis() - micOnsetAtMs < 90L
-        if (micHitNow) micOnsetAtMs = 0L
-        if (micHitNow || (beatTracker.consumeOnset() && useTrackedBeat)) {
-            // Snap the pulse to a real detected hit so the beat lands on the action.
+
+        val directHit = directLive && directOnsetAtMs > 0L && (now - directOnsetAtMs) < 120L
+        if (directHit) directOnsetAtMs = 0L
+        val micHit = micLive && micOnsetAtMs > 0L && (now - micOnsetAtMs) < 120L
+        if (micHit) micOnsetAtMs = 0L
+        val trackedHit = useTrackedTempo && beatTracker.consumeOnset()
+
+        if (directHit) {
+            hitPulse = max(hitPulse, (0.95f * sensitivity).coerceAtMost(1.25f))
+        } else if (micHit) {
+            hitPulse = max(hitPulse, (0.95f * sensitivity).coerceAtMost(1.25f))
+        } else if (trackedHit) {
+            hitPulse = max(hitPulse, (0.68f * sensitivity).coerceAtMost(1.05f))
+        }
+        if (directHit || micHit || trackedHit) {
             beatPhase = 0f
         }
-        beatPunchScale = if (useManualBeat || useMicBeat || useTrackedBeat) 1f else 0.45f
 
-        // Auto-comfort: after a minute of glow, ease brightness down slowly to rest the eyes.
+        // Smooth 3-band Bass / Mid / High targets (synthesized subtly from beat envelope if no live FFT)
+        val synthBeat = max(0f, 1f - beatPhase)
+        val rawTargetBass = when {
+            directLive -> (directBass * sensitivity).coerceIn(0f, 1f)
+            micLive -> (micBass * sensitivity).coerceIn(0f, 1f)
+            isPlayingMedia -> (synthBeat * synthBeat * 0.65f + hitPulse * 0.45f).coerceIn(0f, 1f)
+            else -> 0.12f
+        }
+        val rawTargetMid = when {
+            directLive -> (directMid * sensitivity).coerceIn(0f, 1f)
+            micLive -> (micMid * sensitivity).coerceIn(0f, 1f)
+            isPlayingMedia -> (0.28f + 0.34f * abs(sin(phaseRad.toDouble()).toFloat()) + lyricPulse * 0.42f).coerceIn(0f, 1f)
+            else -> 0.14f
+        }
+        val rawTargetHigh = when {
+            directLive -> (directHigh * sensitivity).coerceIn(0f, 1f)
+            micLive -> (micHigh * sensitivity).coerceIn(0f, 1f)
+            isPlayingMedia -> (0.20f + 0.28f * abs(cos((phaseRad * 1.7f).toDouble()).toFloat()) + transientEnergy * 0.45f).coerceIn(0f, 1f)
+            else -> 0.10f
+        }
+
+        val attackCoeff = 1f - exp(-dtSec / 0.030f)
+        val releaseCoeff = 1f - exp(-dtSec / 0.140f)
+        smoothBass += (rawTargetBass - smoothBass) * (if (rawTargetBass > smoothBass) attackCoeff else releaseCoeff)
+        smoothMid += (rawTargetMid - smoothMid) * (if (rawTargetMid > smoothMid) attackCoeff else releaseCoeff)
+        smoothHigh += (rawTargetHigh - smoothHigh) * (if (rawTargetHigh > smoothHigh) attackCoeff else releaseCoeff)
+
+        beatPunchScale = if (useManualBeat || directLive || micLive || useTrackedTempo) {
+            (0.88f * sensitivity).coerceIn(0.6f, 1.45f)
+        } else {
+            (0.45f * sensitivity).coerceIn(0.35f, 0.90f)
+        }
+
         val visibleFor = (now - comfortStartMs).coerceAtLeast(0L)
         comfortFactor = if (visibleFor <= 60_000L) {
             1f
         } else {
             val t = ((visibleFor - 60_000L) / 120_000f).coerceIn(0f, 1f)
-            1f - 0.32f * t * t * (3f - 2f * t)
+            1f - 0.28f * t * t * (3f - 2f * t)
         }
     }
 
@@ -335,9 +530,8 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 8f || h <= 8f) return
+        if (w <= 8f || h <= 8f || fadeMultiplier <= 0.01f) return
 
-        // Spectrum Drift gently rotates vibrant ambient colors automatically
         val drawPalette = if (presetMode == HaloPresetMode.SPECTRUM_DRIFT) {
             val w1 = (sin(phaseRad.toDouble()).toFloat() * 0.5f + 0.5f)
             val w2 = (cos((phaseRad * 0.75f).toDouble()).toFloat() * 0.5f + 0.5f)
@@ -352,7 +546,6 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             currentPalette
         }
 
-        // Sharp-attack beat punch (decays across the beat), scaled by the user's speed setting
         val beatPunch = when (presetMode) {
             HaloPresetMode.MUSIC_PULSE -> {
                 val p = 1f - beatPhase
@@ -360,68 +553,137 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
             }
             HaloPresetMode.CINEMA_SYNC -> {
                 val p = 1f - beatPhase
-                p * p * 0.45f
+                p * p * 0.72f
             }
             HaloPresetMode.CUSTOM_DUOTONE -> {
                 val p = 1f - beatPhase
-                p * p * 0.6f
+                p * p * 0.78f
             }
-            else -> 0f
+            HaloPresetMode.THEATER_WARM -> {
+                val p = 1f - beatPhase
+                p * p * 0.40f
+            }
+            else -> {
+                val p = 1f - beatPhase
+                p * p * 0.62f
+            }
         }
-        val liveEnergy = (transientEnergy * 0.85f + lyricPulse).coerceIn(0f, 1.2f)
-        val breath = if (isPlayingMedia) 0.93f + 0.07f * sin(phaseRad.toDouble()).toFloat() else 0.80f
+        val audioBoost = (smoothBass * 0.65f + smoothMid * 0.25f + smoothHigh * 0.15f)
+        val liveEnergy = (transientEnergy * 0.75f + lyricPulse * 0.90f + hitPulse + audioBoost * 0.65f).coerceIn(0f, 1.65f)
+        val breath = if (isPlayingMedia) 0.93f + 0.07f * sin(phaseRad.toDouble()).toFloat() else 0.78f
         val scaledBeat = beatPunch * beatPunchScale
-        val pulseFactor = (breath + scaledBeat * 0.20f + liveEnergy * 0.34f).coerceIn(0.65f, 1.8f)
+        val pulseFactor = (breath + scaledBeat * 0.36f + liveEnergy * 0.34f).coerceIn(0.65f, 2.0f)
 
-        val baseDepth = min(w, h) * (if (isCompactPortraitMode) 0.09f else 0.14f) *
-            thicknessScale * (1f + 0.22f * scaledBeat + 0.30f * liveEnergy) * (0.85f + 0.15f * comfortFactor)
-        val alphaScale = intensity * pulseFactor * comfortFactor * (if (isCompactPortraitMode) 0.78f else 1.0f)
-        val primaryAlpha = (150f * alphaScale).toInt().coerceIn(20, 220)
+        val baseDepth = min(w, h) * (if (isCompactPortraitMode) 0.095f else 0.145f) *
+            thicknessScale * (1f + 0.34f * scaledBeat + 0.36f * liveEnergy) * (0.86f + 0.14f * comfortFactor)
+        val styleAlphaFactor = when (visualStyle) {
+            HaloVisualStyle.MINIMAL_RIM -> 0.34f
+            HaloVisualStyle.PULSE_SPECTRUM -> 0.88f
+            else -> 1.0f
+        }
+        val alphaScale = intensity * pulseFactor * comfortFactor * fadeMultiplier *
+            (if (isCompactPortraitMode) 0.80f else 1.0f)
+        val primaryAlpha = (146f * alphaScale * styleAlphaFactor).toInt().coerceIn(10, 232)
+        val density = context.resources.displayMetrics.density
+        val cornerRadiusPx = if (isCompactPortraitMode) 22f * density else 28f * density
 
-        drawEdgeBands(canvas, w, h, baseDepth, drawPalette, primaryAlpha)
+        refreshEdgeShadersIfNeeded(w, h, baseDepth, drawPalette)
 
-        // Thin luminous rim line along the very edge (crisp neon border)
-        val rimAlpha = (primaryAlpha * 0.85f + 40f * liveEnergy).toInt().coerceIn(20, 255)
-        val rimThickness = (context.resources.displayMetrics.density * 1.6f).coerceAtLeast(1f)
-        fillPaint.color = FokkHaloEngine.withAlpha(
-            FokkHaloEngine.lerpColor(drawPalette.accent, 0xFFFFFFFF.toInt(), 0.35f),
-            rimAlpha
-        )
-        canvas.drawRect(0f, 0f, w, rimThickness, fillPaint)
-        canvas.drawRect(0f, h - rimThickness, w, h, fillPaint)
-        canvas.drawRect(0f, 0f, rimThickness, h, fillPaint)
-        canvas.drawRect(w - rimThickness, 0f, w, h, fillPaint)
-
-        drawCornerBlooms(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
+        when (visualStyle) {
+            HaloVisualStyle.AURORA_WASH -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth, drawPalette, primaryAlpha)
+                drawCornerBlooms(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
+                drawOledRoundedContour(canvas, w, h, cornerRadiusPx, drawPalette.accent, primaryAlpha, liveEnergy, scaledBeat, density)
+            }
+            HaloVisualStyle.PULSE_SPECTRUM -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.82f, drawPalette, (primaryAlpha * 0.76f).toInt())
+                drawPerimeterSpectrumArcs(canvas, w, h, baseDepth, drawPalette, alphaScale, density)
+                drawOledRoundedContour(canvas, w, h, cornerRadiusPx, drawPalette.accent, (primaryAlpha * 0.9f).toInt(), liveEnergy, scaledBeat, density)
+            }
+            HaloVisualStyle.PRISM_FLOW -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.78f, drawPalette, (primaryAlpha * 0.72f).toInt())
+                drawPrismSweepBorder(canvas, w, h, cornerRadiusPx, drawPalette, alphaScale, liveEnergy, scaledBeat, density)
+                drawCornerBlooms(canvas, w, h, baseDepth * 1.15f, drawPalette, (primaryAlpha * 0.90f).toInt(), liveEnergy)
+            }
+            HaloVisualStyle.MINIMAL_RIM -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.45f, drawPalette, primaryAlpha)
+                val crispAlpha = (165f * alphaScale + 65f * liveEnergy).toInt().coerceIn(24, 245)
+                drawOledRoundedContour(canvas, w, h, cornerRadiusPx, drawPalette.accent, crispAlpha, liveEnergy * 1.15f, scaledBeat, density)
+            }
+        }
     }
 
-    /** Banded inward falloff: no per-frame gradient objects, very cheap on the GPU. */
-    private fun drawEdgeBands(
+    private fun refreshEdgeShadersIfNeeded(w: Float, h: Float, depth: Float, p: HaloEdgePalette) {
+        val quantDepth = (depth / 4f).toInt() * 4f
+        val sizeChanged = abs(w - cachedW) > 1f || abs(h - cachedH) > 1f
+        val depthChanged = abs(quantDepth - cachedDepth) >= 4f
+        if (!sizeChanged && !depthChanged &&
+            topEdgeShader != null &&
+            p.top == cachedTopCol &&
+            p.right == cachedRightCol &&
+            p.bottom == cachedBottomCol &&
+            p.left == cachedLeftCol
+        ) {
+            return
+        }
+        cachedW = w
+        cachedH = h
+        cachedDepth = quantDepth.coerceAtLeast(8f)
+        cachedTopCol = p.top
+        cachedRightCol = p.right
+        cachedBottomCol = p.bottom
+        cachedLeftCol = p.left
+
+        val d = cachedDepth
+        val stops = floatArrayOf(0f, 0.28f, 0.68f, 1f)
+        fun ramp(col: Int): IntArray = intArrayOf(
+            FokkHaloEngine.withAlpha(col, 240),
+            FokkHaloEngine.withAlpha(col, 138),
+            FokkHaloEngine.withAlpha(col, 38),
+            0x00000000
+        )
+
+        topEdgeShader = LinearGradient(0f, 0f, 0f, d, ramp(p.top), stops, Shader.TileMode.CLAMP)
+        bottomEdgeShader = LinearGradient(0f, h, 0f, h - d, ramp(p.bottom), stops, Shader.TileMode.CLAMP)
+        leftEdgeShader = LinearGradient(0f, 0f, d, 0f, ramp(p.left), stops, Shader.TileMode.CLAMP)
+        rightEdgeShader = LinearGradient(w, 0f, w - d, 0f, ramp(p.right), stops, Shader.TileMode.CLAMP)
+    }
+
+    private fun drawSmoothGradientWash(
         canvas: Canvas,
         w: Float,
         h: Float,
         depth: Float,
         palette: HaloEdgePalette,
-        maxAlpha: Int
+        primaryAlpha: Int
     ) {
-        val bands = 8
-        val bandH = (depth / bands).coerceAtLeast(0.5f)
-        for (i in 0 until bands) {
-            val t = i.toFloat() / (bands - 1).toFloat()
-            val falloff = (1f - t) * (1f - t)
-            val a = (maxAlpha * falloff).toInt()
-            if (a <= 0) continue
-            val start = i * bandH
-            val end = (i + 1) * bandH
-            fillPaint.color = FokkHaloEngine.withAlpha(palette.top, a)
-            canvas.drawRect(0f, start, w, end, fillPaint)
-            fillPaint.color = FokkHaloEngine.withAlpha(palette.bottom, a)
-            canvas.drawRect(0f, h - end, w, h - start, fillPaint)
-            fillPaint.color = FokkHaloEngine.withAlpha(palette.left, a)
-            canvas.drawRect(start, 0f, end, h, fillPaint)
-            fillPaint.color = FokkHaloEngine.withAlpha(palette.right, a)
-            canvas.drawRect(w - end, 0f, w - start, h, fillPaint)
+        val d = max(depth, 8f)
+        val bassGain = (0.85f + 0.45f * smoothBass).coerceIn(0.75f, 1.35f)
+        val midGain = (0.85f + 0.40f * smoothMid).coerceIn(0.75f, 1.30f)
+        val highGain = (0.85f + 0.35f * smoothHigh).coerceIn(0.75f, 1.25f)
+
+        topEdgeShader?.let { sh ->
+            glowPaint.shader = sh
+            glowPaint.alpha = (primaryAlpha * highGain).toInt().coerceIn(8, 245)
+            canvas.drawRect(0f, 0f, w, d, glowPaint)
         }
+        bottomEdgeShader?.let { sh ->
+            glowPaint.shader = sh
+            glowPaint.alpha = (primaryAlpha * bassGain).toInt().coerceIn(8, 250)
+            canvas.drawRect(0f, h - d, w, h, glowPaint)
+        }
+        leftEdgeShader?.let { sh ->
+            glowPaint.shader = sh
+            glowPaint.alpha = (primaryAlpha * midGain).toInt().coerceIn(8, 245)
+            canvas.drawRect(0f, 0f, d, h, glowPaint)
+        }
+        rightEdgeShader?.let { sh ->
+            glowPaint.shader = sh
+            glowPaint.alpha = (primaryAlpha * midGain).toInt().coerceIn(8, 245)
+            canvas.drawRect(w - d, 0f, w, h, glowPaint)
+        }
+        glowPaint.shader = null
+        glowPaint.alpha = 255
     }
 
     private fun drawCornerBlooms(
@@ -433,22 +695,170 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         primaryAlpha: Int,
         liveEnergy: Float
     ) {
-        val cornerRadius = depth * 1.6f
-        val cornerAlpha = (primaryAlpha * (0.45f + 0.25f * liveEnergy)).toInt().coerceIn(8, 140)
-        fun bloom(cx: Float, cy: Float, col: Int) {
-            if (cornerRadius <= 1f) return
-            glowPaint.shader = RadialGradient(
-                cx, cy, cornerRadius,
-                intArrayOf(FokkHaloEngine.withAlpha(col, cornerAlpha), 0x00000000),
-                null,
-                Shader.TileMode.CLAMP
-            )
+        val cornerRadius = (depth * (1.55f + 0.25f * smoothBass)).coerceAtLeast(16f)
+        val cornerAlpha = (primaryAlpha * (0.48f + 0.24f * liveEnergy)).toInt().coerceIn(8, 165)
+
+        fun bloomAt(cx: Float, cy: Float, tintCol: Int) {
+            reusableMatrix.reset()
+            reusableMatrix.setScale(cornerRadius, cornerRadius)
+            reusableMatrix.postTranslate(cx, cy)
+            unitWhiteBloomShader.setLocalMatrix(reusableMatrix)
+            glowPaint.shader = unitWhiteBloomShader
+            glowPaint.colorFilter = null
+            // Tint via Paint.setColorFilter for zero shader allocation
+            glowPaint.color = FokkHaloEngine.withAlpha(tintCol, cornerAlpha)
+            glowPaint.alpha = cornerAlpha
+            glowPaint.colorFilter = android.graphics.PorterDuffColorFilter(tintCol, android.graphics.PorterDuff.Mode.SRC_IN)
             canvas.drawCircle(cx, cy, cornerRadius, glowPaint)
         }
-        bloom(0f, 0f, FokkHaloEngine.lerpColor(palette.top, palette.left, 0.5f))
-        bloom(w, 0f, FokkHaloEngine.lerpColor(palette.top, palette.right, 0.5f))
-        bloom(0f, h, FokkHaloEngine.lerpColor(palette.bottom, palette.left, 0.5f))
-        bloom(w, h, FokkHaloEngine.lerpColor(palette.bottom, palette.right, 0.5f))
+
+        bloomAt(0f, 0f, FokkHaloEngine.lerpColor(palette.top, palette.left, 0.5f))
+        bloomAt(w, 0f, FokkHaloEngine.lerpColor(palette.top, palette.right, 0.5f))
+        bloomAt(0f, h, FokkHaloEngine.lerpColor(palette.bottom, palette.left, 0.5f))
+        bloomAt(w, h, FokkHaloEngine.lerpColor(palette.bottom, palette.right, 0.5f))
+        glowPaint.colorFilter = null
+        glowPaint.shader = null
+        glowPaint.alpha = 255
     }
 
+    private fun drawOledRoundedContour(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        cornerRadiusPx: Float,
+        accentColor: Int,
+        baseAlpha: Int,
+        liveEnergy: Float,
+        scaledBeat: Float,
+        density: Float
+    ) {
+        val rimCore = FokkHaloEngine.lerpColor(accentColor, 0xFFFFFFFF.toInt(), 0.26f)
+        // Outer feathered bloom stroke
+        val bloomWidth = (3.4f * density * (1f + 0.28f * liveEnergy)).coerceAtLeast(2f)
+        rimPaint.shader = null
+        rimPaint.strokeWidth = bloomWidth
+        rimPaint.color = FokkHaloEngine.withAlpha(accentColor, (baseAlpha * 0.42f).toInt().coerceIn(6, 120))
+        reusableRect.set(bloomWidth * 0.5f, bloomWidth * 0.5f, w - bloomWidth * 0.5f, h - bloomWidth * 0.5f)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+
+        // Inner crisp optical edge contour
+        val coreWidth = (1.35f * density).coerceAtLeast(1f)
+        val coreAlpha = (baseAlpha * 0.80f + 78f * liveEnergy + 52f * scaledBeat).toInt().coerceIn(18, 250)
+        rimPaint.strokeWidth = coreWidth
+        rimPaint.color = FokkHaloEngine.withAlpha(rimCore, coreAlpha)
+        reusableRect.set(coreWidth * 0.5f, coreWidth * 0.5f, w - coreWidth * 0.5f, h - coreWidth * 0.5f)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+    }
+
+    private fun drawPrismSweepBorder(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        cornerRadiusPx: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        liveEnergy: Float,
+        scaledBeat: Float,
+        density: Float
+    ) {
+        val key = (palette.top.toLong() shl 32) xor palette.bottom.toLong() xor (w.toLong() shl 16)
+        if (sweepShader == null || key != cachedSweepKey) {
+            cachedSweepKey = key
+            sweepShader = SweepGradient(
+                w * 0.5f,
+                h * 0.5f,
+                intArrayOf(palette.top, palette.right, palette.bottom, palette.left, palette.accent, palette.top),
+                floatArrayOf(0f, 0.22f, 0.48f, 0.72f, 0.88f, 1f)
+            )
+        }
+        val sh = sweepShader ?: return
+        reusableMatrix.reset()
+        reusableMatrix.setRotate(Math.toDegrees(phaseRad.toDouble()).toFloat(), w * 0.5f, h * 0.5f)
+        sh.setLocalMatrix(reusableMatrix)
+
+        val outerW = (8.5f * density * thicknessScale * (1f + 0.35f * liveEnergy + 0.25f * scaledBeat)).coerceAtLeast(4f)
+        rimPaint.shader = sh
+        rimPaint.strokeWidth = outerW
+        rimPaint.alpha = (115f * alphaScale).toInt().coerceIn(16, 175)
+        reusableRect.set(outerW * 0.5f, outerW * 0.5f, w - outerW * 0.5f, h - outerW * 0.5f)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+
+        val coreW = (2.1f * density).coerceAtLeast(1.5f)
+        rimPaint.strokeWidth = coreW
+        rimPaint.alpha = (210f * alphaScale + 45f * liveEnergy).toInt().coerceIn(30, 255)
+        reusableRect.set(coreW * 0.5f, coreW * 0.5f, w - coreW * 0.5f, h - coreW * 0.5f)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+        rimPaint.shader = null
+        rimPaint.alpha = 255
+    }
+
+    private fun drawPerimeterSpectrumArcs(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        density: Float
+    ) {
+        val ampMax = (depth * (0.42f + 0.36f * thicknessScale)).coerceAtLeast(12f * density)
+        val pad = (4f * density)
+        val steps = 34
+
+        eqTopPath.reset()
+        eqBottomPath.reset()
+        for (i in 0..steps) {
+            val u = i.toFloat() / steps.toFloat()
+            val x = pad + u * (w - 2f * pad)
+            val env = sin((u * PI)).toFloat() // taper cleanly into rounded corners
+            val bassWave = abs(sin((u * 5.0 * PI + phaseRad * 1.4).toDouble()).toFloat())
+            val highWave = abs(sin((u * 9.0 * PI - phaseRad * 2.1).toDouble()).toFloat())
+            val bDisp = (smoothBass * 0.72f + smoothMid * 0.28f) * bassWave * ampMax * env + 3f * density * env
+            val tDisp = (smoothHigh * 0.65f + smoothMid * 0.35f) * highWave * (ampMax * 0.72f) * env + 2.5f * density * env
+            if (i == 0) {
+                eqBottomPath.moveTo(x, h - bDisp)
+                eqTopPath.moveTo(x, tDisp)
+            } else {
+                eqBottomPath.lineTo(x, h - bDisp)
+                eqTopPath.lineTo(x, tDisp)
+            }
+        }
+
+        val sideSteps = 22
+        eqLeftPath.reset()
+        eqRightPath.reset()
+        for (i in 0..sideSteps) {
+            val u = i.toFloat() / sideSteps.toFloat()
+            val y = pad + u * (h - 2f * pad)
+            val env = sin((u * PI)).toFloat()
+            val midWave = abs(sin((u * 6.0 * PI + phaseRad * 1.6).toDouble()).toFloat())
+            val sDisp = (smoothMid * 0.68f + smoothBass * 0.32f) * midWave * (ampMax * 0.80f) * env + 2.5f * density * env
+            if (i == 0) {
+                eqLeftPath.moveTo(sDisp, y)
+                eqRightPath.moveTo(w - sDisp, y)
+            } else {
+                eqLeftPath.lineTo(sDisp, y)
+                eqRightPath.lineTo(w - sDisp, y)
+            }
+        }
+
+        val glowW = (5.5f * density).coerceAtLeast(3f)
+        val coreW = (1.9f * density).coerceAtLeast(1.2f)
+        val baseGlowA = (92f * alphaScale).toInt().coerceIn(14, 150)
+        val baseCoreA = (205f * alphaScale).toInt().coerceIn(32, 250)
+
+        fun strokeWave(path: Path, col: Int) {
+            eqGlowPaint.strokeWidth = glowW
+            eqGlowPaint.color = FokkHaloEngine.withAlpha(col, baseGlowA)
+            canvas.drawPath(path, eqGlowPaint)
+            eqPaint.strokeWidth = coreW
+            eqPaint.color = FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(col, 0xFFFFFFFF.toInt(), 0.25f), baseCoreA)
+            canvas.drawPath(path, eqPaint)
+        }
+
+        strokeWave(eqBottomPath, palette.bottom)
+        strokeWave(eqTopPath, palette.top)
+        strokeWave(eqLeftPath, palette.left)
+        strokeWave(eqRightPath, palette.right)
+    }
 }

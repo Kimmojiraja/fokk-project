@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Fokk Browser</title>
+    <title>ondwave</title>
     <link rel="stylesheet" href="browser.css">
 </head>
 <body>
@@ -11,7 +11,7 @@
     <div class="titlebar" id="titlebar">
         <div class="app-brand-drag">
             <img src="icon.png" class="app-icon" alt="Fokk Logo">
-            <span class="app-title">FOKKNOX</span>
+            <span class="app-title">ondwave</span>
         </div>
         <div class="tab-strip" id="tabStrip">
             <!-- Tabs dynamically injected -->
@@ -188,7 +188,7 @@
                         <span id="btnMenuGetProText">Get Pro</span>
                     </button>
                 </div>
-                <div class="menu-user-edition">FokkNox · Privacy &amp; AI Edition</div>
+                <div class="menu-user-edition">ondwave Privacy Vault · Rust Shield Edition</div>
             </div>
         </div>
 
@@ -232,6 +232,13 @@
             </button>
         </div>
 
+            <button class="menu-pillar-btn menu-pillar-epoch" id="menuBtnEpoch" type="button" title="Open ondwave Epoch — Snapshots & live monitors">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+                <div class="menu-pillar-text">
+                    <span class="menu-pillar-title">ondwave Epoch</span>
+                    <span class="menu-pillar-sub">Snapshots &amp; live monitors</span>
+                </div>
+            </button>
         <!-- Shield Status Card -->
         <div class="menu-shield-card" id="menuShieldToggle" title="Toggle Fokk Shield">
             <div class="shield-card-left">
@@ -297,6 +304,26 @@
             <div class="action-grid-item" id="actBookmarks">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
                 <span>Bookmarks</span>
+            </div>
+            <div class="action-grid-item" id="actTranslatePage" title="Translate Page">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></svg>
+                <span>Translate</span>
+            </div>
+            <div class="action-grid-item" id="actSavePdf" title="Save as PDF">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>Save PDF</span>
+            </div>
+            <div class="action-grid-item" id="actReadAloud" title="Read Aloud">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.6 5.4a9 9 0 0 1 0 13.2"/></svg>
+                <span>Read Aloud</span>
+            </div>
+            <div class="action-grid-item" id="actCopyLink" title="Copy Link">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+                <span>Copy Link</span>
+            </div>
+            <div class="action-grid-item" id="actSavedSummaries" title="Saved Summaries">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                <span>Saved</span>
             </div>
             <div class="action-grid-item" id="actFindInPage" title="Find in Page (Ctrl+F)">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -408,6 +435,50 @@
             <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
 
+        <div class="menu-hub-item" data-hub="epoch">
+            <div class="hub-icon-box" style="color: #F59E0B;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            </div>
+            <div class="hub-text">
+                <div class="hub-title">ondwave Epoch</div>
+                <div class="hub-sub">Snapshots &amp; live page monitors</div>
+            </div>
+            <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
+        <div class="menu-hub-item" data-hub="vault">
+            <div class="hub-icon-box" style="color: #10B981;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16.5" r="1.6" fill="currentColor"/></svg>
+            </div>
+            <div class="hub-text">
+                <div class="hub-title">Sovereign Vault &amp; 2FA</div>
+                <div class="hub-sub">Passwords, TOTP codes &amp; encrypted backup</div>
+            </div>
+            <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
+        <div class="menu-hub-item" data-hub="saved">
+            <div class="hub-icon-box" style="color: #38BDF8;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            </div>
+            <div class="hub-text">
+                <div class="hub-title">Saved Summaries &amp; Pages</div>
+                <div class="hub-sub">Offline summaries and saved pages</div>
+            </div>
+            <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
+        <div class="menu-hub-item" data-hub="halo">
+            <div class="hub-icon-box" style="color: #2DD4BF;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>
+            </div>
+            <div class="hub-text">
+                <div class="hub-title">ondwave Halo — Beat Glow</div>
+                <div class="hub-sub" id="haloHubSub">Edge glow that pulses with the beat</div>
+            </div>
+            <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+        </div>
+
         <div class="menu-hub-item" data-hub="fundraising">
             <div class="hub-icon-box">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F43F5E" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
@@ -447,7 +518,7 @@
             </div>
             <div class="hub-text">
                 <div class="hub-title">About, Privacy & Community</div>
-                <div class="hub-sub" id="aboutHubSub">Manifesto, GitHub, Version 3.2.6</div>
+                <div class="hub-sub" id="aboutHubSub">Manifesto, GitHub, Version 3.2.25</div>
             </div>
             <svg class="hub-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
         </div>
@@ -842,6 +913,10 @@
         <div id="splitDivider" class="split-divider hidden" title="Drag to Resize Split Views"></div>
     </div>
 
+    <canvas id="haloOverlay"></canvas>
+    <div id="haloHud"></div>
+
     <script src="browser.js"></script>
+    <script src="desktop_halo.js"></script>
 </body>
 </html>
