@@ -64,7 +64,8 @@ data class HaloSettings(
     val thickness: Float,
     val speed: Float,
     val customPaletteIndex: Int,
-    val glowInPortraitMedia: Boolean
+    val glowInPortraitMedia: Boolean,
+    val micBeatEnabled: Boolean = false
 )
 
 data class HaloCustomTheme(
@@ -85,6 +86,7 @@ object FokkHaloEngine {
     private const val KEY_SPEED = "halo_speed"
     private const val KEY_CUSTOM_IDX = "halo_custom_idx"
     private const val KEY_PORTRAIT_MEDIA = "halo_portrait_media"
+    private const val KEY_MIC_BEAT = "halo_mic_beat"
 
     val WARM_THEATER_PALETTE = HaloEdgePalette(
         top = 0xFFFF9E44.toInt(),
@@ -122,7 +124,8 @@ object FokkHaloEngine {
             thickness = prefs.getFloat(KEY_THICKNESS, 0.95f).coerceIn(0.45f, 1.50f),
             speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
             customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
-            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true)
+            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
+            micBeatEnabled = prefs.getBoolean(KEY_MIC_BEAT, false)
         )
     }
 
@@ -144,6 +147,7 @@ object FokkHaloEngine {
         edit.putFloat(KEY_SPEED, settings.speed.coerceIn(0.40f, 1.80f))
         edit.putInt(KEY_CUSTOM_IDX, settings.customPaletteIndex.coerceIn(0, CUSTOM_THEMES.lastIndex))
         edit.putBoolean(KEY_PORTRAIT_MEDIA, settings.glowInPortraitMedia)
+        edit.putBoolean(KEY_MIC_BEAT, settings.micBeatEnabled)
         edit.apply()
     }
 

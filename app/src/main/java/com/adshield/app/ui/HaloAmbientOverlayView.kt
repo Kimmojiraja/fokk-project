@@ -57,6 +57,11 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
     private var manualLocked = false
     private val tapTimes = LongArray(8)
     private var tapCount = 0
+    @Volatile private var micBeatEnabled = false
+    @Volatile private var micBeatBpm = 0f
+    @Volatile private var micBeatConfidence = 0f
+    @Volatile private var micBeatLevel = 0f
+    @Volatile private var micOnsetAtMs = 0L
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -181,6 +186,27 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
 
     fun isTempoLocked(): Boolean = manualLocked
 
+    /**
+     * Called from the microphone beat thread. Only writes a few plain fields, so no locking is needed.
+     */
+    fun feedMicBeat(level: Float, bpm: Float, confidence: Float, onset: Boolean) {
+        micBeatLevel = level
+        micBeatBpm = bpm
+        micBeatConfidence = confidence
+        if (onset) micOnsetAtMs = SystemClock.uptimeMillis()
+    }
+
+    /** Turns the microphone beat source on or off. Off clears its state. */
+    fun setMicBeatActive(active: Boolean) {
+        micBeatEnabled = active
+        if (!active) {
+            micBeatBpm = 0f
+            micBeatConfidence = 0f
+            micBeatLevel = 0f
+            micOnsetAtMs = 0L
+        }
+    }
+
     fun startGlow() {
         if (visibility != VISIBLE) comfortStartMs = SystemClock.uptimeMillis()
         visibility = VISIBLE
@@ -279,15 +305,21 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         }
         val trackedBpm = beatTracker.bpm
         val useManualBeat = manualLocked && manualBpm in 60f..180f
-        val useTrackedBeat = !useManualBeat && isPlayingMedia &&
+        val micBpm = micBeatBpm
+        val useMicBeat = !useManualBeat && micBeatEnabled && isPlayingMedia &&
+            micBeatLevel > 0.015f && micBeatConfidence >= 0.18f && micBpm in 60f..180f
+        val useTrackedBeat = !useManualBeat && !useMicBeat && isPlayingMedia &&
             beatTracker.confidence >= 0.22f && trackedBpm in 60f..170f
-        val bpm = (if (useManualBeat) manualBpm else if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
+        val bpm = (if (useManualBeat) manualBpm else if (useMicBeat) micBpm else if (useTrackedBeat) trackedBpm else baseBpm) * speedScale
         beatPhase = (beatPhase + (bpm / 60f) * dtSec * playBoost) % 1f
-        if (beatTracker.consumeOnset() && useTrackedBeat) {
+        val micHitNow = useMicBeat && micOnsetAtMs > 0L &&
+            SystemClock.uptimeMillis() - micOnsetAtMs < 90L
+        if (micHitNow) micOnsetAtMs = 0L
+        if (micHitNow || (beatTracker.consumeOnset() && useTrackedBeat)) {
             // Snap the pulse to a real detected hit so the beat lands on the action.
             beatPhase = 0f
         }
-        beatPunchScale = if (useManualBeat || useTrackedBeat) 1f else 0.45f
+        beatPunchScale = if (useManualBeat || useMicBeat || useTrackedBeat) 1f else 0.45f
 
         // Auto-comfort: after a minute of glow, ease brightness down slowly to rest the eyes.
         val visibleFor = (now - comfortStartMs).coerceAtLeast(0L)
