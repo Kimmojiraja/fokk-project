@@ -722,6 +722,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private var haloLastPosRealtimeMs: Long = 0L
     private var haloManualBpm = 0f
     private var haloManualLocked = false
+    private var haloMicDetector: com.adshield.app.engine.HaloMicBeatDetector? = null
+    @Volatile private var haloMicOverlay: HaloAmbientOverlayView? = null
     private var isHaloSampleLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
     private val videoControlsHandler = Handler(Looper.getMainLooper())
@@ -1056,6 +1058,16 @@ open class MediaHubActivity : AppCompatActivity() {
             pending.request.grant(pending.resources)
         } else {
             pending.request.deny()
+        }
+    }
+
+    private val haloMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            requestHaloMicBeat(true)
+        } else {
+            showVideoZoomHud("Microphone permission needed")
         }
     }
 
@@ -4881,6 +4893,7 @@ open class MediaHubActivity : AppCompatActivity() {
         haloHandler.removeCallbacks(haloSampleRunnable)
         haloFullscreenOverlay?.stopGlow()
         binding.haloMainOverlay.stopGlow()
+        stopHaloMicBeat()
     }
 
     private fun syncHaloAmbientUi() {
@@ -4945,6 +4958,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
             }
             activeOverlay.startGlow()
+        }
+
+        val micGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val wantMicBeat = isActivityResumed && settings.enabled && settings.micBeatEnabled &&
+            micGranted && activeOverlay != null && isMediaPlaying
+        if (wantMicBeat) {
+            haloMicOverlay = activeOverlay
+            activeOverlay?.setMicBeatActive(true)
+            startHaloMicBeat()
+        } else {
+            activeOverlay?.setMicBeatActive(false)
+            stopHaloMicBeat()
         }
 
         val shouldRunCinemaSampler = isActivityResumed &&
@@ -5072,6 +5098,48 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
 
     /**
+     * Optional microphone beat source. It asks for the microphone permission only here,
+     * runs only while media plays, and stops on pause. Audio is analysed in memory only.
+     */
+    private fun requestHaloMicBeat(enable: Boolean) {
+        val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        if (!enable) {
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this, current.copy(micBeatEnabled = false))
+            showVideoZoomHud("Microphone beats off")
+            syncHaloAmbientUi()
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            haloMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        com.adshield.app.engine.FokkHaloEngine.saveSettings(this, current.copy(micBeatEnabled = true))
+        showVideoZoomHud("Microphone beats on")
+        syncHaloAmbientUi()
+    }
+
+    private fun startHaloMicBeat() {
+        val existing = haloMicDetector
+        if (existing != null && existing.isRunning) return
+        val detector = existing ?: com.adshield.app.engine.HaloMicBeatDetector().also { haloMicDetector = it }
+        detector.listener = object : com.adshield.app.engine.HaloMicBeatDetector.Listener {
+            override fun onMicBeat(level: Float, bpm: Float, confidence: Float, onset: Boolean) {
+                haloMicOverlay?.feedMicBeat(level, bpm, confidence, onset)
+            }
+        }
+        if (!detector.start()) {
+            showVideoZoomHud("Microphone unavailable")
+        }
+    }
+
+    private fun stopHaloMicBeat() {
+        haloMicDetector?.stop()
+        haloMicOverlay = null
+    }
+
+    /**
      * Tap-to-beat lock: the user taps the beat a few times and the glow pulses on that tempo.
      * No microphone, no audio capture, no outside data.
      */
@@ -5118,8 +5186,33 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
         }
+        val micBtn = com.google.android.material.button.MaterialButton(this).apply {
+            val micOn = com.adshield.app.engine.FokkHaloEngine.loadSettings(this@MediaHubActivity).micBeatEnabled &&
+                ContextCompat.checkSelfPermission(this@MediaHubActivity, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            text = if (micOn) "Microphone beats: On" else "Use microphone beats (optional)"
+            textSize = 13f
+            setTextColor(Color.parseColor("#CBD5E1"))
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            cornerRadius = dp(12)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                topMargin = dp(12)
+            }
+            setOnClickListener {
+                val granted = ContextCompat.checkSelfPermission(this@MediaHubActivity, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    haloMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    return@setOnClickListener
+                }
+                val on = !com.adshield.app.engine.FokkHaloEngine.loadSettings(this@MediaHubActivity).micBeatEnabled
+                requestHaloMicBeat(on)
+                text = if (on) "Microphone beats: On" else "Use microphone beats (optional)"
+            }
+        }
         root.addView(info)
         root.addView(bpmText)
+        root.addView(micBtn)
         root.addView(tapBtn)
         MaterialAlertDialogBuilder(this)
             .setTitle("Tap to beat")
@@ -5478,6 +5571,14 @@ open class MediaHubActivity : AppCompatActivity() {
             if (isPro) syncHaloAmbientUi()
         }
 
+        addToggleRow("Hear the beat with the microphone (optional, runs only while media plays)", settings.micBeatEnabled) { checked ->
+            settings = settings.copy(micBeatEnabled = checked)
+            requestHaloMicBeat(checked)
+            if (!checked) {
+                dialog.dismiss()
+            }
+        }
+
         val tapTempoBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = if (haloManualLocked) "Tap to beat · locked" else "Tap to beat"
             setTextColor(Color.WHITE)
@@ -5524,7 +5625,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "100% on-device edge sampling — no microphone access, no frames stored or sent anywhere."
+            text = "100% on-device edge sampling — no frames stored or sent anywhere. The microphone is used only when you turn on microphone beats."
             setTextColor(subCol)
             textSize = 11f
             setPadding(0, dp(10), 0, 0)
