@@ -1,6 +1,6 @@
 {
-    "changelog": "- ondwave Halo now keeps the glow only: the floating synced lyric capsule and the third-party lyric lookup are removed, so the app no longer fetches or shows song lyric text. The edge glow still follows the live screen, scene cuts, flashes and the on-device tempo estimate, and it keeps the 30 fps draw, 8-band falloff, auto-comfort dimming and the moving light circles removed. Halo settings no longer show the synced lyrics toggle.",
-    "versionCode": 349,
-    "versionName": "3.2.22",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.22/app-direct-release.apk"
+    "changelog": "- ondwave Halo Tap to Beat: new tap tempo lock. Open Halo, choose 'Tap to beat' and tap the button on each beat. Four taps or more lock the glow to that tempo, so slow songs and videos with long intros now pulse on the real beat. Clear the lock any time to go back to the automatic picture tempo. No microphone, no audio capture, no lyric data and no new permission. Halo keeps the 30 fps draw, 8-band falloff, auto-comfort dimming and the battery limits.",
+    "versionCode": 350,
+    "versionName": "3.2.23",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.23/app-direct-release.apk"
 }
