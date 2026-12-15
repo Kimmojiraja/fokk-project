@@ -313,6 +313,10 @@ object FokkSearchAggregator {
             d.contains("rollingstone.com") -> "Rolling Stone"
             d.contains("pitchfork.com") -> "Pitchfork"
             d.contains("genius.com") -> "Genius"
+            d.contains("lrclib.net") -> "LRCLIB"
+            d.contains("musixmatch.com") -> "Musixmatch"
+            d.contains("songfacts.com") -> "Songfacts"
+            d.contains("lyrics.com") -> "Lyrics.com"
             d.contains("polygon.com") -> "Polygon"
             d.contains("indiewire.com") -> "IndieWire"
             d.contains("gamespot.com") -> "GameSpot"
@@ -785,14 +789,29 @@ object FokkSearchAggregator {
             }
 
             // 6. Song lyrics / quote lookup expansion (pulls actual verbatim lyrics instead of news commentary)
-            val isLyricsInquiry = keywords.any { it == "lyric" || it == "lyrics" || it == "chorus" || it == "verse" }
+            val isLyricsInquiry = keywords.any { it == "lyric" || it == "lyrics" || it == "chorus" || it == "verse" || it == "verses" }
             if (isLyricsInquiry && keywords.size >= 2) {
-                val songTokens = keywords.filterNot { it in setOf("iconic", "memorable", "most", "best", "famous", "lyric", "lyrics", "chorus", "verse", "meaning", "explain") }
+                val songTokens = keywords.filterNot { it in setOf("iconic", "memorable", "most", "best", "famous", "lyric", "lyrics", "chorus", "verse", "verses", "meaning", "explain", "full", "give", "show") }
                 if (songTokens.isNotEmpty()) {
                     val lyricTarget = "${songTokens.joinToString(" ")} lyrics"
-                    if (!variants.contains(lyricTarget)) {
-                        variants.add(0, lyricTarget)
-                    }
+                    val geniusTarget = "${songTokens.joinToString(" ")} lyrics genius"
+                    if (!variants.contains(lyricTarget)) variants.add(0, lyricTarget)
+                    if (!variants.contains(geniusTarget)) variants.add(1.coerceAtMost(variants.size), geniusTarget)
+                }
+            }
+
+            // 6b. Music-video / scene / narrative character expansion (e.g. "Avicii Waiting For Love old man going")
+            val hasVideoSceneCue = Regex("""\b(music\s+video|old\s+man|old\s+woman|guy|girl|boy|character|scene|ending|narrate|storyline|plot|what\s+happens|where\s+did|who\s+is\s+that|scooter)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+            val isMovieOrSportExplicit = Regex("""\b(cricket|ipl|nba|nfl|ufc|premier\s+league|champions\s+league|football|soccer|goal|goals|match)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+            if (hasVideoSceneCue && !isMovieOrSportExplicit && keywords.size >= 2) {
+                val sceneNoise = setOf("old", "man", "men", "woman", "women", "guy", "girl", "boy", "person", "going", "went", "didn", "didnt", "understood", "understand", "what", "where", "who", "happens", "happening", "happened", "narrate", "story", "video", "song", "music", "scene", "ending", "character")
+                val subjectTokens = keywords.filterNot { it in sceneNoise }
+                if (subjectTokens.size >= 2) {
+                    val subjStr = subjectTokens.take(4).joinToString(" ")
+                    val mvPlot = "$subjStr music video plot story"
+                    val mvExplained = "$subjStr official video meaning"
+                    if (!variants.contains(mvPlot)) variants.add(0, mvPlot)
+                    if (!variants.contains(mvExplained)) variants.add(1.coerceAtMost(variants.size), mvExplained)
                 }
             }
 
@@ -918,6 +937,16 @@ object FokkSearchAggregator {
         val coreKeywords = topicKeywords.filter { kw ->
             kw.length >= 3 && !genericTemporalOrMetaWords.contains(kw) && !kw.all { it.isDigit() }
         }
+        val genericVisualAndSceneWords = setOf(
+            "old", "young", "new", "man", "men", "woman", "women", "guy", "guys", "girl", "girls",
+            "boy", "boys", "person", "people", "character", "characters", "going", "went", "come",
+            "came", "looking", "find", "found", "didn", "didnt", "understood", "understand",
+            "happening", "happened", "happens", "scene", "scenes", "clip", "clips", "narrate",
+            "narration", "music", "song", "songs", "track", "tracks", "album", "movie", "movies",
+            "film", "films", "show", "shows", "series", "lyrics", "lyric", "verse", "verses",
+            "chorus", "hook", "line", "lines", "official", "sing", "sang", "sung", "title"
+        )
+        val subjectEntityKeywords = coreKeywords.filterNot { it in genericVisualAndSceneWords }
 
         val finalResults = coroutineScope {
             val qLower = cleanQuery.lowercase(Locale.ROOT)
@@ -937,6 +966,8 @@ object FokkSearchAggregator {
                 .containsMatchIn(qLower)
             val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
             val isSongOrAlbumQuery = !isComparisonQuery && Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography)\b""").containsMatchIn(qLower)
+            val isLyricsIntent = Regex("""\b(lyrics?|lyric|chorus|verse|verses|hook|sing\s+this|full\s+lyrics)\b""").containsMatchIn(qLower)
+            val isVideoOrStoryExplainIntent = Regex("""\b(narrate|storyline|plot|music\s+video|what\s+happens|old\s+man|scene|ending\s+explained)\b""").containsMatchIn(qLower)
             val isPhysicalPartsQuery = Regex("""\b(car|bike|motorcycle|engine|auto|automotive|spare|replacement|repair|laptop|pc|gpu|cpu|printer|tractor|machine|bicycle)\b""").containsMatchIn(qLower)
             val isMovieCatalogQuery = !isComparisonQuery && !isSongOrAlbumQuery && !isPhysicalPartsQuery &&
                 Regex("""\b(movies?|films?|series|shows?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|thrillers?|comedies|dramas?|horror|sci-fi|action)\b""").containsMatchIn(qLower)
@@ -990,6 +1021,9 @@ object FokkSearchAggregator {
             val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
                 async { runCatching { fetchItunesCatalogSource(cleanQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
+            val lyricsDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isLyricsIntent) {
+                async { runCatching { fetchSongLyricsSource(cleanQuery) }.getOrDefault(emptyList()) }
+            } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
             val secondaryDdgQuery = searchVariants.firstOrNull { !it.equals(effectivePrimaryQuery, ignoreCase = true) }
@@ -1015,11 +1049,22 @@ object FokkSearchAggregator {
                     }
                 }
             } else emptyList()
+            val cleanWikiEntityQuery = if (subjectEntityKeywords.size >= 2) {
+                subjectEntityKeywords.take(4).joinToString(" ")
+            } else ""
             val wikiQueryTarget = (searchVariants.lastOrNull {
                 !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.startsWith("current ", ignoreCase = true)
             } ?: searchVariants.getOrNull(1) ?: primaryQuery)
-            val wikiDeferred = async { fetchWikipedia(wikiQueryTarget, max = 5) }
-            val wikidataDeferred = async { fetchWikidata(wikiQueryTarget, max = 1) }
+            val wikiDeferred = async {
+                val primaryWiki = fetchWikipedia(wikiQueryTarget, max = 5, focusQuery = cleanQuery)
+                if (cleanWikiEntityQuery.isNotBlank() && !cleanWikiEntityQuery.equals(wikiQueryTarget, ignoreCase = true)) {
+                    val entityWiki = fetchWikipedia(cleanWikiEntityQuery, max = 3, focusQuery = cleanQuery)
+                    (entityWiki + primaryWiki).distinctBy { it.url }
+                } else {
+                    primaryWiki
+                }
+            }
+            val wikidataDeferred = async { fetchWikidata(cleanWikiEntityQuery.ifBlank { wikiQueryTarget }, max = 1) }
 
             val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
@@ -1034,7 +1079,8 @@ object FokkSearchAggregator {
                 entity to runCatching { def.await() }.getOrDefault(emptyList())
             }
             val liveStructuredResults = liveStructuredDeferred.await() +
-                (itunesCatalogDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
+                (itunesCatalogDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()) +
+                (lyricsDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
 
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
@@ -1107,6 +1153,20 @@ object FokkSearchAggregator {
                         (kwW.isNotBlank() && (Regex("""\b${Regex.escape(kwW)}\b""").containsMatchIn(haystack) || (kwW.length >= 4 && haystack.contains(kwW))))
                 }
 
+                val subjectHits = if (subjectEntityKeywords.isNotEmpty()) {
+                    subjectEntityKeywords.count { kw ->
+                        val kwAlt = if (kw.contains("aa")) kw.replace("aa", "a") else ""
+                        Regex("""\b${Regex.escape(kw)}\b""").containsMatchIn(haystack) ||
+                            (kw.length >= 5 && haystack.contains(kw)) ||
+                            (kwAlt.isNotBlank() && (Regex("""\b${Regex.escape(kwAlt)}\b""").containsMatchIn(haystack) || (kwAlt.length >= 4 && haystack.contains(kwAlt))))
+                    }
+                } else coreHits
+
+                if (subjectEntityKeywords.isNotEmpty() && src.sourceType != "FACT_DB") {
+                    val minSubjRequired = if (subjectEntityKeywords.size >= 3) 2 else 1
+                    if (subjectHits < minSubjRequired) return
+                }
+
                 if (strictRelevance && topicKeywords.isNotEmpty()) {
                     val minCoreRequired = when {
                         comparisonEntities.size >= 2 -> 1
@@ -1117,7 +1177,7 @@ object FokkSearchAggregator {
                     if (coreHits < minCoreRequired || keywordHits == 0) return
                 }
 
-                var score = baseScore + (coreHits * 18) + (keywordHits * 8)
+                var score = baseScore + (subjectHits * 24) + (coreHits * 16) + (keywordHits * 8)
                 if (isLiveTodayIntent) {
                     val ts = src.timestamp.trim()
                     val tsLower = ts.lowercase(Locale.ROOT)
@@ -1166,6 +1226,13 @@ object FokkSearchAggregator {
                 if (src.sourceType == "NEWS") score += if (isNewsIntent || isLiveTodayIntent || isCurrentStatusOrRelationship) 30 else 5
                 if (src.sourceType == "ENCYCLOPEDIA") score += if (!isNewsIntent && !isLiveTodayIntent && !isCurrentStatusOrRelationship) 35 else 5
                 if (src.sourceType == "FACT_DB") score += 20
+                if ((isLyricsIntent || isVideoOrStoryExplainIntent) &&
+                    (normDomain.contains("genius.com") || normDomain.contains("lrclib.net") ||
+                        normDomain.contains("songfacts.com") || normDomain.contains("azlyrics.com") ||
+                        normDomain.contains("musixmatch.com") || normDomain.contains("wikipedia.org"))
+                ) {
+                    score += 45
+                }
                 if (isGuideOrListIntent && src.sourceType == "WEB" && src.snippet.length > 60) {
                     score += 35
                 }
@@ -1233,20 +1300,25 @@ object FokkSearchAggregator {
             if (isBroadNewsRoundup) {
                 broadHeadlinesResults.forEach { evaluateAndAdd(it, baseScore = 95, strictRelevance = false) }
             }
-            if (isGuideOrListIntent) {
+            val skipNewsFallback = !isNewsIntent && !isLiveTodayIntent && !isMatchupQuery &&
+                (isSongOrAlbumQuery || isLyricsIntent || isVideoOrStoryExplainIntent || isMovieCatalogQuery || isGuideOrListIntent)
+            if (isGuideOrListIntent || isLyricsIntent || isVideoOrStoryExplainIntent) {
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = true) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 45, strictRelevance = true) }
-                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
-                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
+                if (!skipNewsFallback) {
+                    bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
+                    googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
+                }
             } else {
                 googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = !isBroadNewsRoundup) }
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = !isBroadNewsRoundup) }
                 ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 40, strictRelevance = true) }
                 ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 42, strictRelevance = true) }
             }
-            // Multi-source safety net: if strict relevance left < 4 sources, relax to >= 1 keyword hit
+            // Multi-source safety net: never flood creative/music/lyrics queries with unrelated breaking news
             if (candidates.size < 4) {
-                (googleNewsResults + bingNewsResults + ddgHtmlResults).forEach {
+                val safetyPool = if (skipNewsFallback) ddgHtmlResults else (googleNewsResults + bingNewsResults + ddgHtmlResults)
+                safetyPool.forEach {
                     if (candidates.size < 8) evaluateAndAdd(it, baseScore = 38, strictRelevance = false)
                 }
             }
@@ -1407,17 +1479,21 @@ object FokkSearchAggregator {
                 }
             }
 
-            // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or generic fact-check guides)
+            // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or crime news on a song query)
             // when the query specifies concrete topic entities that have zero match in the candidate.
             // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
-            val relevantCandidates = if (coreKeywords.size >= 2) {
+            val relevantCandidates = if (coreKeywords.size >= 2 || subjectEntityKeywords.isNotEmpty()) {
                 val minCoreMatches = minOf(2, coreKeywords.size)
                 candidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true
                     val hayFolded = foldAccents("${src.title} ${src.snippet}".lowercase(Locale.ROOT))
                     val hayWords = hayFolded.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
                     val hitCount = coreKeywords.count { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) }
-                    hitCount >= minCoreMatches
+                    val subjectMatch = if (subjectEntityKeywords.isNotEmpty()) {
+                        val minSubj = if (subjectEntityKeywords.size >= 3) 2 else 1
+                        subjectEntityKeywords.count { kw -> fuzzyWordMatch(kw, hayFolded, hayWords) } >= minSubj
+                    } else true
+                    subjectMatch && hitCount >= minCoreMatches
                 }
             } else {
                 candidates
@@ -1984,6 +2060,112 @@ object FokkSearchAggregator {
     }
 
     /**
+     * Queries free open LRCLIB API for verified song lyrics so lyrics requests return real
+     * verse/chorus text instead of failing or guessing.
+     */
+    fun fetchSongLyricsSource(query: String): List<CorroboratedSource> {
+        val cleanTerm = query.lowercase(Locale.ROOT)
+            .replace(Regex("""['’]s\b"""), "")
+            .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|full|exact|complete|real|actual|lyrics?|lyric|chorus|verse|verses|hook|lines?|sing|song|songs|track|tracks|meaning|explain|of|for|by|from|this|that|in|and|or|to|with|please|official|video|audio|hd|4k|youtube)\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanTerm.length < 3) return emptyList()
+        val termTokens = cleanTerm.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 && !isFunctionalStopWord(it) }.distinct()
+        var conn: HttpURLConnection? = null
+        return try {
+            val apiUrl = "https://lrclib.net/api/search?q=${Uri.encode(cleanTerm)}"
+            conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                setRequestProperty("Accept", "application/json")
+                connectTimeout = 2500
+                readTimeout = 2800
+            }
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return emptyList()
+            val arr = JSONArray(conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() })
+            val wantsCover = Regex("""\b(cover|acoustic|karaoke|instrumental|remix|sped|slowed)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
+            val coverRx = Regex("""\b(cover|karaoke|instrumental|tribute|made famous|8-bit|lullaby)\b""", RegexOption.IGNORE_CASE)
+            var bestScore = -1
+            var bestTrack = ""
+            var bestArtist = ""
+            var bestAlbum = ""
+            var bestLyrics = ""
+            var bestId = 0L
+            for (i in 0 until minOf(arr.length(), 10)) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val lyrics = obj.optString("plainLyrics", "").trim()
+                if (lyrics.length < 60) continue
+                val track = obj.optString("trackName", "").trim()
+                val artist = obj.optString("artistName", "").trim()
+                val album = obj.optString("albumName", "").trim()
+                val hay = "$track $artist $album".lowercase(Locale.ROOT)
+                if (!wantsCover && coverRx.containsMatchIn(hay)) continue
+                val hits = if (termTokens.isNotEmpty()) termTokens.count { hay.contains(it) } else 1
+                if (termTokens.isNotEmpty() && hits == 0) continue
+                val score = hits * 30 + (if (track.isNotBlank() && artist.isNotBlank()) 10 else 0)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestTrack = track
+                    bestArtist = artist
+                    bestAlbum = album
+                    bestLyrics = lyrics
+                    bestId = obj.optLong("id", 0L)
+                }
+            }
+            if (bestLyrics.isBlank()) return emptyList()
+            val header = listOfNotNull(bestTrack.takeIf { it.isNotBlank() }, bestArtist.takeIf { it.isNotBlank() }).joinToString(" — ")
+            val albumNote = if (bestAlbum.isNotBlank()) "Album: $bestAlbum\n" else ""
+            listOf(
+                CorroboratedSource(
+                    title = "${header.ifBlank { cleanTerm }} (Lyrics)",
+                    url = if (bestId > 0L) "https://lrclib.net/api/get/$bestId" else "https://lrclib.net/",
+                    domain = "lrclib.net",
+                    snippet = "${albumNote}Lyrics:\n${bestLyrics.take(2600)}",
+                    sourceType = "FACT_DB"
+                )
+            )
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Verifies whether a web/news candidate genuinely matches the query's concrete subject entities
+     * rather than colliding solely on generic scene/descriptor words like "old" or "man".
+     */
+    fun isCandidateRelevantToQuery(
+        query: String,
+        candidateTitle: String,
+        candidateSnippet: String = "",
+        sourceType: String = "WEB"
+    ): Boolean {
+        if (sourceType == "FACT_DB") return true
+        val genericWords = setOf(
+            "old", "young", "new", "man", "men", "woman", "women", "guy", "guys", "girl", "girls",
+            "boy", "boys", "person", "people", "character", "characters", "going", "went", "come",
+            "came", "looking", "find", "found", "didn", "didnt", "understood", "understand",
+            "happening", "happened", "happens", "scene", "scenes", "clip", "clips", "narrate",
+            "narration", "music", "song", "songs", "track", "tracks", "album", "movie", "movies",
+            "film", "films", "show", "shows", "series", "lyrics", "lyric", "verse", "verses",
+            "chorus", "hook", "line", "lines", "official", "sing", "sang", "sung", "title",
+            "story", "plot", "ending", "mean", "meaning", "video", "explain", "what", "where", "who",
+            "how", "why", "when", "which", "this", "that", "there", "here"
+        )
+        val tokens = query.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && !isFunctionalStopWord(it) && !genericWords.contains(it) && !it.all { c -> c.isDigit() } }
+            .distinct()
+        if (tokens.isEmpty()) return true
+        val hay = "$candidateTitle $candidateSnippet".lowercase(Locale.ROOT)
+        val minRequired = if (tokens.size >= 3) 2 else 1
+        val hits = tokens.count { tok ->
+            Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(hay) || (tok.length >= 5 && hay.contains(tok))
+        }
+        return hits >= minRequired
+    }
+
+    /**
      * Queries Apple iTunes Search API for verified music tracks/albums or movies so the AI
      * never has to guess titles from unreadable Spotify/JioSaavn landing pages.
      */
@@ -2395,6 +2577,19 @@ object FokkSearchAggregator {
             }
             if (rawHtml.length < 400) return ""
 
+            if (targetUrl.contains("genius.com", ignoreCase = true)) {
+                val geniusLyrics = runCatching {
+                    val doc = org.jsoup.Jsoup.parse(rawHtml)
+                    doc.select("[data-lyrics-container=true]").joinToString("\n") { el ->
+                        el.select("br").append("\\n")
+                        el.text().replace("\\n", "\n").replace(Regex("""[ \t]{2,}"""), " ").trim()
+                    }.trim()
+                }.getOrDefault("")
+                if (geniusLyrics.length >= 120) {
+                    return "Lyrics:\n${geniusLyrics.take(2800)}"
+                }
+            }
+
             // On-device Readability4J DOM extraction first (strips sidebars, nav, related-post boxes)
             // Keep short list/table lines (>= 12 chars) so titles, songs, and season-champion rows are preserved.
             val readabilityText = runCatching {
@@ -2564,7 +2759,7 @@ object FokkSearchAggregator {
         var conn: HttpURLConnection? = null
         return try {
             val encodedTitle = Uri.encode(title)
-            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedTitle&prop=extracts&explaintext=1&exchars=7500&format=json&utf8="
+            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$encodedTitle&prop=extracts&explaintext=1&exchars=12000&format=json&utf8="
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
                 connectTimeout = 2500
@@ -2584,8 +2779,10 @@ object FokkSearchAggregator {
                 }
                 val fqLower = focusQuery.lowercase(Locale.ROOT)
                 val targetSectionPattern = when {
-                    Regex("""\b(songs?|tracks?|music|soundtrack|tracklist|discography|lyrics?|singer|composer)\b""").containsMatchIn(fqLower) ->
-                        Regex("""(?i)==\s*(?:soundtrack|music|track\s+listing|songs?|discography)\b""")
+                    Regex("""\b(music\s+video|video|old\s+man|character|story|plot|synopsis|narrative|scene|ending|happened|going|went|narrate)\b""").containsMatchIn(fqLower) ->
+                        Regex("""(?i)==\s*(?:music\s+video|plot|synopsis|narrative|storyline|background|composition|critical\s+reception)\b""")
+                    Regex("""\b(songs?|tracks?|music|soundtrack|tracklist|discography|lyrics?|singer|composer|mean|meaning)\b""").containsMatchIn(fqLower) ->
+                        Regex("""(?i)==\s*(?:music\s+video|soundtrack|music|track\s+listing|songs?|discography|composition|background|lyrics|themes?)\b""")
                     Regex("""\b(cast|starring|actors?|actress|character)\b""").containsMatchIn(fqLower) ->
                         Regex("""(?i)==\s*(?:cast|characters?|starring)\b""")
                     Regex("""\b(filmography|movies?|films?|discography|awards?|episodes?|seasons?|books?|bibliography)\b""").containsMatchIn(fqLower) ->
@@ -2599,9 +2796,9 @@ object FokkSearchAggregator {
                 val body = if (focusedSections.isNotEmpty()) {
                     (listOf(lead) + focusedSections.map { it.replace(Regex("""\s+"""), " ").trim() })
                         .joinToString(" ")
-                        .take(2600)
+                        .take(3400)
                 } else {
-                    rawExtract.replace(Regex("""\s+"""), " ").trim().take(2400)
+                    rawExtract.replace(Regex("""\s+"""), " ").trim().take(2600)
                 }
                 body
             } else ""
@@ -2615,7 +2812,7 @@ object FokkSearchAggregator {
     /**
      * Fetches encyclopedic summaries from Wikipedia search API.
      */
-    fun fetchWikipedia(query: String, max: Int = 2): List<CorroboratedSource> {
+    fun fetchWikipedia(query: String, max: Int = 2, focusQuery: String = query): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
@@ -2640,11 +2837,11 @@ object FokkSearchAggregator {
                     val searchSnippet = cleanHtmlText(item.optString("snippet", ""))
                     val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
 
-                    // Fetch authoritative REST extract, plus deeper section text for soundtrack/filmography/cast queries
-                    val wantsDeepSections = Regex("""(?i)\b(songs?|soundtrack|music|tracklist|discography|movies?|films?|filmography|cast|characters?|awards?|episodes?|seasons?|books?|bibliography)\b""")
-                        .containsMatchIn(query)
+                    // Fetch authoritative REST extract, plus deeper section text for soundtrack/music-video/plot/cast queries
+                    val wantsDeepSections = Regex("""(?i)\b(songs?|soundtrack|music|music\s+video|video|plot|synopsis|story|narrative|old\s+man|scene|ending|lyrics?|meaning|tracklist|discography|movies?|films?|filmography|cast|characters?|awards?|episodes?|seasons?|books?|bibliography)\b""")
+                        .containsMatchIn(focusQuery)
                     val restExtract = fetchWikipediaSummaryExtract(title)
-                    val deepExtract = if (wantsDeepSections) fetchWikipediaDeepExtract(title, query) else ""
+                    val deepExtract = if (wantsDeepSections) fetchWikipediaDeepExtract(title, focusQuery) else ""
                     val bestSnippet = when {
                         deepExtract.length > restExtract.length -> deepExtract
                         restExtract.isNotBlank() -> restExtract

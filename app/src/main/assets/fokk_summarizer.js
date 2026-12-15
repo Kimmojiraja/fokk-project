@@ -182,7 +182,42 @@
             const published = (timeEl?.getAttribute('datetime') || '').slice(0, 10);
             const texts = Array.from(focal.querySelectorAll('[data-testid="tweetText"]'))
                 .map(el => fixDropCaps((el.innerText || '').replace(/\s+/g, ' ').trim()))
-                .filter(t => t.length >= 6 && !isScrapingJunk(t));
+                .filter(t => t.length >= 2 && !/^(?:subscribe|follow @|sign in|log in|view quotes)$/i.test(t) && !(t.length >= 15 && isScrapingJunk(t)));
+
+            // Capture link preview card, Community Note, and image alt descriptions on focal X post
+            const cardEl = focal.querySelector('[data-testid="card.wrapper"]');
+            const cardTxt = (cardEl?.innerText || '').replace(/\s+/g, ' ').trim();
+            if (cardTxt.length > 8 && !texts.join(' ').includes(cardTxt)) {
+                texts.push(`Link Card: ${cardTxt.slice(0, 280)}`);
+            }
+            const noteEl = focal.querySelector('[data-testid="birdwatchPivot"], [aria-label*="Readers added context"]');
+            const noteTxt = (noteEl?.innerText || '').replace(/\s+/g, ' ').trim();
+            if (noteTxt.length > 15) {
+                texts.push(`Community Context: ${noteTxt.slice(0, 420)}`);
+            }
+            const imgAlts = Array.from(focal.querySelectorAll('[data-testid="tweetPhoto"] img[alt], [data-testid="card.layoutLarge.media"] img[alt]'))
+                .map(im => (im.getAttribute('alt') || '').trim())
+                .filter(a => a.length > 5 && a.toLowerCase() !== 'image');
+            if (imgAlts.length > 0) {
+                texts.push(`Image Alt: ${imgAlts.slice(0, 2).join('; ').slice(0, 280)}`);
+            }
+
+            // Capture top visible replies on /status/ threads for low-text or visual tweets
+            if (window.location.pathname.includes('/status/')) {
+                const allTweets = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
+                const replies = allTweets.filter(t => t !== focal).slice(0, 3)
+                    .map(r => {
+                        const rUser = (r.querySelector('[data-testid="User-Name"]')?.innerText || '').replace(/\s+/g, ' ').split('·')[0].trim();
+                        const rBody = Array.from(r.querySelectorAll('[data-testid="tweetText"]'))
+                            .map(el => (el.innerText || '').replace(/\s+/g, ' ').trim())
+                            .filter(Boolean).join(' ');
+                        return rBody.length >= 8 ? (rUser ? `${rUser}: ${rBody.slice(0, 180)}` : rBody.slice(0, 180)) : '';
+                    })
+                    .filter(Boolean);
+                if (replies.length > 0) {
+                    texts.push(`Top Replies: ${replies.join(' | ')}`);
+                }
+            }
 
             // Strictly extract actual media attached to THIS focal tweet (never generic X og:image)
             let mediaImg = null;
@@ -294,15 +329,18 @@
                 if (og && og.startsWith('http')) mediaImg = og;
             }
 
-            // Use img alt description if caption was empty (common for photo/meme posts!)
-            if (paragraphs.length === 0) {
-                for (const img of postImgs) {
-                    if (img.closest('header')) continue;
-                    const alt = (img.alt || '').trim();
-                    if (alt.length > 20 && !alt.toLowerCase().includes('profile picture')) {
-                        paragraphs.push(alt);
-                        break;
-                    }
+            // Preserve image alt text & Reel audio attribution even when caption is brief
+            const audioEl = focal.querySelector('a[href*="/audio/"]');
+            const audioTxt = (audioEl?.innerText || '').replace(/\s+/g, ' ').trim();
+            if (audioTxt.length > 2 && !paragraphs.some(p => p.includes(audioTxt))) {
+                paragraphs.push(`Audio: ${audioTxt.slice(0, 120)}`);
+            }
+            for (const img of postImgs) {
+                if (img.closest('header')) continue;
+                const alt = (img.alt || '').trim();
+                if (alt.length > 18 && !alt.toLowerCase().includes('profile picture') && !paragraphs.some(p => p.includes(alt.slice(0, 30)))) {
+                    paragraphs.push(`Visual Description: ${alt.slice(0, 280)}`);
+                    break;
                 }
             }
 
@@ -566,6 +604,24 @@
                 }
             } catch (_e) {}
 
+            // Capture current playback position and top visible comments for music-video / visual questions
+            try {
+                const vid = document.querySelector('video');
+                if (vid && !isNaN(vid.currentTime) && vid.currentTime > 1) {
+                    const sec = Math.floor(vid.currentTime);
+                    const mm = Math.floor(sec / 60);
+                    const ss = String(sec % 60).padStart(2, '0');
+                    ytLines.push(`Playback Position: [${mm}:${ss}]`);
+                }
+                const ytComments = Array.from(document.querySelectorAll('ytd-comment-thread-renderer #content-text, ytm-comment-renderer .comment-text, ytm-comment-thread-renderer, [id="content-text"]'))
+                    .slice(0, 5)
+                    .map(el => (el.innerText || '').replace(/\s+/g, ' ').trim())
+                    .filter(t => t.length >= 12 && t.length < 400);
+                if (ytComments.length > 0) {
+                    ytLines.push(`Top Comments: ${ytComments.join(' | ')}`);
+                }
+            } catch (_e) {}
+
             if (ytLines.length > 0) return ytLines;
         }
 
@@ -663,8 +719,8 @@
         const cleanParagraphs = extractCleanEditorialParagraphs(pageType, socialMeta);
         const fullArticleText = cleanParagraphs.join('\n\n');
 
-        // Sentence Tokenization from genuine editorial paragraphs (allow shorter captions on social posts)
-        const minSentenceLen = (pageType === 'twitter' || pageType === 'instagram') ? 10 : 25;
+        // Sentence Tokenization from genuine editorial paragraphs (allow very short captions on social posts)
+        const minSentenceLen = (pageType === 'twitter' || pageType === 'instagram') ? 3 : 25;
         const rawSentences = [];
         cleanParagraphs.forEach(para => {
             const matches = para.match(/[^.!?]+(?:[.!?]+|$)/g) || [para];

@@ -122,4 +122,114 @@ class FokkAiQualityTest {
         assertEquals("Apple Music", FokkSearchAggregator.cleanPublisherName("music.apple.com"))
         assertEquals("UFC", FokkSearchAggregator.cleanPublisherName("www.ufc.com"))
     }
+
+    @Test
+    fun `isCandidateRelevantToQuery rejects generic word collisions on music video queries`() {
+        val q = "Where did that old man going Waiting For Love Avicii"
+        assertFalse(
+            FokkSearchAggregator.isCandidateRelevantToQuery(
+                query = q,
+                candidateTitle = "Man arrested on suspicion of murdering 16-year-old girl",
+                candidateSnippet = "Police investigation in London regarding an old case.",
+                sourceType = "NEWS"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isCandidateRelevantToQuery(
+                query = q,
+                candidateTitle = "They mocked him in German",
+                candidateSnippet = "Nobody was sure of the old man word they heard.",
+                sourceType = "SOCIAL"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isCandidateRelevantToQuery(
+                query = q,
+                candidateTitle = "Waiting for Love (Avicii song) - Wikipedia",
+                candidateSnippet = "The music video follows an elderly man searching for his wife on a scooter.",
+                sourceType = "WEB"
+            )
+        )
+    }
+
+    @Test
+    fun `extractSearchQueries expands music video scene and lyrics queries`() {
+        val sceneQueries = FokkSearchAggregator.extractSearchQueries("Avicii Waiting For Love old man going")
+        assertTrue(sceneQueries.any { it.contains("music video plot story", ignoreCase = true) })
+        assertTrue(sceneQueries.any { it.contains("avicii", ignoreCase = true) && it.contains("waiting", ignoreCase = true) })
+
+        val lyricQueries = FokkSearchAggregator.extractSearchQueries("Avicii Waiting For Love full lyrics")
+        assertTrue(lyricQueries.any { it.contains("lyrics", ignoreCase = true) && it.contains("genius", ignoreCase = true) })
+    }
+
+    @Test
+    fun `classifyAnswerFormatMode and buildQueryFormatBlueprint vary layout by intent`() {
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.STORY_NARRATION,
+            FokkAiEngine.classifyAnswerFormatMode("Where did that old man going in the music video?")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.LYRICS_SHEET,
+            FokkAiEngine.classifyAnswerFormatMode("Give me the full lyrics")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.CHRONOLOGY_TIMELINE,
+            FokkAiEngine.classifyAnswerFormatMode("Show the timeline and evolution of smartphones")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT,
+            FokkAiEngine.classifyAnswerFormatMode("When was Avicii born?")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.SOCIAL_POST_DECODER,
+            FokkAiEngine.classifyAnswerFormatMode("Explain this post", pageHost = "x.com")
+        )
+
+        val storyBp = FokkAiEngine.buildQueryFormatBlueprint("Narrate the story of this video")
+        val lyricsBp = FokkAiEngine.buildQueryFormatBlueprint("Write the full lyrics")
+        val turn0 = FokkAiEngine.buildQueryFormatBlueprint("Tell me about black holes", turnCount = 0)
+        val turn1 = FokkAiEngine.buildQueryFormatBlueprint("Tell me about black holes", turnCount = 1)
+        assertTrue(storyBp.contains("Narrative Story Arc"))
+        assertTrue(lyricsBp.contains("Lyrics & Verse Sheet"))
+        assertTrue(turn0 != turn1)
+    }
+
+    @Test
+    fun `planVisualInterleaving prevents back to back visuals and guarantees text separation`() {
+        val proseBeforeTable = """
+            The animated video follows an elderly widower setting out on a long journey across shifting seasons to find his missing partner.
+
+            | Detail | Value |
+            | --- | --- |
+            | Artist | Avicii |
+            | Release | 2015 |
+
+            His bright red mobility scooter carries him through rain, snow, and city streets while memories guide every turn.
+
+            Eventually the long road brings him back into the warm embrace of the woman he never stopped loving.
+        """.trimIndent()
+
+        val splitPlan = FokkAiEngine.planVisualInterleaving(proseBeforeTable, wantMiddleVisual = true, wantBottomVisual = true)
+        assertTrue(splitPlan.showMiddleVisual)
+        assertTrue(splitPlan.bottomMarkdown.isNotBlank())
+        assertFalse(splitPlan.topMarkdown.trimEnd().endsWith("| 2015 |"))
+        assertFalse(splitPlan.bottomMarkdown.trimStart().startsWith("| Detail"))
+        assertTrue(splitPlan.showBottomVisual)
+
+        val endsWithTable = """
+            Here is a concise factual introduction summarizing the track and its core production team in Sweden.
+
+            | Credit | Name |
+            | --- | --- |
+            | Artist | Avicii |
+        """.trimIndent()
+        val blockedPlan = FokkAiEngine.planVisualInterleaving(endsWithTable, wantMiddleVisual = true, wantBottomVisual = true)
+        assertFalse(blockedPlan.showMiddleVisual)
+        assertFalse(blockedPlan.showBottomVisual)
+
+        val singleParagraph = "The elderly protagonist leaves his lonely home on a small scooter and rides across countryside roads until he joyfully reunites with his beloved partner."
+        val singlePlan = FokkAiEngine.planVisualInterleaving(singleParagraph, wantMiddleVisual = true, wantBottomVisual = true)
+        assertTrue(singlePlan.showMiddleVisual)
+        assertFalse(singlePlan.showBottomVisual)
+    }
 }
