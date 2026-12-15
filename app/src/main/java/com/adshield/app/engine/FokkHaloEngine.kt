@@ -49,6 +49,67 @@ enum class HaloPresetMode(
     }
 }
 
+enum class HaloVisualStyle(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    AURORA_WASH(
+        id = "aurora_wash",
+        label = "Aurora Wash",
+        subtitle = "Silky gradient wash and soft corner blooms"
+    ),
+    PULSE_SPECTRUM(
+        id = "spectrum_bars",
+        label = "Pulse Spectrum",
+        subtitle = "Audio-reactive bass & vocal edge wave arcs"
+    ),
+    PRISM_FLOW(
+        id = "prism_flow",
+        label = "Prism Flow",
+        subtitle = "Sweeping liquid multi-hue glow around OLED corners"
+    ),
+    MINIMAL_RIM(
+        id = "minimal_rim",
+        label = "Minimal Rim",
+        subtitle = "Precision razor contour for dark-room focus"
+    );
+
+    companion object {
+        fun fromId(id: String?): HaloVisualStyle {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AURORA_WASH
+        }
+    }
+}
+
+enum class HaloLyricMode(
+    val id: String,
+    val label: String
+) {
+    OFF("off", "Off"),
+    COMPACT("compact", "Single Line"),
+    DUAL_LINE("dual", "Dual Line");
+
+    companion object {
+        fun fromId(id: String?): HaloLyricMode {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: DUAL_LINE
+        }
+    }
+}
+
+data class SyncedLyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+data class ActiveLyricState(
+    val currentIndex: Int,
+    val currentLine: String,
+    val nextLine: String,
+    val lineProgress: Float,
+    val lineStartMs: Long
+)
+
 data class HaloEdgePalette(
     val top: Int,
     val right: Int,
@@ -65,7 +126,12 @@ data class HaloSettings(
     val speed: Float,
     val customPaletteIndex: Int,
     val glowInPortraitMedia: Boolean,
-    val micBeatEnabled: Boolean = false
+    val micBeatEnabled: Boolean = false,
+    val visualStyle: HaloVisualStyle = HaloVisualStyle.AURORA_WASH,
+    val sensitivity: Float = 1.0f,
+    val lyricMode: HaloLyricMode = HaloLyricMode.DUAL_LINE,
+    val lyricOffsetMs: Int = 0,
+    val sleepTimerMinutes: Int = 0
 )
 
 data class HaloCustomTheme(
@@ -75,7 +141,7 @@ data class HaloCustomTheme(
 )
 
 /**
- * Pure on-device color engine powering ondwave Halo.
+ * Pure on-device color & synced-lyric engine powering ondwave Halo.
  */
 object FokkHaloEngine {
     private const val PREFS_HALO = "fokk_halo_prefs"
@@ -87,6 +153,11 @@ object FokkHaloEngine {
     private const val KEY_CUSTOM_IDX = "halo_custom_idx"
     private const val KEY_PORTRAIT_MEDIA = "halo_portrait_media"
     private const val KEY_MIC_BEAT = "halo_mic_beat"
+    private const val KEY_VISUAL_STYLE = "halo_visual_style"
+    private const val KEY_SENSITIVITY = "halo_sensitivity"
+    private const val KEY_LYRIC_MODE = "halo_lyric_mode"
+    private const val KEY_LYRIC_OFFSET_MS = "halo_lyric_offset_ms"
+    private const val KEY_SLEEP_TIMER_MIN = "halo_sleep_timer_min"
 
     val WARM_THEATER_PALETTE = HaloEdgePalette(
         top = 0xFFFF9E44.toInt(),
@@ -110,7 +181,9 @@ object FokkHaloEngine {
         HaloCustomTheme("Electric Cyan", 0xFF0EA5E9.toInt(), 0xFF2DD4BF.toInt()),
         HaloCustomTheme("Sunset Ember", 0xFFEF4444.toInt(), 0xFFF59E0B.toInt()),
         HaloCustomTheme("Velvet Rose", 0xFFEC4899.toInt(), 0xFF8B5CF6.toInt()),
-        HaloCustomTheme("Arctic Silver", 0xFF94A3B8.toInt(), 0xFF38BDF8.toInt())
+        HaloCustomTheme("Arctic Silver", 0xFF94A3B8.toInt(), 0xFF38BDF8.toInt()),
+        HaloCustomTheme("Cyber Neon", 0xFF00F5D4.toInt(), 0xFFFF2A85.toInt()),
+        HaloCustomTheme("Deep Ocean", 0xFF0284C7.toInt(), 0xFF4F46E5.toInt())
     )
 
     fun loadSettings(context: Context): HaloSettings {
@@ -125,7 +198,12 @@ object FokkHaloEngine {
             speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
             customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
             glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
-            micBeatEnabled = prefs.getBoolean(KEY_MIC_BEAT, false)
+            micBeatEnabled = prefs.getBoolean(KEY_MIC_BEAT, false),
+            visualStyle = HaloVisualStyle.fromId(prefs.getString(KEY_VISUAL_STYLE, HaloVisualStyle.AURORA_WASH.id)),
+            sensitivity = prefs.getFloat(KEY_SENSITIVITY, 1.05f).coerceIn(0.50f, 2.0f),
+            lyricMode = HaloLyricMode.fromId(prefs.getString(KEY_LYRIC_MODE, HaloLyricMode.DUAL_LINE.id)),
+            lyricOffsetMs = prefs.getInt(KEY_LYRIC_OFFSET_MS, 0).coerceIn(-5000, 5000),
+            sleepTimerMinutes = prefs.getInt(KEY_SLEEP_TIMER_MIN, 0).coerceIn(0, 120)
         )
     }
 
@@ -148,7 +226,136 @@ object FokkHaloEngine {
         edit.putInt(KEY_CUSTOM_IDX, settings.customPaletteIndex.coerceIn(0, CUSTOM_THEMES.lastIndex))
         edit.putBoolean(KEY_PORTRAIT_MEDIA, settings.glowInPortraitMedia)
         edit.putBoolean(KEY_MIC_BEAT, settings.micBeatEnabled)
+        edit.putString(KEY_VISUAL_STYLE, settings.visualStyle.id)
+        edit.putFloat(KEY_SENSITIVITY, settings.sensitivity.coerceIn(0.50f, 2.0f))
+        edit.putString(KEY_LYRIC_MODE, settings.lyricMode.id)
+        edit.putInt(KEY_LYRIC_OFFSET_MS, settings.lyricOffsetMs.coerceIn(-5000, 5000))
+        edit.putInt(KEY_SLEEP_TIMER_MIN, settings.sleepTimerMinutes.coerceIn(0, 120))
         edit.apply()
+    }
+
+    private val LRC_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?]""")
+
+    /** Parses standard LRC timestamps into sorted [SyncedLyricLine] entries. */
+    fun parseLrcLyrics(lrcText: String): List<SyncedLyricLine> {
+        if (lrcText.isBlank()) return emptyList()
+        val parsed = mutableListOf<SyncedLyricLine>()
+        for (rawLine in lrcText.lineSequence()) {
+            val matches = LRC_TAG_REGEX.findAll(rawLine).toList()
+            if (matches.isEmpty()) continue
+            val textPart = rawLine.replace(LRC_TAG_REGEX, "")
+                .replace(Regex("""<\d{1,2}:\d{2}(?:\.\d{1,3})?>"""), "")
+                .trim()
+            if (textPart.isBlank()) continue
+            for (m in matches) {
+                val mins = m.groupValues[1].toLongOrNull() ?: continue
+                val secs = m.groupValues[2].toLongOrNull() ?: continue
+                val fracRaw = m.groupValues[3]
+                val millis = when (fracRaw.length) {
+                    0 -> 0L
+                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                    else -> fracRaw.take(3).toLongOrNull() ?: 0L
+                }
+                val timeMs = (mins * 60_000L) + (secs * 1000L) + millis
+                parsed.add(SyncedLyricLine(timeMs, textPart))
+            }
+        }
+        return parsed.sortedBy { it.timeMs }
+    }
+
+    /** Parses YouTube timedtext (`fmt=json3` JSON or XML `<text start="...">`) into sorted lyrics. */
+    fun parseYouTubeTimedTextLyrics(rawBody: String): List<SyncedLyricLine> {
+        val trimmed = rawBody.trim()
+        if (trimmed.isBlank()) return emptyList()
+        val parsed = mutableListOf<SyncedLyricLine>()
+        if (trimmed.startsWith("{")) {
+            runCatching {
+                val events = org.json.JSONObject(trimmed).optJSONArray("events") ?: return@runCatching
+                for (i in 0 until events.length()) {
+                    val ev = events.optJSONObject(i) ?: continue
+                    val startMs = ev.optLong("tStartMs", -1L)
+                    if (startMs < 0L) continue
+                    val segs = ev.optJSONArray("segs") ?: continue
+                    val sb = StringBuilder()
+                    for (j in 0 until segs.length()) {
+                        val utf8 = segs.optJSONObject(j)?.optString("utf8", "").orEmpty()
+                            .replace("\n", " ")
+                            .trim()
+                        if (utf8.isNotBlank()) {
+                            if (sb.isNotEmpty()) sb.append(' ')
+                            sb.append(utf8)
+                        }
+                    }
+                    val lineText = sb.toString().replace(Regex("""\s+"""), " ").trim()
+                    if (lineText.isNotBlank() &&
+                        !lineText.equals("[Music]", ignoreCase = true) &&
+                        !lineText.equals("[Applause]", ignoreCase = true)
+                    ) {
+                        parsed.add(SyncedLyricLine(startMs, lineText))
+                    }
+                }
+            }
+        } else {
+            runCatching {
+                val doc = org.jsoup.Jsoup.parse(trimmed, "", org.jsoup.parser.Parser.xmlParser())
+                for (el in doc.select("text")) {
+                    val startSec = el.attr("start").toDoubleOrNull() ?: continue
+                    val startMs = (startSec * 1000.0).toLong().coerceAtLeast(0L)
+                    val lineText = org.jsoup.parser.Parser.unescapeEntities(el.text(), false)
+                        .replace("\n", " ")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                    if (lineText.isNotBlank() &&
+                        !lineText.equals("[Music]", ignoreCase = true) &&
+                        !lineText.equals("[Applause]", ignoreCase = true)
+                    ) {
+                        parsed.add(SyncedLyricLine(startMs, lineText))
+                    }
+                }
+            }
+        }
+        return parsed.sortedBy { it.timeMs }
+    }
+
+    /** Binary-search lookup returning current line, next line preview, and normalized line progress. */
+    fun findActiveLyricState(
+        lines: List<SyncedLyricLine>,
+        positionMs: Long,
+        offsetMs: Int = 0
+    ): ActiveLyricState? {
+        if (lines.isEmpty() || positionMs < 0L) return null
+        val adjustedMs = (positionMs + offsetMs).coerceAtLeast(0L)
+        if (adjustedMs < lines.first().timeMs) {
+            return if (lines.first().timeMs - adjustedMs <= 12_000L) {
+                ActiveLyricState(-1, "", lines.first().text, 0f, lines.first().timeMs)
+            } else {
+                null
+            }
+        }
+        var lo = 0
+        var hi = lines.lastIndex
+        var activeIdx = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].timeMs <= adjustedMs) {
+                activeIdx = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        val cur = lines[activeIdx]
+        val next = lines.getOrNull(activeIdx + 1)
+        val spanMs = if (next != null) (next.timeMs - cur.timeMs).coerceIn(600L, 12_000L) else 4_500L
+        val progress = ((adjustedMs - cur.timeMs).toFloat() / spanMs.toFloat()).coerceIn(0f, 1f)
+        return ActiveLyricState(
+            currentIndex = activeIdx,
+            currentLine = cur.text,
+            nextLine = next?.text.orEmpty(),
+            lineProgress = progress,
+            lineStartMs = cur.timeMs
+        )
     }
 
     fun paletteForCustomTheme(index: Int): HaloEdgePalette {

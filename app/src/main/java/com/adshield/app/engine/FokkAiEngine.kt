@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Structured evidence point tagged by factual nature.
@@ -68,6 +70,35 @@ enum class InferenceFailureReason {
     RATE_LIMITED,
     AUTH_ERROR,
     NETWORK_ERROR
+}
+
+/**
+ * Cooperative cancellation handle for in-flight Oryn AI requests.
+ * Allows instant UI Stop/Pause without blocking the main thread.
+ */
+class AiRequestControl {
+    val cancelled = AtomicBoolean(false)
+    val isCancelled: Boolean get() = cancelled.get()
+    private val activeConn = AtomicReference<HttpURLConnection?>(null)
+
+    fun attachConnection(conn: HttpURLConnection?) {
+        activeConn.set(conn)
+        if (cancelled.get() && conn != null) {
+            Thread { runCatching { conn.disconnect() } }.start()
+        }
+    }
+
+    fun clearConnection(conn: HttpURLConnection?) {
+        activeConn.compareAndSet(conn, null)
+    }
+
+    fun cancel() {
+        cancelled.set(true)
+        val conn = activeConn.getAndSet(null)
+        if (conn != null) {
+            Thread { runCatching { conn.disconnect() } }.start()
+        }
+    }
 }
 
 private data class AiEndpointSlot(
@@ -206,7 +237,8 @@ object FokkAiEngine {
             }
         }
         val isRelationshipQuery = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|affair|romance)\b""").containsMatchIn(qLower)
-        val isCurrentStatusQuery = isRelationshipQuery || Regex("""\b(current|currently|now|today|latest|recent|status|alive|age|net worth|team|club|ceo)\b""").containsMatchIn(qLower)
+        val isExplicitFactCheckQuery = Regex("""\b(fact[\s-]?check|verify|confirm(?:ed)?|true\s+or\s+false|real\s+or\s+fake|claim|claims|rumou?r|controvers(?:y|ial)|alleged|hoax|missing\s+context)\b""").containsMatchIn(qLower)
+        val isCurrentStatusQuery = isRelationshipQuery || Regex("""\b(current|currently|alive|age|net worth|still\s+(?:alive|together|at|with)|ceo)\b""").containsMatchIn(qLower)
 
         val primaryWireDomains = setOf(
             "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "nytimes.com", "theguardian.com",
@@ -214,7 +246,11 @@ object FokkAiEngine {
             "nature.com", "who.int", "nasa.gov", "people.com", "variety.com", "hollywoodreporter.com", "billboard.com"
         )
         val crowdRefDomains = setOf("en.wikipedia.org", "wikipedia.org", "imdb.com", "wikidata.org")
-        val speculationDomains = setOf("tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk", "fandom.com", "reddit.com", "quora.com", "x.com", "twitter.com", "instagram.com", "tiktok.com")
+        val speculationDomains = setOf(
+            "tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk",
+            "fandom.com", "reddit.com", "quora.com", "x.com", "twitter.com", "instagram.com", "tiktok.com",
+            "footballwhispers.com", "teamtalk.com", "covers.com", "howpremium.com", "kickscore.com", "kickscore.net"
+        )
         val rumourRegex = Regex("""\b(rumou?r(?:ed|s)?|speculat(?:ion|ed|ing)|allegedly|sparked dating|spotted together|fans think|gossip|unconfirmed|linked to|blind item)\b""", RegexOption.IGNORE_CASE)
 
         val tierTags = mutableListOf<String>()
@@ -241,16 +277,16 @@ object FokkAiEngine {
             }
         }
 
-        val needsEpistemicAuditLabels = isRelationshipQuery || isCurrentStatusQuery || rumourIndices.isNotEmpty() ||
-            Regex("""\b(fact[\s-]?check|verify|confirm|true\s+or\s+false|real\s+or\s+fake|claim|rumou?r|controvers(?:y|ial)|alleged|hoax)\b""").containsMatchIn(qLower)
+        val needsEpistemicAuditLabels = isRelationshipQuery || isExplicitFactCheckQuery
 
         return buildString {
             append("\nPRE-GENERATION VERIFICATION BRIEF (Enforce strictly):\n")
             append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
+            append("- ENTITY-SUBJECT ATTRIBUTION LOCK (CRITICAL): Truncated snippets often mention multiple clubs, teams, companies, or people side-by-side (e.g., comparing Arsenal's wage structure with Real Madrid players). NEVER attach a player, signing, wage, trophy, or quote to the wrong club/organization unless the source explicitly verifies that exact club-player relationship. Cross-check every named player's real club before citing them.\n")
             if (needsEpistemicAuditLabels) {
-                append("- EPISTEMIC BOUNDARY (CRITICAL): Always distinguish clearly between: (1) Confirmed Fact (direct statement or multi-source Tier-1 corroboration), (2) Reported Claim (attribute outlet + publication date), and (3) Speculation / Rumour (explicitly label unconfirmed — NEVER convert a rumour into a confirmed fact).\n")
+                append("- EPISTEMIC BOUNDARY (CRITICAL): Distinguish cleanly between Confirmed Facts (official announcements/Tier-1 records — NEVER prefix 'Confirmed:' to a sentence that says 'reported' or 'linked'), Reported Claims, and Speculation / Rumours.\n")
             } else {
-                append("- ACCURACY BOUNDARY: Ground every factual statement cleanly in the sources above without inventing unverified specifics or adding awkward 'Confirmed:' / 'Missing Context:' audit boxes.\n")
+                append("- ACCURACY BOUNDARY: Ground every factual statement cleanly in the sources above without inventing unverified specifics or forcing 'Confirmed:' / 'Missing Context:' audit boxes when the user did not ask for a fact-check.\n")
             }
             if (rumourIndices.isNotEmpty()) {
                 append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by Tier-1 journalism.\n")
@@ -667,7 +703,8 @@ object FokkAiEngine {
         // Remove leaked internal source labels like "YouTube description" or "YouTube video description" anywhere in prose
         s = s.replace(Regex("""(?i)\b(?:from\s+(?:the\s+)?)?(?:official\s+|verified\s+)?YouTube\s+(?:video\s+)?description(?:\s+links?)?\b(?:\s*(?=[.,;!?\[)]|$))?"""), "")
         s = s.replace(Regex("""(?i)([.!?])\s+(?:YouTube video description|Official YouTube description|Retrieved sources?)\s*$"""), "$1")
-        // Clean stray spaces before punctuation introduced by stripped tags or citations
+        // Clean stray spaces (including narrow/non-breaking Unicode spaces) before punctuation introduced by stripped tags or citations
+        s = s.replace(Regex("""[\u00A0\u2000-\u200B\u202F\u205F\u3000\uFEFF]"""), " ")
         s = s.replace(Regex("""[ \t]{2,}"""), " ")
         s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
         s = s.replace(Regex("""(\[\d+])\s+([.,;!?])(?=\s|$)"""), "$1$2")
@@ -1549,6 +1586,7 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         attachedImageBase64: String? = null,
         epochMemoryContext: String = "",
+        requestControl: AiRequestControl? = null,
         onPartialText: ((String) -> Unit)? = null
     ): Pair<String, List<String>> = withContext(Dispatchers.IO) {
         val apiKey = resolveApiKey(context)
@@ -1609,6 +1647,7 @@ object FokkAiEngine {
             append("1. PAID-GRADE ANALYTICAL DEPTH & VOICE: Deliver crisp, deeply informed, creative-when-invited, high-signal insight—never superficial summaries, textbook walls of prose, filler transitions, or 'Based on provided sources' boilerplate. Explain *why* things matter, surface specific dates/figures/creators/ratings/trade-offs, answer EVERY part of multi-part questions directly, and distinguish confirmed facts from reported claims or speculation cleanly.\n")
             append("2. ACCURACY & EPISTEMIC DISCIPLINE:\n")
             append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or Tier-1 reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
+            append("   - ENTITY & SCALE ACCURACY: Never conflate players, signings, or wage bills across different clubs when reading comparison snippets (e.g., verify whether a player actually plays for that club before naming them). Use exact numeric scale labels (€100M+ = nine-figure, €10M–99M = eight-figure — never call €150M 'six-figure') and clean English grammar ('an elite', not 'a elite').\n")
             append("   - Compare `[Published: ...]` dates newest-first; never describe a past $yrNow release as 'upcoming' or vice versa; stay strictly locked to the right entity/language/industry (e.g., Tollywood = Telugu cinema only; on a music/YouTube page asking 'other hits', answer about that artist using LIVE WEB SOURCES).\n")
             append("   - LOW-TEXT SOCIAL & MUSIC VIDEO INTELLIGENCE: When the user asks about a person, character, scene, or event in a music video, movie clip, TikTok, Instagram post/reel, or X/Twitter post (e.g. 'that old man', 'where did he go', 'who is this guy', 'what happens here'), NEVER claim it doesn't exist simply because the words don't appear in song lyrics or short captions! Combine the attached frame/image, page metadata, comments/replies, and LIVE WEB SOURCES (including Wikipedia Music Video / Plot sections) to explain the visual narrative or social post accurately.\n")
             append("   - For song lyrics questions, present retrieved verified lyrics faithfully in clean verse/chorus stanzas (`>` blockquotes); include verified vocalists, composers, or video directors when relevant. If asked for 'near me' with no city, say you don't track location and ask which city.\n\n")
@@ -1689,11 +1728,15 @@ object FokkAiEngine {
             attachedImageBase64 = attachedImageBase64,
             isCustomKey = isCustomKey,
             explicitCustomKey = userCustomKey,
+            requestControl = requestControl,
             onPartialText = safePartialTextCallback
         )
 
+        val wasCancelled = requestControl?.cancelled?.get() == true
         val cleanAnswer = if (rawAnswer.isNotBlank()) {
             sanitizeLlmOutput(rawAnswer)
+        } else if (wasCancelled) {
+            ""
         } else {
             buildOfflineForensicSynthesis(
                 query = userQuery,
@@ -1707,6 +1750,9 @@ object FokkAiEngine {
             )
         }
 
+        if (wasCancelled && cleanAnswer.isBlank()) {
+            return@withContext Pair("", emptyList())
+        }
         val followUpSplit = cleanAnswer.split(Regex("""(?im)^\s*\*{0,2}SUGGESTED[_ -]?FOLLOWUPS\*{0,2}\s*:?"""))
         var rawBodyBeforeFollowup = followUpSplit[0]
             .replace(Regex("""(?s)(?:\n\s*(?:[-*_]{2,}|#{1,4})\s*)+$"""), "")
@@ -1838,13 +1884,16 @@ object FokkAiEngine {
         attachedImageBase64: String? = null,
         isCustomKey: Boolean = false,
         explicitCustomKey: String = "",
+        requestControl: AiRequestControl? = null,
         onPartialText: ((String) -> Unit)? = null
     ): String {
         lastInferenceFailureReason = InferenceFailureReason.NONE
+        if (requestControl?.cancelled?.get() == true) return ""
 
         // 1. User-entered custom key(s) (or explicit BuildConfig.FOKK_AI_KEY — supports comma-separated multi-key rotation)
         val dedicatedKeys = splitPoolKeys(explicitCustomKey.trim().ifBlank { BuildConfig.FOKK_AI_KEY.trim() })
         for ((kIdx, singleKey) in dedicatedKeys.withIndex()) {
+            if (requestControl?.cancelled?.get() == true) return ""
             val keySlotId = "dedicated_$kIdx"
             if (!isSlotReady(keySlotId)) continue
             val singleResp = querySingleProviderKey(
@@ -1854,9 +1903,11 @@ object FokkAiEngine {
                 conversationHistory = conversationHistory,
                 attachedImageBase64 = attachedImageBase64,
                 isCustomKey = isCustomKey,
+                requestControl = requestControl,
                 onPartialText = onPartialText
             )
             if (singleResp.isNotBlank()) return singleResp
+            if (requestControl?.cancelled?.get() == true) return ""
             if (lastInferenceFailureReason == InferenceFailureReason.RATE_LIMITED ||
                 lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR
             ) {
@@ -1870,7 +1921,7 @@ object FokkAiEngine {
 
         // 1.5 Optional Production Edge Relay (Cloudflare Worker / serverless load-balancer with edge cache)
         val relayBase = BuildConfig.FOKK_AI_RELAY_URL.trim().trimEnd('/')
-        if (relayBase.startsWith("http") && isSlotReady("fokk_edge_relay")) {
+        if (requestControl?.cancelled?.get() != true && relayBase.startsWith("http") && isSlotReady("fokk_edge_relay")) {
             val relayEndpoint = if (relayBase.endsWith("/chat/completions")) relayBase else "$relayBase/v1/chat/completions"
             val relayModel = if (!attachedImageBase64.isNullOrBlank()) "fokk-vision" else "fokk-auto"
             val (relayResp, relayCode, relayErr) = callOpenAiCompatibleEndpoint(
@@ -1883,6 +1934,7 @@ object FokkAiEngine {
                 disableReasoning = true,
                 attachedImageBase64 = attachedImageBase64,
                 isOpenRouter = false,
+                requestControl = requestControl,
                 onPartialText = onPartialText
             )
             if (relayResp.isNotBlank()) {
@@ -1890,6 +1942,7 @@ object FokkAiEngine {
                 lastInferenceFailureReason = InferenceFailureReason.NONE
                 return relayResp
             }
+            if (requestControl?.cancelled?.get() == true) return ""
             if (relayCode != HttpURLConnection.HTTP_OK) {
                 markSlotCooldown("fokk_edge_relay", relayCode, relayErr)
             }
@@ -1925,6 +1978,7 @@ object FokkAiEngine {
 
             val imgPayload = if (tryWithVision) attachedImageBase64 else null
             for (slot in orderedSlots) {
+                if (requestControl?.cancelled?.get() == true) return ""
                 if (!isSlotReady(slot.id)) continue
                 val (resp, code, errText) = callOpenAiCompatibleEndpoint(
                     endpoint = slot.endpoint,
@@ -1936,6 +1990,7 @@ object FokkAiEngine {
                     disableReasoning = slot.disableReasoning,
                     attachedImageBase64 = if (slot.supportsVision) imgPayload else null,
                     isOpenRouter = slot.isOpenRouter,
+                    requestControl = requestControl,
                     onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
@@ -1943,6 +1998,7 @@ object FokkAiEngine {
                     lastInferenceFailureReason = InferenceFailureReason.NONE
                     return resp
                 }
+                if (requestControl?.cancelled?.get() == true) return ""
                 if (code != HttpURLConnection.HTTP_OK) {
                     markSlotCooldown(slot.id, code, errText)
                     // If one specific OpenRouter key hit daily cap, cool down ONLY that key's slots so the next OpenRouter key rotates in
@@ -1981,10 +2037,13 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>>,
         attachedImageBase64: String?,
         isCustomKey: Boolean,
+        requestControl: AiRequestControl? = null,
         onPartialText: ((String) -> Unit)? = null
     ): String {
+        if (requestControl?.cancelled?.get() == true) return ""
         if (key.startsWith("AIza", ignoreCase = true)) {
             for (model in GEMINI_MODELS) {
+                if (requestControl?.cancelled?.get() == true) return ""
                 val (resp, shouldStop) = callGeminiDirectApi(
                     apiKey = key,
                     systemPrompt = systemPrompt,
@@ -1992,19 +2051,21 @@ object FokkAiEngine {
                     conversationHistory = conversationHistory,
                     model = model,
                     attachedImageBase64 = attachedImageBase64,
+                    requestControl = requestControl,
                     onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Google Gemini · $model"
                     return resp
                 }
-                if (shouldStop) break
+                if (shouldStop || requestControl?.cancelled?.get() == true) break
             }
             return ""
         }
 
         if (key.startsWith("gsk_", ignoreCase = true)) {
             for (model in GROQ_MODELS) {
+                if (requestControl?.cancelled?.get() == true) return ""
                 val (resp, code, _) = callOpenAiCompatibleEndpoint(
                     endpoint = "https://api.groq.com/openai/v1/chat/completions",
                     apiKey = key,
@@ -2015,19 +2076,21 @@ object FokkAiEngine {
                     disableReasoning = false,
                     attachedImageBase64 = null,
                     isOpenRouter = false,
+                    requestControl = requestControl,
                     onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Groq · $model"
                     return resp
                 }
-                if (code == 401 || code == 403) break
+                if (code == 401 || code == 403 || requestControl?.cancelled?.get() == true) break
             }
             return ""
         }
 
         if (key.startsWith("github_pat_", ignoreCase = true)) {
             for (model in listOf("openai/gpt-4.1-mini", "openai/gpt-4.1", "meta/llama-3.3-70b-instruct")) {
+                if (requestControl?.cancelled?.get() == true) return ""
                 val (resp, code, _) = callOpenAiCompatibleEndpoint(
                     endpoint = "https://models.github.ai/inference/chat/completions",
                     apiKey = key,
@@ -2038,13 +2101,14 @@ object FokkAiEngine {
                     disableReasoning = false,
                     attachedImageBase64 = attachedImageBase64,
                     isOpenRouter = false,
+                    requestControl = requestControl,
                     onPartialText = onPartialText
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "GitHub · $model"
                     return resp
                 }
-                if (code == 401 || code == 403) break
+                if (code == 401 || code == 403 || requestControl?.cancelled?.get() == true) break
             }
             return ""
         }
@@ -2056,6 +2120,7 @@ object FokkAiEngine {
         }.distinct()
 
         for (model in modelsToTry) {
+            if (requestControl?.cancelled?.get() == true) return ""
             val disableReasoning = model != "openrouter/free" && !model.startsWith("google/gemma") && !model.startsWith("meta-llama/")
             val imgForModel = if (model in VISION_MODELS || model.startsWith("google/gemini")) attachedImageBase64 else null
             val (resp, code, errText) = callOpenAiCompatibleEndpoint(
@@ -2068,13 +2133,14 @@ object FokkAiEngine {
                 disableReasoning = disableReasoning,
                 attachedImageBase64 = imgForModel,
                 isOpenRouter = true,
+                requestControl = requestControl,
                 onPartialText = onPartialText
             )
             if (resp.isNotBlank()) {
                 lastUsedProviderLabel = "OpenRouter · $model"
                 return resp
             }
-            if (code == 401 || code == 403) break
+            if (code == 401 || code == 403 || requestControl?.cancelled?.get() == true) break
             if (code == 429 && errText.contains("free-models-per-day", true)) break
         }
         return ""
@@ -2090,6 +2156,7 @@ object FokkAiEngine {
         conversationHistory: List<Pair<String, String>> = emptyList(),
         model: String = "gemini-2.5-flash",
         attachedImageBase64: String? = null,
+        requestControl: AiRequestControl? = null,
         onPartialText: ((String) -> Unit)? = null
     ): Pair<String, Boolean> {
         return try {
@@ -2143,32 +2210,38 @@ object FokkAiEngine {
             }
 
             try {
+                requestControl?.attachConnection(conn)
+                if (requestControl?.cancelled?.get() == true) return Pair("", true)
                 conn.outputStream.use { it.write(body) }
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_OK) {
                     val text = if (useStream) {
                         val acc = StringBuilder()
-                        conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                            var line: String?
-                            while (reader.readLine().also { line = it } != null) {
-                                val trimmed = line?.trim().orEmpty()
-                                if (!trimmed.startsWith("data:")) continue
-                                val payload = trimmed.removePrefix("data:").trim()
-                                if (payload.isEmpty() || payload == "[DONE]") continue
-                                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                                val cands = chunk.optJSONArray("candidates") ?: continue
-                                if (cands.length() == 0) continue
-                                val parts = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: continue
-                                for (i in 0 until parts.length()) {
-                                    val partObj = parts.getJSONObject(i)
-                                    if (partObj.optBoolean("thought", false)) continue
-                                    val piece = partObj.optString("text", "")
-                                    if (piece.isNotEmpty()) {
-                                        acc.append(piece)
-                                        emitStreamPreview(acc.toString(), onPartialText)
+                        try {
+                            conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                                var line: String?
+                                while (requestControl?.cancelled?.get() != true && reader.readLine().also { line = it } != null) {
+                                    val trimmed = line?.trim().orEmpty()
+                                    if (!trimmed.startsWith("data:")) continue
+                                    val payload = trimmed.removePrefix("data:").trim()
+                                    if (payload.isEmpty() || payload == "[DONE]") continue
+                                    val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                                    val cands = chunk.optJSONArray("candidates") ?: continue
+                                    if (cands.length() == 0) continue
+                                    val parts = cands.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: continue
+                                    for (i in 0 until parts.length()) {
+                                        val partObj = parts.getJSONObject(i)
+                                        if (partObj.optBoolean("thought", false)) continue
+                                        val piece = partObj.optString("text", "")
+                                        if (piece.isNotEmpty()) {
+                                            acc.append(piece)
+                                            emitStreamPreview(acc.toString(), onPartialText)
+                                        }
                                     }
                                 }
                             }
+                        } catch (e: Exception) {
+                            if (requestControl?.cancelled?.get() != true) throw e
                         }
                         acc.toString()
                     } else {
@@ -2202,6 +2275,7 @@ object FokkAiEngine {
                     }
                 }
             } finally {
+                requestControl?.clearConnection(conn)
                 conn.disconnect()
             }
         } catch (_: Exception) {
@@ -2224,6 +2298,7 @@ object FokkAiEngine {
         disableReasoning: Boolean = true,
         attachedImageBase64: String? = null,
         isOpenRouter: Boolean = true,
+        requestControl: AiRequestControl? = null,
         onPartialText: ((String) -> Unit)? = null
     ): Triple<String, Int, String> {
         return try {
@@ -2287,38 +2362,44 @@ object FokkAiEngine {
             }
 
             try {
+                requestControl?.attachConnection(conn)
+                if (requestControl?.cancelled?.get() == true) return Triple("", 0, "")
                 conn.outputStream.use { it.write(body) }
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_OK) {
                     val text = if (useStream) {
                         val acc = StringBuilder()
                         val rawFallback = StringBuilder()
-                        conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                            var line: String?
-                            while (reader.readLine().also { line = it } != null) {
-                                val rawLine = line ?: continue
-                                rawFallback.append(rawLine).append('\n')
-                                val trimmed = rawLine.trim()
-                                if (!trimmed.startsWith("data:")) continue
-                                val payload = trimmed.removePrefix("data:").trim()
-                                if (payload.isEmpty() || payload == "[DONE]") continue
-                                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                                val choices = chunk.optJSONArray("choices") ?: continue
-                                if (choices.length() == 0) continue
-                                val c0 = choices.getJSONObject(0)
-                                val delta = c0.optJSONObject("delta") ?: c0.optJSONObject("message") ?: continue
-                                val piece = delta.optString("content", "")
-                                if (piece.isNotEmpty() && piece != "null") {
-                                    acc.append(piece)
-                                    if (hasDegenerateRepetitionLoop(acc)) {
-                                        val cleaned = stripDegenerateRepetitionLoop(acc.toString())
-                                        acc.clear()
-                                        if (cleaned.length >= 40) acc.append(cleaned)
-                                        break
+                        try {
+                            conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
+                                var line: String?
+                                while (requestControl?.cancelled?.get() != true && reader.readLine().also { line = it } != null) {
+                                    val rawLine = line ?: continue
+                                    rawFallback.append(rawLine).append('\n')
+                                    val trimmed = rawLine.trim()
+                                    if (!trimmed.startsWith("data:")) continue
+                                    val payload = trimmed.removePrefix("data:").trim()
+                                    if (payload.isEmpty() || payload == "[DONE]") continue
+                                    val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                                    val choices = chunk.optJSONArray("choices") ?: continue
+                                    if (choices.length() == 0) continue
+                                    val c0 = choices.getJSONObject(0)
+                                    val delta = c0.optJSONObject("delta") ?: c0.optJSONObject("message") ?: continue
+                                    val piece = delta.optString("content", "")
+                                    if (piece.isNotEmpty() && piece != "null") {
+                                        acc.append(piece)
+                                        if (hasDegenerateRepetitionLoop(acc)) {
+                                            val cleaned = stripDegenerateRepetitionLoop(acc.toString())
+                                            acc.clear()
+                                            if (cleaned.length >= 40) acc.append(cleaned)
+                                            break
+                                        }
+                                        emitStreamPreview(acc.toString(), onPartialText)
                                     }
-                                    emitStreamPreview(acc.toString(), onPartialText)
                                 }
                             }
+                        } catch (e: Exception) {
+                            if (requestControl?.cancelled?.get() != true) throw e
                         }
                         if (acc.isNotEmpty()) {
                             acc.toString()
@@ -2354,6 +2435,7 @@ object FokkAiEngine {
                     Triple("", code, errText)
                 }
             } finally {
+                requestControl?.clearConnection(conn)
                 conn.disconnect()
             }
         } catch (_: Exception) {

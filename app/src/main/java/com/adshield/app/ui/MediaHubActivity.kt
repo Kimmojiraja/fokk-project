@@ -713,6 +713,10 @@ open class MediaHubActivity : AppCompatActivity() {
     private var videoHaloLabel: TextView? = null
     private var videoSceneAiButton: View? = null
     private var haloFullscreenOverlay: HaloAmbientOverlayView? = null
+    private var fullscreenHaloLyricsBox: LinearLayout? = null
+    private var fullscreenHaloLyricCurrent: TextView? = null
+    private var fullscreenHaloLyricNext: TextView? = null
+    private var fullscreenHaloLyricProgress: View? = null
     private var haloSampleBitmap: Bitmap? = null
     private var haloSampleInFlight = false
     private var haloSampleStartedAt = 0L
@@ -723,7 +727,15 @@ open class MediaHubActivity : AppCompatActivity() {
     private var haloManualBpm = 0f
     private var haloManualLocked = false
     private var haloMicDetector: com.adshield.app.engine.HaloMicBeatDetector? = null
+    private var haloAudioAnalyzer: com.adshield.app.engine.HaloAudioAnalyzer? = null
     @Volatile private var haloMicOverlay: HaloAmbientOverlayView? = null
+    @Volatile private var haloAudioOverlay: HaloAmbientOverlayView? = null
+    private var haloSyncedLyrics: List<com.adshield.app.engine.SyncedLyricLine> = emptyList()
+    private var haloLyricsFetchKey: String = ""
+    private var haloLyricsFetchInFlight: Boolean = false
+    private var haloLastLyricIndex: Int = -99
+    private var haloLyricsTickActive: Boolean = false
+    private var haloSleepDeadlineMs: Long = 0L
     private var isHaloSampleLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
     private val videoControlsHandler = Handler(Looper.getMainLooper())
@@ -1067,7 +1079,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (granted) {
             requestHaloMicBeat(true)
         } else {
-            showVideoZoomHud("Microphone permission needed")
+            showVideoZoomHud("Audio permission needed for beat sync")
         }
     }
 
@@ -4753,6 +4765,10 @@ open class MediaHubActivity : AppCompatActivity() {
         videoHaloLabel = overlay.findViewById(R.id.tvVideoHaloLabel)
         videoSceneAiButton = overlay.findViewById(R.id.btnVideoSceneAi)
         haloFullscreenOverlay = overlay.findViewById(R.id.haloFullscreenOverlay)
+        fullscreenHaloLyricsBox = overlay.findViewById(R.id.layoutFullscreenHaloLyrics)
+        fullscreenHaloLyricCurrent = overlay.findViewById(R.id.tvFullscreenHaloLyricCurrent)
+        fullscreenHaloLyricNext = overlay.findViewById(R.id.tvFullscreenHaloLyricNext)
+        fullscreenHaloLyricProgress = overlay.findViewById(R.id.viewFullscreenHaloLyricProgress)
 
         updateZoomButtonUi()
 
@@ -4840,6 +4856,10 @@ open class MediaHubActivity : AppCompatActivity() {
         videoHaloLabel = null
         videoSceneAiButton = null
         haloFullscreenOverlay = null
+        fullscreenHaloLyricsBox = null
+        fullscreenHaloLyricCurrent = null
+        fullscreenHaloLyricNext = null
+        fullscreenHaloLyricProgress = null
         videoScaleGestureDetector = null
         videoGestureDetector = null
 
@@ -4890,10 +4910,243 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun stopHaloLoops() {
         isHaloSampleLoopActive = false
         haloSampleInFlight = false
+        haloLyricsTickActive = false
         haloHandler.removeCallbacks(haloSampleRunnable)
+        haloHandler.removeCallbacks(haloLyricsTickRunnable)
         haloFullscreenOverlay?.stopGlow()
         binding.haloMainOverlay.stopGlow()
+        fullscreenHaloLyricsBox?.visibility = View.GONE
+        binding.layoutPortraitHaloLyrics.visibility = View.GONE
+        stopHaloDirectAudio()
         stopHaloMicBeat()
+    }
+
+    private fun estimateMediaPositionMs(): Long {
+        return if (haloLastPosMs >= 0L && isMediaPlaying) {
+            haloLastPosMs + (android.os.SystemClock.elapsedRealtime() - haloLastPosRealtimeMs).coerceIn(0L, 2600L)
+        } else {
+            currentMediaPositionMs
+        }
+    }
+
+    private fun applyHaloSleepTimer(minutes: Int) {
+        haloSleepDeadlineMs = if (minutes > 0) {
+            android.os.SystemClock.uptimeMillis() + minutes * 60_000L
+        } else {
+            0L
+        }
+        if (minutes <= 0) {
+            activeHaloOverlay()?.setFadeMultiplier(1f)
+        }
+    }
+
+    private val haloLyricsTickRunnable = object : Runnable {
+        override fun run() {
+            if (!haloLyricsTickActive || isFinishing || isDestroyed || !isActivityResumed) {
+                haloLyricsTickActive = false
+                return
+            }
+            refreshHaloLyricStage()
+            checkHaloSleepFade()
+            haloHandler.postDelayed(this, 160L)
+        }
+    }
+
+    private fun checkHaloSleepFade() {
+        val deadline = haloSleepDeadlineMs
+        if (deadline <= 0L) return
+        val remaining = deadline - android.os.SystemClock.uptimeMillis()
+        val overlay = activeHaloOverlay()
+        if (remaining <= 0L) {
+            haloSleepDeadlineMs = 0L
+            val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                this,
+                current.copy(enabled = false, sleepTimerMinutes = 0),
+                rawToggleState = false
+            )
+            overlay?.setFadeMultiplier(1f)
+            showVideoZoomHud("Halo sleep timer ended")
+            syncHaloAmbientUi()
+        } else if (remaining <= 15_000L) {
+            overlay?.setFadeMultiplier((remaining / 15_000f).coerceIn(0.05f, 1f))
+        } else {
+            overlay?.setFadeMultiplier(1f)
+        }
+    }
+
+    private fun ensureSyncedLyricsLoaded() {
+        val track = currentMediaTitle.trim()
+        val url = activeTab?.url.orEmpty()
+        val key = "$track|${currentMediaArtist.trim()}|$url"
+        if (track.isBlank() || isHomePageUrl(url)) {
+            haloSyncedLyrics = emptyList()
+            haloLyricsFetchKey = ""
+            haloLastLyricIndex = -99
+            return
+        }
+        if (key == haloLyricsFetchKey || haloLyricsFetchInFlight) return
+
+        val lowerUrl = url.lowercase(Locale.ROOT)
+        val isLikelyMusicOrVideo = lowerUrl.contains("music.") ||
+            lowerUrl.contains("spotify.") ||
+            lowerUrl.contains("soundcloud.") ||
+            lowerUrl.contains("youtube.com") ||
+            lowerUrl.contains("youtu.be") ||
+            lowerUrl.contains("jiosaavn.") ||
+            lowerUrl.contains("gaana.") ||
+            currentMediaDurationMs in 15_000L..900_000L ||
+            currentMediaArtist.isNotBlank() ||
+            lastAiYouTubeCaptionUrl.isNotBlank()
+        if (!isLikelyMusicOrVideo) return
+
+        haloLyricsFetchKey = key
+        haloLyricsFetchInFlight = true
+        haloLastLyricIndex = -99
+        val captionFallbackUrl = lastAiYouTubeCaptionUrl
+        val durationSnap = currentMediaDurationMs
+        val artistSnap = currentMediaArtist.trim()
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            var loaded = runCatching {
+                com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(track, artistSnap, durationSnap)
+            }.getOrDefault(emptyList())
+
+            if (loaded.size < 4 && captionFallbackUrl.isNotBlank()) {
+                val body = runCatching {
+                    val sep = if (captionFallbackUrl.contains("?")) "&" else "?"
+                    val jUrl = if (captionFallbackUrl.contains("fmt=")) captionFallbackUrl else "${captionFallbackUrl}${sep}fmt=json3"
+                    val conn = (URL(jUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3500
+                        readTimeout = 4000
+                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrDefault("")
+                if (body.isNotBlank()) {
+                    loaded = com.adshield.app.engine.FokkHaloEngine.parseYouTubeTimedTextLyrics(body)
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                haloLyricsFetchInFlight = false
+                if (!isFinishing && !isDestroyed && key == haloLyricsFetchKey) {
+                    haloSyncedLyrics = loaded
+                    refreshHaloLyricStage()
+                }
+            }
+        }
+    }
+
+    private fun refreshHaloLyricStage() {
+        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val showLyricsStage = isActivityResumed &&
+            settings.enabled &&
+            settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF &&
+            isMediaPlaying &&
+            !inPip &&
+            haloSyncedLyrics.isNotEmpty() &&
+            !isHomePageUrl(activeTab?.url)
+
+        val fullBox = fullscreenHaloLyricsBox
+        val portBox = binding.layoutPortraitHaloLyrics
+
+        if (!showLyricsStage) {
+            fullBox?.visibility = View.GONE
+            portBox.visibility = View.GONE
+            return
+        }
+
+        val state = com.adshield.app.engine.FokkHaloEngine.findActiveLyricState(
+            lines = haloSyncedLyrics,
+            positionMs = estimateMediaPositionMs(),
+            offsetMs = settings.lyricOffsetMs
+        )
+        if (state == null || (state.currentLine.isBlank() && state.nextLine.isBlank())) {
+            fullBox?.visibility = View.GONE
+            portBox.visibility = View.GONE
+            return
+        }
+
+        val targetBox: LinearLayout?
+        val currentTv: TextView?
+        val nextTv: TextView?
+        val progView: View?
+        val trackDp: Float
+        if (isFullscreenCustomView) {
+            portBox.visibility = View.GONE
+            targetBox = fullBox
+            currentTv = fullscreenHaloLyricCurrent
+            nextTv = fullscreenHaloLyricNext
+            progView = fullscreenHaloLyricProgress
+            trackDp = 96f
+        } else {
+            fullBox?.visibility = View.GONE
+            if (!settings.glowInPortraitMedia) {
+                portBox.visibility = View.GONE
+                return
+            }
+            targetBox = portBox
+            currentTv = binding.tvPortraitHaloLyricCurrent
+            nextTv = binding.tvPortraitHaloLyricNext
+            progView = binding.viewPortraitHaloLyricProgress
+            trackDp = 76f
+        }
+        if (targetBox == null || currentTv == null || nextTv == null || progView == null) return
+
+        targetBox.visibility = View.VISIBLE
+        val displayCurrent = state.currentLine.ifBlank { state.nextLine }
+        val displayNext = if (state.currentLine.isNotBlank() &&
+            settings.lyricMode == com.adshield.app.engine.HaloLyricMode.DUAL_LINE
+        ) state.nextLine else ""
+
+        if (currentTv.text?.toString() != displayCurrent) {
+            currentTv.animate().cancel()
+            currentTv.alpha = 0.45f
+            currentTv.text = displayCurrent
+            currentTv.animate().alpha(1f).setDuration(140L).start()
+        }
+        if (displayNext.isNotBlank()) {
+            nextTv.text = displayNext
+            nextTv.visibility = View.VISIBLE
+        } else {
+            nextTv.visibility = View.GONE
+        }
+
+        val accentCol = haloArtworkPalette?.accent ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE.accent
+        progView.setBackgroundColor(accentCol)
+        val density = resources.displayMetrics.density
+        val totalPx = (trackDp * density).toInt().coerceAtLeast(16)
+        val lp = progView.layoutParams
+        val newW = (totalPx * state.lineProgress.coerceIn(0.06f, 1f)).toInt().coerceAtLeast(4)
+        if (lp.width != newW) {
+            lp.width = newW
+            progView.layoutParams = lp
+        }
+
+        if (state.currentIndex >= 0 && state.currentIndex != haloLastLyricIndex) {
+            haloLastLyricIndex = state.currentIndex
+            activeHaloOverlay()?.triggerPulse(0.62f)
+        }
+    }
+
+    private fun resolvePaletteForSettings(settings: com.adshield.app.engine.HaloSettings): com.adshield.app.engine.HaloEdgePalette {
+        return when (settings.presetMode) {
+            com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC,
+            com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ->
+                haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+            com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT ->
+                com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
+            com.adshield.app.engine.HaloPresetMode.THEATER_WARM ->
+                com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
+            com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE ->
+                com.adshield.app.engine.FokkHaloEngine.paletteForCustomTheme(settings.customPaletteIndex)
+        }
     }
 
     private fun syncHaloAmbientUi() {
@@ -4934,22 +5187,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 intensity = settings.intensity,
                 thickness = settings.thickness,
                 speed = settings.speed,
-                compactPortrait = !showFullscreenGlow
+                compactPortrait = !showFullscreenGlow,
+                visualStyle = settings.visualStyle,
+                sensitivity = settings.sensitivity
             )
             activeOverlay.setMediaPlaying(isMediaPlaying || showFullscreenGlow)
             if (haloManualLocked) activeOverlay.applyTempoLock(haloManualBpm)
-            val palette = when (settings.presetMode) {
-                com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC ->
-                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ->
-                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT ->
-                    com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.THEATER_WARM ->
-                    com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
-                com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE ->
-                    com.adshield.app.engine.FokkHaloEngine.paletteForCustomTheme(settings.customPaletteIndex)
-            }
+            val palette = resolvePaletteForSettings(settings)
             if (settings.presetMode != com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC) {
                 activeOverlay.updateTargetPalette(palette)
             } else if (haloConsecutiveBlackFrames >= 3) {
@@ -4957,14 +5201,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
                 )
             }
+            if (settings.sleepTimerMinutes <= 0) {
+                haloSleepDeadlineMs = 0L
+                activeOverlay.setFadeMultiplier(1f)
+            } else if (haloSleepDeadlineMs <= 0L) {
+                applyHaloSleepTimer(settings.sleepTimerMinutes)
+            }
             activeOverlay.startGlow()
         }
 
-        val micGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+        val audioPermGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wantMicBeat = isActivityResumed && settings.enabled && settings.micBeatEnabled &&
-            micGranted && activeOverlay != null && isMediaPlaying
-        if (wantMicBeat) {
+        val wantAudioAnalysis = isActivityResumed && settings.enabled && activeOverlay != null && isMediaPlaying && audioPermGranted
+        val directStarted = if (wantAudioAnalysis) startHaloDirectAudio(activeOverlay!!) else false
+        if (!wantAudioAnalysis || !directStarted) {
+            if (!wantAudioAnalysis) stopHaloDirectAudio()
+        }
+
+        val wantMicBeat = wantAudioAnalysis && (settings.micBeatEnabled || !directStarted || haloAudioAnalyzer?.hasLiveSignal != true)
+        if (wantMicBeat && settings.micBeatEnabled) {
             haloMicOverlay = activeOverlay
             activeOverlay?.setMicBeatActive(true)
             startHaloMicBeat()
@@ -4973,20 +5228,32 @@ open class MediaHubActivity : AppCompatActivity() {
             stopHaloMicBeat()
         }
 
-        val shouldRunCinemaSampler = isActivityResumed &&
+        val needVisualSamplerForMusic = settings.presetMode == com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE &&
+            haloArtworkPalette == null
+        val shouldRunSampler = isActivityResumed &&
             activeOverlay != null &&
-            settings.presetMode == com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC &&
-            (isMediaPlaying || showFullscreenGlow)
-        if (shouldRunCinemaSampler && !isHaloSampleLoopActive) {
+            (isMediaPlaying || showFullscreenGlow) &&
+            (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC || needVisualSamplerForMusic)
+        if (shouldRunSampler && !isHaloSampleLoopActive) {
             isHaloSampleLoopActive = true
             haloSampleInFlight = false
             haloHandler.post(haloSampleRunnable)
-        } else if (!shouldRunCinemaSampler && isHaloSampleLoopActive) {
+        } else if (!shouldRunSampler && isHaloSampleLoopActive) {
             isHaloSampleLoopActive = false
             haloSampleInFlight = false
             haloHandler.removeCallbacks(haloSampleRunnable)
         }
 
+        val wantLyricsTick = isActivityResumed && settings.enabled && activeOverlay != null && isMediaPlaying &&
+            (settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF || haloSleepDeadlineMs > 0L)
+        if (wantLyricsTick && !haloLyricsTickActive) {
+            haloLyricsTickActive = true
+            haloHandler.post(haloLyricsTickRunnable)
+        } else if (!wantLyricsTick) {
+            haloLyricsTickActive = false
+            haloHandler.removeCallbacks(haloLyricsTickRunnable)
+        }
+        refreshHaloLyricStage()
     }
 
     private fun sampleViewportEdgeColorsForHalo(): Boolean {
@@ -5011,7 +5278,9 @@ open class MediaHubActivity : AppCompatActivity() {
             PixelCopy.request(window, rect, bmp, { result ->
                 haloSampleInFlight = false
                 if (isHaloSampleLoopActive && isActivityResumed && !isFinishing && !isDestroyed) {
-                    haloHandler.postDelayed(haloSampleRunnable, 60L)
+                    val curMode = com.adshield.app.engine.FokkHaloEngine.loadSettings(this).presetMode
+                    val nextDelay = if (curMode == com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE) 220L else 60L
+                    haloHandler.postDelayed(haloSampleRunnable, nextDelay)
                 }
                 if (isFinishing || isDestroyed) return@request
                 val overlay = if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
@@ -5048,16 +5317,25 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showQuickFullscreenHaloPicker() {
         val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
         val presets = com.adshield.app.engine.HaloPresetMode.entries
+        val nextStyleIdx = (com.adshield.app.engine.HaloVisualStyle.entries.indexOf(current.visualStyle) + 1) %
+            com.adshield.app.engine.HaloVisualStyle.entries.size
+        val nextStyle = com.adshield.app.engine.HaloVisualStyle.entries[nextStyleIdx]
+        val nextLyricIdx = (com.adshield.app.engine.HaloLyricMode.entries.indexOf(current.lyricMode) + 1) %
+            com.adshield.app.engine.HaloLyricMode.entries.size
+        val nextLyricMode = com.adshield.app.engine.HaloLyricMode.entries[nextLyricIdx]
+
         val labels = presets.map { p ->
             val mark = if (current.enabled && current.presetMode == p) "  ✓" else ""
             "${p.label}$mark"
         } + listOf(
+            "Style: ${current.visualStyle.label}  →  ${nextStyle.label}",
+            "Lyrics: ${current.lyricMode.label}  →  ${nextLyricMode.label}",
             if (current.enabled) "Turn Halo Off" else "Turn Halo On",
             "Tap to beat...",
             "Halo Studio Settings..."
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("ondwave Halo")
+            .setTitle("ondwave Halo · ${activeHaloOverlay()?.getLiveSyncLabel() ?: "Studio"}")
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
                     which < presets.size -> {
@@ -5072,6 +5350,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         showVideoZoomHud("Halo · ${chosen.label}")
                     }
                     which == presets.size -> {
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(enabled = true, visualStyle = nextStyle),
+                            rawToggleState = true
+                        )
+                        syncHaloAmbientUi()
+                        showVideoZoomHud("Style · ${nextStyle.label}")
+                    }
+                    which == presets.size + 1 -> {
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(lyricMode = nextLyricMode)
+                        )
+                        syncHaloAmbientUi()
+                        showVideoZoomHud("Lyrics · ${nextLyricMode.label}")
+                    }
+                    which == presets.size + 2 -> {
                         val nextEnabled = !com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
                         com.adshield.app.engine.FokkHaloEngine.saveSettings(
                             this,
@@ -5081,7 +5376,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         syncHaloAmbientUi()
                         showVideoZoomHud(if (nextEnabled) "Halo Active" else "Halo Off")
                     }
-                    which == presets.size + 1 -> {
+                    which == presets.size + 3 -> {
                         showHaloTapTempoDialog()
                     }
                     else -> {
@@ -5098,14 +5393,60 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
 
     /**
-     * Optional microphone beat source. It asks for the microphone permission only here,
-     * runs only while media plays, and stops on pause. Audio is analysed in memory only.
+     * Direct system audio mix FFT for Halo beat & 3-band lighting synchronization.
+     */
+    private fun startHaloDirectAudio(targetOverlay: HaloAmbientOverlayView): Boolean {
+        haloAudioOverlay = targetOverlay
+        val existing = haloAudioAnalyzer
+        if (existing != null && existing.isRunning) {
+            targetOverlay.setDirectAudioActive(true)
+            return true
+        }
+        val analyzer = existing ?: com.adshield.app.engine.HaloAudioAnalyzer().also { haloAudioAnalyzer = it }
+        analyzer.listener = object : com.adshield.app.engine.HaloAudioAnalyzer.Listener {
+            override fun onAudioSpectrum(
+                bass: Float,
+                mid: Float,
+                high: Float,
+                level: Float,
+                bpm: Float,
+                confidence: Float,
+                onset: Boolean
+            ) {
+                haloAudioOverlay?.feedAudioSpectrum(
+                    bass = bass,
+                    mid = mid,
+                    high = high,
+                    level = level,
+                    bpm = bpm,
+                    confidence = confidence,
+                    onset = onset,
+                    hasSignal = analyzer.hasLiveSignal
+                )
+                if (analyzer.hasLiveSignal && haloMicDetector?.isRunning == true) {
+                    haloHandler.post { stopHaloMicBeat() }
+                }
+            }
+        }
+        val ok = analyzer.start(0)
+        targetOverlay.setDirectAudioActive(ok)
+        return ok
+    }
+
+    private fun stopHaloDirectAudio() {
+        haloAudioOverlay?.setDirectAudioActive(false)
+        haloAudioAnalyzer?.stop()
+        haloAudioOverlay = null
+    }
+
+    /**
+     * Live audio beat synchronization (Direct Mix FFT with 3-band microphone fallback).
      */
     private fun requestHaloMicBeat(enable: Boolean) {
         val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
         if (!enable) {
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this, current.copy(micBeatEnabled = false))
-            showVideoZoomHud("Microphone beats off")
+            showVideoZoomHud("Audio beat sync off")
             syncHaloAmbientUi()
             return
         }
@@ -5116,7 +5457,7 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         com.adshield.app.engine.FokkHaloEngine.saveSettings(this, current.copy(micBeatEnabled = true))
-        showVideoZoomHud("Microphone beats on")
+        showVideoZoomHud("Live Beat Sync active")
         syncHaloAmbientUi()
     }
 
@@ -5127,6 +5468,18 @@ open class MediaHubActivity : AppCompatActivity() {
         detector.listener = object : com.adshield.app.engine.HaloMicBeatDetector.Listener {
             override fun onMicBeat(level: Float, bpm: Float, confidence: Float, onset: Boolean) {
                 haloMicOverlay?.feedMicBeat(level, bpm, confidence, onset)
+            }
+
+            override fun onMicBeatBands(
+                bass: Float,
+                mid: Float,
+                high: Float,
+                level: Float,
+                bpm: Float,
+                confidence: Float,
+                onset: Boolean
+            ) {
+                haloMicOverlay?.feedMicBeat(level, bpm, confidence, onset, bass, mid, high)
             }
         }
         if (!detector.start()) {
@@ -5231,13 +5584,14 @@ open class MediaHubActivity : AppCompatActivity() {
         val mediaUrl = activeTab?.url.orEmpty()
         val mediaHost = runCatching { Uri.parse(mediaUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { "web" }
         val mediaTitle = currentMediaTitle.ifBlank { activeWebView?.title.orEmpty() }.ifBlank { "Active Video" }
-        val estPos = if (haloLastPosMs >= 0L && isMediaPlaying) {
-            haloLastPosMs + (android.os.SystemClock.elapsedRealtime() - haloLastPosRealtimeMs).coerceIn(0L, 2600L)
-        } else {
-            currentMediaPositionMs
-        }
+        val estPos = estimateMediaPositionMs()
         val secs = (estPos.coerceAtLeast(0L) / 1000L).toInt()
         val mmSs = String.format(Locale.US, "%02d:%02d", secs / 60, secs % 60)
+        val activeLyricHint = com.adshield.app.engine.FokkHaloEngine.findActiveLyricState(
+            haloSyncedLyrics,
+            estPos,
+            com.adshield.app.engine.FokkHaloEngine.loadSettings(this).lyricOffsetMs
+        )?.currentLine.orEmpty()
 
         // Pause cleanly before leaving fullscreen
         resolveMediaWebView()?.evaluateJavascript(
@@ -5263,6 +5617,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 append("Video Title: ").append(mediaTitle).append('\n')
                 if (currentMediaArtist.isNotBlank()) append("Creator / Artist: ").append(currentMediaArtist).append('\n')
                 append("Playback Position: [").append(mmSs).append("]\n")
+                if (activeLyricHint.isNotBlank()) append("Active Lyric Line: \"").append(activeLyricHint).append("\"\n")
             }
             mainHandler.postDelayed({
                 launchFokkAiWithCustomContext(
@@ -5352,15 +5707,15 @@ open class MediaHubActivity : AppCompatActivity() {
         header.addView(masterSwitch)
         root.addView(header)
 
-        // Live Interactive Mini-Preview Cinema Box (lets Free users preview smoothly too!)
+        // Live Interactive Mini-Preview Cinema Box (click to test pulse, displays active audio sync + style!)
         val previewFrame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(126)).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(136)).apply {
                 bottomMargin = dp(14)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(Color.parseColor("#06090F"))
                 setStroke(dp(1), strokeCol)
-                cornerRadius = 16f * d
+                cornerRadius = 18f * d
             }
             clipChildren = true
             clipToOutline = true
@@ -5371,73 +5726,104 @@ open class MediaHubActivity : AppCompatActivity() {
         val previewInnerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        }
+        val previewSyncBadge = TextView(this).apply {
+            text = activeHaloOverlay()?.getLiveSyncLabel()
+                ?: if (ContextCompat.checkSelfPermission(this@MediaHubActivity, android.Manifest.permission.RECORD_AUDIO) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) "Ready · Tap to pulse" else "Ambient Preview · Tap to pulse"
+            setTextColor(Color.parseColor("#2DD4BF"))
+            textSize = 10.5f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor("#660F172A"))
+                setStroke(dp(1), Color.parseColor("#442DD4BF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6)
+            }
         }
         val previewModeTitle = TextView(this).apply {
-            text = settings.presetMode.label
+            text = "${settings.presetMode.label} · ${settings.visualStyle.label}"
             setTextColor(Color.WHITE)
             textSize = 14.5f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
         }
         val previewModeSub = TextView(this).apply {
-            text = settings.presetMode.subtitle
+            text = settings.visualStyle.subtitle
             setTextColor(Color.parseColor("#CBD5E1"))
             textSize = 11.5f
             gravity = Gravity.CENTER
-            setPadding(dp(24), dp(3), dp(24), 0)
+            setPadding(dp(22), dp(3), dp(22), 0)
         }
+        previewInnerCard.addView(previewSyncBadge)
         previewInnerCard.addView(previewModeTitle)
         previewInnerCard.addView(previewModeSub)
         previewFrame.addView(previewOverlay)
         previewFrame.addView(previewInnerCard)
+        previewFrame.isClickable = true
+        previewFrame.isFocusable = true
+        previewFrame.setOnClickListener {
+            previewOverlay.triggerPulse(1f)
+            activeHaloOverlay()?.triggerPulse(1f)
+        }
         root.addView(previewFrame)
 
         fun refreshPreviewOverlay() {
-            previewModeTitle.text = settings.presetMode.label
-            previewModeSub.text = settings.presetMode.subtitle
+            previewModeTitle.text = "${settings.presetMode.label} · ${settings.visualStyle.label}"
+            previewModeSub.text = settings.visualStyle.subtitle
             previewOverlay.applyConfig(
                 mode = settings.presetMode,
                 intensity = settings.intensity,
                 thickness = settings.thickness,
                 speed = settings.speed,
-                compactPortrait = false
+                compactPortrait = false,
+                visualStyle = settings.visualStyle,
+                sensitivity = settings.sensitivity
             )
             previewOverlay.setMediaPlaying(true)
-            val prevPalette = when (settings.presetMode) {
-                com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC ->
-                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ->
-                    haloArtworkPalette ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT ->
-                    com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE
-                com.adshield.app.engine.HaloPresetMode.THEATER_WARM ->
-                    com.adshield.app.engine.FokkHaloEngine.WARM_THEATER_PALETTE
-                com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE ->
-                    com.adshield.app.engine.FokkHaloEngine.paletteForCustomTheme(settings.customPaletteIndex)
-            }
-            previewOverlay.updateTargetPalette(prevPalette)
+            previewOverlay.updateTargetPalette(resolvePaletteForSettings(settings))
             previewOverlay.startGlow()
         }
         refreshPreviewOverlay()
 
+        fun addSectionLabel(textStr: String) {
+            root.addView(TextView(this).apply {
+                text = textStr
+                setTextColor(subCol)
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.04f
+                setPadding(0, dp(2), 0, dp(6))
+            })
+        }
+
         // Preset Mode Chips
+        addSectionLabel("COLOR SOURCE")
         val chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(10)
             }
-        }
+        }.also { attachHorizontalTouchGuard(it) }
         val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val chipViews = mutableMapOf<com.adshield.app.engine.HaloPresetMode, TextView>()
-        val customRowHolder = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val customRowScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
             visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(10)
             }
+        }.also { attachHorizontalTouchGuard(it) }
+        val customRowHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        customRowScroll.addView(customRowHolder)
 
         fun updatePresetChips() {
             chipViews.forEach { (mode, tv) ->
@@ -5449,7 +5835,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     cornerRadius = 18f * d
                 }
             }
-            customRowHolder.visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) {
+            customRowScroll.visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) {
                 View.VISIBLE
             } else {
                 View.GONE
@@ -5482,7 +5868,7 @@ open class MediaHubActivity : AppCompatActivity() {
         // Custom Palette Swatches (shown when Custom Glow active)
         com.adshield.app.engine.FokkHaloEngine.CUSTOM_THEMES.forEachIndexed { idx, theme ->
             val swatch = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) }
                 background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(theme.primary, theme.secondary)
@@ -5506,8 +5892,53 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             customRowHolder.addView(swatch)
         }
-        root.addView(customRowHolder)
+        root.addView(customRowScroll)
         updatePresetChips()
+
+        // Visual Shader Style Selector (Aurora Wash | Pulse Spectrum | Prism Flow | Minimal Rim)
+        addSectionLabel("LIGHTING STYLE")
+        val styleScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }.also { attachHorizontalTouchGuard(it) }
+        val styleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val styleChips = mutableMapOf<com.adshield.app.engine.HaloVisualStyle, TextView>()
+        fun updateStyleChips() {
+            styleChips.forEach { (st, tv) ->
+                val sel = settings.visualStyle == st
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (sel) accentCol else pillBgCol)
+                    if (!sel) setStroke(dp(1), strokeCol)
+                    cornerRadius = 18f * d
+                }
+            }
+        }
+        com.adshield.app.engine.HaloVisualStyle.entries.forEach { st ->
+            val tv = TextView(this).apply {
+                text = st.label
+                textSize = 12f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(13), dp(7), dp(13), dp(7))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(8)
+                }
+                setOnClickListener {
+                    settings = settings.copy(visualStyle = st)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    updateStyleChips()
+                    refreshPreviewOverlay()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            styleChips[st] = tv
+            styleRow.addView(tv)
+        }
+        styleScroll.addView(styleRow)
+        root.addView(styleScroll)
+        updateStyleChips()
 
         fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, onChanged: (Float) -> Unit) {
             val lbl = TextView(this).apply {
@@ -5544,12 +5975,139 @@ open class MediaHubActivity : AppCompatActivity() {
             settings = settings.copy(thickness = v)
             refreshPreviewOverlay()
         }
+        addSliderRow("Beat Reactivity", (settings.sensitivity - 0.50f) / 1.50f, 0.50f, 2.0f) { v ->
+            settings = settings.copy(sensitivity = v)
+            refreshPreviewOverlay()
+        }
+        addSliderRow("Motion Speed", (settings.speed - 0.40f) / 1.40f, 0.40f, 1.80f) { v ->
+            settings = settings.copy(speed = v)
+            refreshPreviewOverlay()
+        }
+
+        // Synced Lyrics Mode & Offset Calibration
+        addSectionLabel("SYNCED LYRIC STAGE")
+        val lyricCtrlRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val lyricModeViews = mutableMapOf<com.adshield.app.engine.HaloLyricMode, TextView>()
+        fun updateLyricModeChips() {
+            lyricModeViews.forEach { (lm, tv) ->
+                val sel = settings.lyricMode == lm
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (sel) accentCol else pillBgCol)
+                    if (!sel) setStroke(dp(1), strokeCol)
+                    cornerRadius = 16f * d
+                }
+            }
+        }
+        com.adshield.app.engine.HaloLyricMode.entries.forEach { lm ->
+            val tv = TextView(this).apply {
+                text = lm.label
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(11), dp(6), dp(11), dp(6))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(6)
+                }
+                setOnClickListener {
+                    settings = settings.copy(lyricMode = lm)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    updateLyricModeChips()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            lyricModeViews[lm] = tv
+            lyricCtrlRow.addView(tv)
+        }
+        lyricCtrlRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+
+        val offsetDisplayTv = TextView(this).apply {
+            text = String.format(Locale.US, "%+.2fs", settings.lyricOffsetMs / 1000f)
+            textSize = 11.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(titleCol)
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+        }
+        fun makeNudgeBtn(lbl: String, deltaMs: Int): TextView = TextView(this).apply {
+            text = lbl
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(titleCol)
+            setPadding(dp(9), dp(5), dp(9), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 14f * d
+            }
+            setOnClickListener {
+                val nextOff = (settings.lyricOffsetMs + deltaMs).coerceIn(-5000, 5000)
+                settings = settings.copy(lyricOffsetMs = nextOff)
+                com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                offsetDisplayTv.text = String.format(Locale.US, "%+.2fs", nextOff / 1000f)
+                refreshHaloLyricStage()
+            }
+        }
+        lyricCtrlRow.addView(makeNudgeBtn("-", -250))
+        lyricCtrlRow.addView(offsetDisplayTv)
+        lyricCtrlRow.addView(makeNudgeBtn("+", 250))
+        root.addView(lyricCtrlRow)
+        updateLyricModeChips()
+
+        // Sleep Fade Timer
+        addSectionLabel("SLEEP FADE TIMER")
+        val sleepRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val sleepOptions = listOf(0 to "Off", 15 to "15m", 30 to "30m", 60 to "60m")
+        val sleepChips = mutableMapOf<Int, TextView>()
+        fun updateSleepChips() {
+            sleepChips.forEach { (mins, tv) ->
+                val sel = settings.sleepTimerMinutes == mins
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (sel) accentCol else pillBgCol)
+                    if (!sel) setStroke(dp(1), strokeCol)
+                    cornerRadius = 16f * d
+                }
+            }
+        }
+        sleepOptions.forEach { (mins, label) ->
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = dp(8)
+                }
+                setOnClickListener {
+                    settings = settings.copy(sleepTimerMinutes = mins)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    applyHaloSleepTimer(mins)
+                    updateSleepChips()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            sleepChips[mins] = tv
+            sleepRow.addView(tv)
+        }
+        root.addView(sleepRow)
+        updateSleepChips()
 
         fun addToggleRow(titleTxt: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, dp(4))
+                setPadding(0, dp(4), 0, dp(2))
             }
             row.addView(TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -5571,12 +6129,9 @@ open class MediaHubActivity : AppCompatActivity() {
             if (isPro) syncHaloAmbientUi()
         }
 
-        addToggleRow("Hear the beat with the microphone (optional, runs only while media plays)", settings.micBeatEnabled) { checked ->
+        addToggleRow("Live Audio Beat Sync (Direct Mix FFT + 3-Band Mic)", settings.micBeatEnabled) { checked ->
             settings = settings.copy(micBeatEnabled = checked)
             requestHaloMicBeat(checked)
-            if (!checked) {
-                dialog.dismiss()
-            }
         }
 
         val tapTempoBtn = com.google.android.material.button.MaterialButton(this).apply {
@@ -11837,6 +12392,52 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    /** Formats raw source timestamps into a compact label without slicing words/digits mid-token. */
+    private fun formatShortSourceDate(rawTs: String): String {
+        val ts = rawTs.trim()
+        if (ts.isBlank()) return ""
+        return when {
+            Regex("""^\d+[mhd]\s+ago$""", RegexOption.IGNORE_CASE).matches(ts) || ts.equals("today", true) -> ts
+            else -> Regex("""\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+\d{4})?)\b""", RegexOption.IGNORE_CASE)
+                .find(ts)?.groupValues?.get(1).orEmpty()
+                .ifBlank {
+                    if (Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(ts)) ts.take(10) else ""
+                }
+        }
+    }
+
+    /** Disambiguates horizontal carousel drags from vertical scroll inside NestedScrollView. */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachHorizontalTouchGuard(hsv: HorizontalScrollView) {
+        hsv.isNestedScrollingEnabled = false
+        val touchSlop = android.view.ViewConfiguration.get(hsv.context).scaledTouchSlop
+        var startX = 0f
+        var startY = 0f
+        var decided = false
+        hsv.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = ev.x
+                    startY = ev.y
+                    decided = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = kotlin.math.abs(ev.x - startX)
+                    val dy = kotlin.math.abs(ev.y - startY)
+                    if (!decided && (dx > touchSlop || dy > touchSlop)) {
+                        decided = true
+                        v.parent?.requestDisallowInterceptTouchEvent(dx > dy * 1.15f)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    decided = false
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+            }
+            false
+        }
+    }
+
     /**
      * Recursively walks the full view tree of any bottom sheet or dialog root and
      * applies the premium light theme palette to every surface, text, icon, and
@@ -11988,6 +12589,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else if (v.id == R.id.btnAiVoiceInput || v.id == R.id.btnSendAiQuestion) {
                     v.backgroundTintList = null
                     v.setBackgroundResource(R.drawable.bg_voice_circle_light)
+                } else if (v.id == R.id.layoutAiComposerCard) {
+                    // Explicit composer border styling handled by showAiSummarySheet
                 } else if (v.id == R.id.btnVpnPower || v.id == R.id.vpnRadarRing) {
                     v.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
                 } else {
@@ -17670,6 +18273,11 @@ open class MediaHubActivity : AppCompatActivity() {
             val activeStreamHandlers = mutableListOf<Pair<Handler, Runnable>>()
             val activeChatListenChips = mutableMapOf<String, TextView>()
             val activeChatListenButtons = mutableMapOf<String, ImageView>()
+            var activeRequestControl: com.adshield.app.engine.AiRequestControl? = null
+            var isAiGenerating = false
+            var onStopCurrentGeneration: (() -> Unit)? = null
+            var onCancelGenerationQuietly: (() -> Unit)? = null
+            val turnRecordMap = java.util.IdentityHashMap<View, AiChatTurn>()
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
             sheetDialog.setContentView(sheetBinding.root)
@@ -17677,6 +18285,35 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val isLight = isAppInLightMode()
             val density = resources.displayMetrics.density
+
+            fun updateComposerSendButton() {
+                if (isAiGenerating) {
+                    sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_stop_fill)
+                    sheetBinding.btnSendAiQuestion.contentDescription = "Stop Generating"
+                    sheetBinding.btnSendAiQuestion.background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
+                        setStroke(
+                            (1 * density).toInt().coerceAtLeast(1),
+                            Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D")
+                        )
+                    }
+                    sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
+                        Color.parseColor(if (isLight) "#DC2626" else "#F87171")
+                    )
+                } else {
+                    sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
+                    sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
+                    sheetBinding.btnSendAiQuestion.backgroundTintList = null
+                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
+                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    )
+                    sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
+                        Color.parseColor(if (isLight) "#0F172A" else "#06080D")
+                    )
+                }
+            }
+
             val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
             sheetBinding.imgAiHeaderLogo.setImageResource(aiLogoRes)
             sheetBinding.imgAiHeaderLogo.imageTintList = null
@@ -17686,8 +18323,18 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgWelcomeAiLogo.imageTintList = null
             if (isLight) {
                 applyLightThemeToSheet(sheetBinding.root, sheetDialog)
-                sheetBinding.layoutAiComposerDock.setBackgroundColor(Color.parseColor("#FAF9F6"))
-                sheetBinding.layoutAiTopFixedArea.setBackgroundColor(Color.parseColor("#FAF9F6"))
+                val lightSheetBg = Color.parseColor("#FAF9F6")
+                sheetBinding.layoutAiSummarySection.setBackgroundColor(lightSheetBg)
+                sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(lightSheetBg)
+                sheetBinding.layoutAiChatSection.setBackgroundColor(lightSheetBg)
+                sheetBinding.layoutAiChatScrollHost.setBackgroundColor(lightSheetBg)
+                sheetBinding.scrollAiChatResponses.setBackgroundColor(lightSheetBg)
+                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#F1F5F9"))
+                sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#475569"))
+                sheetBinding.layoutAiComposerDock.setBackgroundColor(lightSheetBg)
+                sheetBinding.layoutAiComposerCard.backgroundTintList = null
+                sheetBinding.layoutAiComposerCard.setBackgroundResource(R.drawable.bg_ai_composer_light)
+                sheetBinding.layoutAiTopFixedArea.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#E2E8F0"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
@@ -17695,9 +18342,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle_light)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
-                sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle_light)
-                sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 sheetBinding.btnListenSummary.strokeWidth = (1 * density).toInt()
@@ -17719,6 +18364,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
             } else {
+                val darkSheetBg = Color.parseColor("#06080D")
+                sheetBinding.root.setBackgroundColor(darkSheetBg)
+                sheetBinding.layoutAiSummarySection.setBackgroundColor(darkSheetBg)
+                sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(darkSheetBg)
+                sheetBinding.layoutAiChatSection.setBackgroundColor(darkSheetBg)
+                sheetBinding.layoutAiChatScrollHost.setBackgroundColor(darkSheetBg)
+                sheetBinding.scrollAiChatResponses.setBackgroundColor(darkSheetBg)
+                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#0B111C"))
+                sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#94A3B8"))
+                sheetBinding.layoutAiComposerDock.setBackgroundColor(darkSheetBg)
+                sheetBinding.layoutAiComposerCard.backgroundTintList = null
+                sheetBinding.layoutAiComposerCard.setBackgroundResource(R.drawable.bg_ai_composer)
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
@@ -17726,9 +18383,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
                 sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
-                sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                sheetBinding.btnSendAiQuestion.setBackgroundResource(R.drawable.bg_voice_circle)
-                sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                updateComposerSendButton()
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
                 sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
                 sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
@@ -17822,7 +18477,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetDialog.setOnShowListener {
                 val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
                 if (bsView != null) {
-                    bsView.setBackgroundColor(Color.parseColor("#06080D"))
+                    bsView.setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#06080D"))
                     val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(bsView)
                     bsView.layoutParams.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
                     behavior.peekHeight = android.view.WindowManager.LayoutParams.MATCH_PARENT
@@ -17925,8 +18580,15 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetDialog.setOnDismissListener {
                 stopInlineMediaPlayback()
+                onCancelGenerationQuietly?.invoke()
+                activeRequestControl?.cancel()
+                activeRequestControl = null
+                onStopCurrentGeneration = null
+                onCancelGenerationQuietly = null
+                isAiGenerating = false
                 activeStreamHandlers.forEach { (h, r) -> h.removeCallbacks(r) }
                 activeStreamHandlers.clear()
+                turnRecordMap.clear()
                 activeChatListenChips.clear()
                 activeChatListenButtons.clear()
                 if (ttsPlaybackState != 0) {
@@ -18353,26 +19015,15 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             var isAiProgrammaticScroll = false
-            var userScrolledUpDuringStream = false
+            var userTouchedScrollDuringTurn = false
 
-            fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView, trackChatUserScroll: Boolean = false) {
-                nsv.setOnScrollChangeListener(androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                    if (isAiProgrammaticScroll) return@OnScrollChangeListener
-                    val dy = scrollY - oldScrollY
-                    if (trackChatUserScroll) {
-                        val child = nsv.getChildAt(0)
-                        val distanceFromBottom = if (child != null) child.bottom - (scrollY + nsv.height) else 0
-                        if (dy < -4) {
-                            userScrolledUpDuringStream = true
-                        } else if (distanceFromBottom < (36 * density).toInt()) {
-                            userScrolledUpDuringStream = false
-                        }
-                    }
+            fun attachAutoCollapseListener(nsv: androidx.core.widget.NestedScrollView) {
+                nsv.setOnScrollChangeListener(androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, _, _, _ ->
+                    // Kept clean without collapsing header or fighting NestedScrollView touch handling
                 })
             }
 
             attachAutoCollapseListener(sheetBinding.layoutAiSummarySection)
-            attachAutoCollapseListener(sheetBinding.scrollAiChatResponses, trackChatUserScroll = true)
             attachAutoCollapseListener(sheetBinding.layoutAiRealityAuditSection)
 
             // Clean 3-tab switching (Summary / Ask AI / Truth & Bias)
@@ -18392,15 +19043,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.layoutAiRealityAuditSection
                 )
                 panels.forEachIndexed { index, panel ->
-                    if (index == mode) {
-                        panel.animate().cancel()
-                        panel.alpha = 0f
-                        panel.visibility = View.VISIBLE
-                        panel.animate().alpha(1f).setDuration(160L).setInterpolator(DecelerateInterpolator()).start()
-                    } else {
-                        panel.animate().cancel()
-                        panel.visibility = View.GONE
-                    }
+                    panel.animate().cancel()
+                    panel.alpha = 1f
+                    panel.visibility = if (index == mode) View.VISIBLE else View.GONE
                 }
 
                 val selTxt = if (isLight) "#0F172A" else "#FFFFFF"
@@ -19409,25 +20054,40 @@ open class MediaHubActivity : AppCompatActivity() {
             // Multi-turn Conversation History for Ask AI
             val chatHistory = mutableListOf<Pair<String, String>>()
 
-            // Helper: scroll Ask AI cleanly without fighting user upward scroll or stacking smoothScroll animations
-            fun scrollChatToBottomIfNearEnd(smooth: Boolean = false) {
-                if (userScrolledUpDuringStream) return
-                sheetBinding.scrollAiChatResponses.post {
-                    if (userScrolledUpDuringStream) return@post
-                    val sv = sheetBinding.scrollAiChatResponses
-                    val child = sv.getChildAt(0) ?: return@post
-                    val targetY = maxOf(0, child.bottom - sv.height)
-                    val distanceFromBottom = targetY - sv.scrollY
-                    if (distanceFromBottom < (240 * density).toInt()) {
-                        isAiProgrammaticScroll = true
-                        if (smooth) {
-                            sv.smoothScrollTo(0, targetY)
-                        } else {
-                            sv.scrollTo(0, targetY)
-                        }
+            // Anchors Ask AI scroll to the top of a turn container so the user stays with their question
+            fun scrollToTurnTop(turnView: View, smooth: Boolean = true, force: Boolean = false) {
+                if (!force && userTouchedScrollDuringTurn) return
+                val sv = sheetBinding.scrollAiChatResponses
+                sv.post {
+                    if (!sheetDialog.isShowing || turnView.parent == null) return@post
+                    if (!force && userTouchedScrollDuringTurn) return@post
+                    val cLoc = IntArray(2)
+                    val sLoc = IntArray(2)
+                    turnView.getLocationInWindow(cLoc)
+                    sv.getLocationInWindow(sLoc)
+                    val targetY = (sv.scrollY + (cLoc[1] - sLoc[1]) - (6 * density).toInt()).coerceAtLeast(0)
+                    isAiProgrammaticScroll = true
+                    if (smooth) {
+                        sv.smoothScrollTo(0, targetY)
+                        sv.postDelayed({ isAiProgrammaticScroll = false }, 420L)
+                    } else {
+                        sv.scrollTo(0, targetY)
                         sv.post { isAiProgrammaticScroll = false }
                     }
                 }
+            }
+
+            fun syncChatHistoryFromUi() {
+                val rebuiltTurns = mutableListOf<AiChatTurn>()
+                val responsesBox = sheetBinding.layoutAiChatResponses
+                for (i in 0 until responsesBox.childCount) {
+                    turnRecordMap[responsesBox.getChildAt(i)]?.let { rebuiltTurns.add(it) }
+                }
+                chatSession.turns.clear()
+                chatSession.turns.addAll(rebuiltTurns)
+                chatHistory.clear()
+                rebuiltTurns.forEach { t -> chatHistory.add(Pair(t.question, t.answer)) }
+                persistAiChatSessions()
             }
 
             // Clean, Uncluttered Ask Oryn AI Response Renderer (Logo + "Oryn AI" only, zero percentage/verdict spam)
@@ -19439,7 +20099,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 pageSourceUrl: String,
                 searchSources: List<BrowserSearchResult> = emptyList(),
                 followUps: List<String> = emptyList(),
-                animate: Boolean = true
+                animate: Boolean = true,
+                anchorToQuestionTop: Boolean = animate,
+                isStoppedPartial: Boolean = false,
+                onRetryTurn: (() -> Unit)? = null,
+                onResumeFullText: String? = null
             ) {
                 // Remove thinking indicator while keeping user question bubble
                 while (container.childCount > 1) {
@@ -19593,7 +20257,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ).apply { bottomMargin = (6 * density).toInt() }
                         isHorizontalScrollBarEnabled = false
                         overScrollMode = View.OVER_SCROLL_NEVER
-                    }
+                    }.also { attachHorizontalTouchGuard(it) }
                     val verifiedBadgeRow = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
@@ -19632,10 +20296,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        val thumbCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                            radius = 9 * density
-                            cardElevation = 0f
-                            setCardBackgroundColor(Color.TRANSPARENT)
+                        val thumbCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                            clipToOutline = true
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 9 * density
+                                setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            }
                             visibility = View.GONE
                             layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
                                 marginEnd = (6 * density).toInt()
@@ -19734,7 +20400,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     textSize = 13.9f
                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     setLineSpacing(2.4f * density, 1.14f)
-                    setTextIsSelectable(true)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     movementMethod = LinkMovementMethod.getInstance()
                     highlightColor = Color.TRANSPARENT
                     layoutParams = LinearLayout.LayoutParams(
@@ -19755,7 +20422,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     textSize = 13.9f
                     typeface = Typeface.create("sans-serif", Typeface.NORMAL)
                     setLineSpacing(2.4f * density, 1.14f)
-                    setTextIsSelectable(true)
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                     movementMethod = LinkMovementMethod.getInstance()
                     highlightColor = Color.TRANSPARENT
                     visibility = View.GONE
@@ -19854,19 +20522,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 var isRevealDone = !animate || cleanAnswerText.split(" ").size <= 8
                 var applyFinalInteractiveAnswerFn: (() -> Unit)? = null
 
-                // Show the finished answer from its first line, not its last line
                 fun scrollToAnswerStart() {
-                    val sv = sheetBinding.scrollAiChatResponses
-                    sv.post {
-                        val anchor = if (container.childCount > 1) container.getChildAt(1) else container
-                        val cLoc = IntArray(2)
-                        anchor.getLocationInWindow(cLoc)
-                        val sLoc = IntArray(2)
-                        sv.getLocationInWindow(sLoc)
-                        val target = (sv.scrollY + (cLoc[1] - sLoc[1]) - (6 * density).toInt()).coerceAtLeast(0)
-                        isAiProgrammaticScroll = true
-                        sv.smoothScrollTo(0, target)
-                        sv.postDelayed({ isAiProgrammaticScroll = false }, 450)
+                    if (anchorToQuestionTop) {
+                        scrollToTurnTop(container, smooth = true)
                     }
                 }
 
@@ -20446,20 +21104,19 @@ open class MediaHubActivity : AppCompatActivity() {
                                     cornerDp: Float = 16f,
                                     marginEndPx: Int = 0,
                                     onCardClick: () -> Unit
-                                ): androidx.cardview.widget.CardView {
-                                    val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = cornerDp * density
-                                        cardElevation = 0f
-                                        setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
+                                ): android.widget.FrameLayout {
+                                    val frame = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                        clipToOutline = true
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = cornerDp * density
+                                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#101725"))
+                                        }
                                         layoutParams = LinearLayout.LayoutParams(widthPx, heightPx).apply {
                                             marginEnd = marginEndPx
                                         }
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener { onCardClick() }
-                                    }
-                                    val frame = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                                     }
                                     frame.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -20501,23 +21158,28 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                         })
                                     }
-                                    card.addView(frame)
-                                    return card
+                                    return frame
                                 }
 
-                                fun buildLandscapeVideoHighlightCard(src: BrowserSearchResult, thumbBmp: Bitmap?): androidx.cardview.widget.CardView {
+                                fun buildLandscapeVideoHighlightCard(src: BrowserSearchResult, thumbBmp: Bitmap?): LinearLayout {
                                     val cleanVideoTitle = src.title.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "").trim()
                                         .ifBlank { cleanIntentQuestion.take(64) }
-                                    val outer = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = 16 * density
-                                        cardElevation = 0f
-                                        setCardBackgroundColor(Color.TRANSPARENT)
+                                    val innerRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        clipToOutline = true
                                         layoutParams = LinearLayout.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
                                             ViewGroup.LayoutParams.WRAP_CONTENT
                                         ).apply {
                                             topMargin = (4 * density).toInt()
                                             bottomMargin = (6 * density).toInt()
+                                        }
+                                        setPadding((8 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 16 * density
+                                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
+                                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
                                         }
                                         isClickable = true
                                         isFocusable = true
@@ -20535,24 +21197,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                             addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
                                         }
                                     }
-                                    val innerRow = LinearLayout(this@MediaHubActivity).apply {
-                                        orientation = LinearLayout.HORIZONTAL
-                                        gravity = Gravity.CENTER_VERTICAL
-                                        setPadding((8 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
-                                        background = android.graphics.drawable.GradientDrawable().apply {
-                                            cornerRadius = 16 * density
-                                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
-                                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                                        }
-                                    }
-                                    val thumbFrameCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = 11 * density
-                                        cardElevation = 0f
-                                        setCardBackgroundColor(Color.parseColor("#0F172A"))
-                                        layoutParams = LinearLayout.LayoutParams((138 * density).toInt(), (82 * density).toInt())
-                                    }
                                     val thumbFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        clipToOutline = true
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 11 * density
+                                            setColor(Color.parseColor("#0F172A"))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams((138 * density).toInt(), (82 * density).toInt())
                                     }
                                     thumbFrame.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -20569,7 +21220,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                         setPadding((8 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
                                         layoutParams = android.widget.FrameLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt(), Gravity.CENTER)
                                     })
-                                    thumbFrameCard.addView(thumbFrame)
 
                                     val metaCol = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL
@@ -20598,10 +21248,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         textSize = 11.5f
                                         setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                                     })
-                                    innerRow.addView(thumbFrameCard)
+                                    innerRow.addView(thumbFrame)
                                     innerRow.addView(metaCol)
-                                    outer.addView(innerRow)
-                                    return outer
+                                    return innerRow
                                 }
 
                                 // 2. Compose Bento Photo Collage (2-3 photos fit viewport edge-to-edge; 1 photo wide; 4+ sleek carousel)
@@ -20609,10 +21258,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (uniqueVisualCards.isNotEmpty()) {
                                     when {
                                         uniqueVisualCards.size in 2..3 -> {
-                                            val collageOuter = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                                radius = 16 * density
-                                                cardElevation = 0f
-                                                setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0B111E"))
+                                            val collageOuter = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                                clipToOutline = true
+                                                background = android.graphics.drawable.GradientDrawable().apply {
+                                                    cornerRadius = 16 * density
+                                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0B111E"))
+                                                }
                                                 layoutParams = LinearLayout.LayoutParams(
                                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                                     (148 * density).toInt()
@@ -20697,7 +21348,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 isHorizontalScrollBarEnabled = false
                                                 overScrollMode = View.OVER_SCROLL_NEVER
                                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                                            }
+                                            }.also { attachHorizontalTouchGuard(it) }
                                             val photoRow = LinearLayout(this@MediaHubActivity).apply {
                                                 orientation = LinearLayout.HORIZONTAL
                                                 gravity = Gravity.CENTER_VERTICAL
@@ -20973,16 +21624,17 @@ open class MediaHubActivity : AppCompatActivity() {
                             ssb.setSpan(clickableSpan, start, end, flags)
                         }
                     }
-                    // Final post-pill pass: normalize double spaces and remove ANY whitespace immediately before punctuation (e.g. "[Indianexpress] ." -> "[Indianexpress].", "mid-2024 ." -> "mid-2024.")
+                    // Final post-pill pass: normalize double horizontal spaces and remove ANY horizontal whitespace immediately before punctuation
+                    fun isHorizSpace(c: Char): Boolean = c != '\n' && c != '\r' && (c.isWhitespace() || c == '\u200B' || c == '\uFEFF')
                     var pIdx = ssb.length - 1
                     while (pIdx > 0) {
                         val ch = ssb[pIdx]
                         if (ch in charArrayOf('.', ',', ';', ':', '!', '?', ')', ']')) {
-                            while (pIdx > 0 && (ssb[pIdx - 1] == ' ' || ssb[pIdx - 1] == '\u00A0')) {
+                            while (pIdx > 0 && isHorizSpace(ssb[pIdx - 1])) {
                                 ssb.delete(pIdx - 1, pIdx)
                                 pIdx--
                             }
-                        } else if ((ch == ' ' || ch == '\u00A0') && (ssb[pIdx - 1] == ' ' || ssb[pIdx - 1] == '\u00A0')) {
+                        } else if (isHorizSpace(ch) && isHorizSpace(ssb[pIdx - 1])) {
                             ssb.delete(pIdx - 1, pIdx)
                         }
                         pIdx--
@@ -21349,15 +22001,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 compRow.addView(vsBadge)
                             }
-                            val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                radius = 14 * density
-                                cardElevation = 0f
-                                setCardBackgroundColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            }
                             val inner = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.CENTER_VERTICAL
+                                clipToOutline = true
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                 background = android.graphics.drawable.GradientDrawable().apply {
                                     cornerRadius = 14 * density
                                     setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
@@ -21365,10 +22013,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
                             }
-                            val thumbCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                radius = 10 * density
-                                cardElevation = 0f
-                                setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            val thumbCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                clipToOutline = true
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 10 * density
+                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                }
                                 layoutParams = LinearLayout.LayoutParams((46 * density).toInt(), (46 * density).toInt())
                                 isClickable = true
                                 isFocusable = true
@@ -21408,8 +22058,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 })
                             }
                             inner.addView(tCol)
-                            card.addView(inner)
-                            compRow.addView(card)
+                            compRow.addView(inner)
                         }
                         mediaRowsContainer.addView(compRow)
                         return
@@ -21448,7 +22097,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
-                        }
+                        }.also { attachHorizontalTouchGuard(it) }
                         val hRow = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                         }
@@ -21596,10 +22245,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                            radius = 20 * density
-                            cardElevation = 0f
-                            setCardBackgroundColor(Color.TRANSPARENT)
+                        val cardFrame = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = if (isSingleHero) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                            gravity = if (isSingleHero) Gravity.CENTER_VERTICAL else Gravity.TOP
+                            setPadding(0, 0, 0, 0)
+                            clipToOutline = true
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 20 * density
+                                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#111A29"))
+                                setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#202A3C"))
+                            }
                             layoutParams = if (isSingleHero) {
                                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                     bottomMargin = (4 * density).toInt()
@@ -21613,17 +22268,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             isFocusable = true
                             setOnClickListener { openSpotlightDetail() }
                         }
-                        val cardFrame = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = if (isSingleHero) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                            gravity = if (isSingleHero) Gravity.CENTER_VERTICAL else Gravity.TOP
-                            setPadding(0, 0, 0, 0)
-                            clipToOutline = true
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 20 * density
-                                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#111A29"))
-                                setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#202A3C"))
-                            }
-                        }
 
                         if (item.bmp != null) {
                             val artW = when {
@@ -21636,10 +22280,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 modalKind in setOf("video", "news", "social", "web") -> 124f
                                 else -> 164f
                             }
-                            val posterCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                radius = 0f
-                                cardElevation = 0f
-                                setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                            val posterCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
                                 layoutParams = if (isSingleHero) {
                                     LinearLayout.LayoutParams((artW * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
                                 } else {
@@ -21860,14 +22502,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         detailsCol.addView(footerBar)
 
                         cardFrame.addView(detailsCol)
-                        card.addView(cardFrame)
-                        targetRowHolder.addView(card)
+                        targetRowHolder.addView(cardFrame)
                     }
                     rebalanceVisualSlots()
-                    if (mediaRowsContainer.visibility == View.VISIBLE) {
-                        mediaRowsContainer.alpha = 0f
-                        mediaRowsContainer.animate().alpha(1f).setDuration(180L).start()
-                    }
                 }
 
                 suspend fun fetchPlatformDiscoveryItems(): Triple<String, List<MediaRowItem>, String> {
@@ -22048,7 +22685,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                             }
                                         }
-                                        val timeLabel = src.timestamp.trim().take(18)
+                                        val timeLabel = formatShortSourceDate(src.timestamp)
                                         val sub = if (timeLabel.isNotBlank()) "$pub · $timeLabel" else pub
                                         val cleanHeadline = src.title.replace(Regex("""\s*[-–|]\s*${Regex.escape(pub)}\s*$""", RegexOption.IGNORE_CASE), "").trim()
                                         MediaRowItem(cleanHeadline.ifBlank { pub }, sub, bmp, "", src.url, "", src.snippet.take(140), dom)
@@ -22791,10 +23428,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isNewsCtaEligible = Regex("""\b(news|breaking|headlines?|daily\s+updates?|latest\s+updates?|current\s+events?|politics|world\s+news|today'?s?\s+news|in\s+usa|in\s+india|mostly\s+politics)\b""")
                     .containsMatchIn(qMetaLower)
                 if (isNewsCtaEligible) {
-                    val ondwaveNewsCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 12 * density
-                        cardElevation = 0f
-                        setCardBackgroundColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121722"))
+                    val ondwaveNewsCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        clipToOutline = true
+                        setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 12 * density
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121722"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                        }
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -22809,11 +23452,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             sheetDialog.dismiss()
                             addNewTab("file:///android_asset/fokk_start.html?action=news", isPrivate = activeTab?.isPrivate == true)
                         }
-                    }
-                    val newsInner = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
                     }
                     val newsIcon = ImageView(this@MediaHubActivity).apply {
                         setImageResource(R.drawable.ic_world)
@@ -22850,10 +23488,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
                         )
                     }
-                    newsInner.addView(newsIcon)
-                    newsInner.addView(newsTextCol)
-                    newsInner.addView(openPill)
-                    ondwaveNewsCard.addView(newsInner)
+                    ondwaveNewsCard.addView(newsIcon)
+                    ondwaveNewsCard.addView(newsTextCol)
+                    ondwaveNewsCard.addView(openPill)
                     container.addView(ondwaveNewsCard)
                 }
 
@@ -22886,7 +23523,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (4 * density).toInt() }
                     isHorizontalScrollBarEnabled = false
                     overScrollMode = View.OVER_SCROLL_NEVER
-                }
+                }.also { attachHorizontalTouchGuard(it) }
 
                 val sourcesRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -22961,16 +23598,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }.start()
                     }
                     val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
-                    val shortDate = s.timestamp.trim().let { ts ->
-                        when {
-                            ts.isBlank() -> ""
-                            Regex("""^\d+[mhd]\s+ago$""", RegexOption.IGNORE_CASE).matches(ts) || ts.equals("today", true) -> ts
-                            Regex("""\b\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b""", RegexOption.IGNORE_CASE).containsMatchIn(ts) ->
-                                Regex("""\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))\b""", RegexOption.IGNORE_CASE).find(ts)?.groupValues?.get(1).orEmpty()
-                            Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(ts) -> ts.take(10)
-                            else -> ""
-                        }
-                    }
+                    val shortDate = formatShortSourceDate(s.timestamp)
                     val pillTv = TextView(this@MediaHubActivity).apply {
                         text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
                         setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
@@ -23013,6 +23641,95 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
+                val stoppedStatusRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (2 * density).toInt()
+                        bottomMargin = (6 * density).toInt()
+                    }
+                }
+                val stoppedStatusBadge = TextView(this@MediaHubActivity).apply {
+                    text = "Paused · Partial response"
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (isLight) "#B45309" else "#FBBF24"))
+                    setPadding((9 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(Color.parseColor(if (isLight) "#FEF3C7" else "#231C0F"))
+                        setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#FCD34D" else "#4E3C16"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (8 * density).toInt() }
+                }
+                stoppedStatusRow.addView(stoppedStatusBadge)
+                if (!onResumeFullText.isNullOrBlank()) {
+                    stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Resume"
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#102033"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { marginEnd = (8 * density).toInt() }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            turnRecordMap[container]?.let { prev ->
+                                turnRecordMap[container] = prev.copy(answer = onResumeFullText)
+                                syncChatHistoryFromUi()
+                            }
+                            renderChatAnswerCard(
+                                container = container,
+                                question = question,
+                                answer = onResumeFullText,
+                                pageSourceHost = pageSourceHost,
+                                pageSourceUrl = pageSourceUrl,
+                                searchSources = searchSources,
+                                followUps = followUps,
+                                animate = false,
+                                anchorToQuestionTop = false,
+                                isStoppedPartial = false,
+                                onRetryTurn = onRetryTurn
+                            )
+                        }
+                    })
+                }
+                if (onRetryTurn != null) {
+                    stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Retry"
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                        background = ContextCompat.getDrawable(
+                            this@MediaHubActivity,
+                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { onRetryTurn.invoke() }
+                    })
+                }
+                if (isStoppedPartial) {
+                    stoppedStatusRow.visibility = View.VISIBLE
+                }
+
+                container.addView(stoppedStatusRow)
                 container.addView(sourcesContainer)
                 container.addView(followUpsContainer)
 
@@ -23069,7 +23786,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // 6. Smooth Non-Intrusive Text Reveal (instant when restoring saved chat turns)
+                // 6. Smooth Non-Intrusive Text Reveal (keeps viewport anchored with the question + supports Pause/Stop)
                 val words = cleanAnswerText.split(" ")
                 if (!animate || words.size <= 8) {
                     isRevealDone = true
@@ -23077,15 +23794,61 @@ open class MediaHubActivity : AppCompatActivity() {
                     actionRow.visibility = View.VISIBLE
                     if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                     if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
-                    if (animate) scrollToAnswerStart()
+                    if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                 } else {
+                    isAiGenerating = true
+                    updateComposerSendButton()
+                    stoppedStatusBadge.text = "Pause generation"
+                    stoppedStatusBadge.setTextColor(Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                    stoppedStatusBadge.background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
+                        setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D"))
+                    }
+                    stoppedStatusRow.visibility = View.VISIBLE
                     var currentWordIndex = 0
                     val streamedBuilder = StringBuilder()
                     val streamStep = maxOf(6, words.size / 10)
                     val streamHandler = Handler(Looper.getMainLooper())
                     lateinit var streamRunnable: Runnable
+                    fun stopReveal(finalizePartialUi: Boolean) {
+                        streamHandler.removeCallbacks(streamRunnable)
+                        isAiGenerating = false
+                        onStopCurrentGeneration = null
+                        onCancelGenerationQuietly = null
+                        updateComposerSendButton()
+                        if (finalizePartialUi && sheetDialog.isShowing && container.parent != null) {
+                            val partialRevealed = streamedBuilder.toString().trim()
+                                .ifBlank { words.take(maxOf(1, currentWordIndex)).joinToString(" ") }
+                            turnRecordMap[container]?.let { prev ->
+                                turnRecordMap[container] = prev.copy(answer = partialRevealed)
+                                syncChatHistoryFromUi()
+                            }
+                            renderChatAnswerCard(
+                                container = container,
+                                question = question,
+                                answer = partialRevealed,
+                                pageSourceHost = pageSourceHost,
+                                pageSourceUrl = pageSourceUrl,
+                                searchSources = searchSources,
+                                followUps = followUps,
+                                animate = false,
+                                anchorToQuestionTop = false,
+                                isStoppedPartial = true,
+                                onRetryTurn = onRetryTurn,
+                                onResumeFullText = cleanAnswerText
+                            )
+                        }
+                    }
+                    stoppedStatusBadge.setOnClickListener { stopReveal(true) }
+                    onStopCurrentGeneration = { stopReveal(true) }
+                    onCancelGenerationQuietly = { stopReveal(false) }
+
                     streamRunnable = Runnable {
-                        if (!sheetDialog.isShowing) return@Runnable
+                        if (!sheetDialog.isShowing || container.parent == null) {
+                            stopReveal(false)
+                            return@Runnable
+                        }
                         val nextWordIndex = minOf(currentWordIndex + streamStep, words.size)
                         for (w in currentWordIndex until nextWordIndex) {
                             if (streamedBuilder.isNotEmpty()) streamedBuilder.append(" ")
@@ -23096,21 +23859,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         aTv.text = formatMarkdownToSpanned(streamedBuilder.toString())
 
                         if (!isDone) {
-                            scrollChatToBottomIfNearEnd(smooth = false)
                             streamHandler.postDelayed(streamRunnable, 42L)
                         } else {
+                            isAiGenerating = false
+                            onStopCurrentGeneration = null
+                            onCancelGenerationQuietly = null
+                            updateComposerSendButton()
+                            stoppedStatusRow.visibility = View.GONE
                             isRevealDone = true
                             applyFinalInteractiveAnswerFn?.invoke()
                             actionRow.visibility = View.VISIBLE
                             if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
                             if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
-                            scrollToAnswerStart()
+                            if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                         }
                     }
                     activeStreamHandlers.add(Pair(streamHandler, streamRunnable))
+                    if (anchorToQuestionTop) scrollToTurnTop(container, smooth = false)
                     streamHandler.post(streamRunnable)
                 }
             }
+
+            var onEditQuestionTurn: ((View, String) -> Unit)? = null
 
             fun buildUserTurnContainer(
                 queryText: String,
@@ -23136,10 +23906,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 if (attachedBmp != null) {
-                    val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 10 * density
-                        cardElevation = 0f
-                        setCardBackgroundColor(Color.TRANSPARENT)
+                    val card = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                        clipToOutline = true
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 10 * density
+                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0F172A"))
+                        }
                         layoutParams = LinearLayout.LayoutParams((128 * density).toInt(), (86 * density).toInt()).apply {
                             bottomMargin = (6 * density).toInt()
                             gravity = Gravity.END
@@ -23189,6 +23961,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                     setPadding((14 * density).toInt(), (9 * density).toInt(), (14 * density).toInt(), (9 * density).toInt())
                     maxWidth = (resources.displayMetrics.widthPixels * 0.76f).toInt()
+                    isLongClickable = true
+                    setOnLongClickListener { view ->
+                        try {
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        } catch (_: Exception) {}
+                        onEditQuestionTurn?.invoke(turnContainer, queryText)
+                        true
+                    }
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -23200,6 +23980,93 @@ open class MediaHubActivity : AppCompatActivity() {
                 qRow.addView(qPill)
                 turnContainer.addView(qRow)
                 return turnContainer
+            }
+
+            fun truncateTurnsFromView(startTurnView: View) {
+                val responsesBox = sheetBinding.layoutAiChatResponses
+                val idx = responsesBox.indexOfChild(startTurnView)
+                if (idx >= 0) {
+                    for (i in responsesBox.childCount - 1 downTo idx) {
+                        val child = responsesBox.getChildAt(i)
+                        turnRecordMap.remove(child)
+                        responsesBox.removeViewAt(i)
+                    }
+                    syncChatHistoryFromUi()
+                }
+            }
+
+            onEditQuestionTurn = { targetTurnView, existingQuery ->
+                val dialogBg = Color.parseColor(if (isLight) "#FFFFFF" else "#0F172A")
+                val dialogStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#243247")
+                val inputField = android.widget.EditText(this@MediaHubActivity).apply {
+                    setText(existingQuery)
+                    setSelection(existingQuery.length)
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                    setHintTextColor(Color.parseColor("#64748B"))
+                    textSize = 14.5f
+                    maxLines = 6
+                    minLines = 2
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                        android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                        android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 14 * density
+                        setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0B111E"))
+                        setStroke((1 * density).toInt().coerceAtLeast(1), dialogStroke)
+                    }
+                }
+                val wrap = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding((18 * density).toInt(), (8 * density).toInt(), (18 * density).toInt(), (4 * density).toInt())
+                    addView(TextView(this@MediaHubActivity).apply {
+                        text = "Updating this question will regenerate from this point."
+                        textSize = 12f
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        setPadding(0, 0, 0, (10 * density).toInt())
+                    })
+                    addView(inputField)
+                }
+                val dialogTitleView = TextView(this@MediaHubActivity).apply {
+                    text = "Edit Question"
+                    textSize = 18f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                    setPadding((22 * density).toInt(), (18 * density).toInt(), (22 * density).toInt(), (4 * density).toInt())
+                }
+                val editDialog = androidx.appcompat.app.AlertDialog.Builder(this@MediaHubActivity)
+                    .setCustomTitle(dialogTitleView)
+                    .setView(wrap)
+                    .setPositiveButton("Save & Ask") { _, _ ->
+                        val updated = inputField.text?.toString()?.trim().orEmpty()
+                        if (updated.isNotBlank()) {
+                            onCancelGenerationQuietly?.invoke()
+                            truncateTurnsFromView(targetTurnView)
+                            askAiQuestionFunc?.invoke(updated)
+                        }
+                    }
+                    .setNeutralButton("Copy") { _, _ ->
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Oryn AI Question", existingQuery))
+                        Toast.makeText(this@MediaHubActivity, "Question copied", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .create()
+                editDialog.setOnShowListener {
+                    editDialog.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 20 * density
+                        setColor(dialogBg)
+                        setStroke((1 * density).toInt().coerceAtLeast(1), dialogStroke)
+                    })
+                    editDialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                        ?.setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                    editDialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+                        ?.setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                    editDialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)
+                        ?.setTextColor(Color.parseColor(if (isLight) "#64748B" else "#CBD5E1"))
+                    inputField.requestFocus()
+                }
+                editDialog.show()
             }
 
             fun executeAiQuestion(
@@ -23220,6 +24087,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     return
                 }
 
+                onCancelGenerationQuietly?.invoke()
+
+                val requestControl = com.adshield.app.engine.AiRequestControl()
+                activeRequestControl = requestControl
+                isAiGenerating = true
+                updateComposerSendButton()
+                val turnFinalized = java.util.concurrent.atomic.AtomicBoolean(false)
+                var latestStreamText = ""
+
                 val turnContainer = buildUserTurnContainer(
                     queryText = cleanQuery,
                     attachedBmp = attachedBmp,
@@ -23227,7 +24103,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     attachmentLabel = attachedLabel ?: "Attached Image"
                 ).apply { tag = cleanQuery.trim() }
 
-                // Premium animated thinking indicator (breathing emblem + 3-bar phase wave + status sweep)
+                val retryCurrentTurn: () -> Unit = {
+                    onCancelGenerationQuietly?.invoke()
+                    truncateTurnsFromView(turnContainer)
+                    askAiQuestionFunc?.invoke(cleanQuery)
+                }
+
+                // Premium animated thinking indicator + instant Pause/Stop button
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -23278,6 +24160,26 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 statusPill.addView(statusDot)
                 statusPill.addView(thinkingTv)
+
+                val stopThinkingPill = TextView(this@MediaHubActivity).apply {
+                    text = "Stop"
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                    setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
+                        setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D"))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = (8 * density).toInt() }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onStopCurrentGeneration?.invoke() }
+                }
 
                 val pulseAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
                     thinkingLogo,
@@ -23364,18 +24266,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 thinkingRow.addView(thinkingLogo)
                 thinkingRow.addView(statusPill)
+                thinkingRow.addView(stopThinkingPill)
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
 
-                userScrolledUpDuringStream = false
-                sheetBinding.scrollAiChatResponses.post {
-                    val child = sheetBinding.scrollAiChatResponses.getChildAt(0)
-                    if (child != null) {
-                        isAiProgrammaticScroll = true
-                        sheetBinding.scrollAiChatResponses.smoothScrollTo(0, maxOf(0, child.bottom - sheetBinding.scrollAiChatResponses.height))
-                        sheetBinding.scrollAiChatResponses.post { isAiProgrammaticScroll = false }
-                    }
-                }
+                userTouchedScrollDuringTurn = false
+                scrollToTurnTop(turnContainer, smooth = true, force = true)
 
                 // General, structural page-referential intent routing (non-hardcoded)
                 val isEpochDiagnosticUrl = activeUrl.startsWith("epoch://pulse") || activeUrl.startsWith("epoch://diff") || activeUrl.startsWith("epoch://monitor")
@@ -24229,71 +25125,211 @@ open class MediaHubActivity : AppCompatActivity() {
                     var hasReceivedStreamChunk = false
                     var lastStreamUiUpdateMs = 0L
                     var liveStreamTv: TextView? = null
-                    val (answer, followUps) = if (clarificationAnswer.isNotBlank()) {
+                    var latestSearchSources: List<BrowserSearchResult> = emptyList()
+
+                    fun finishAsStoppedOnMain() {
+                        stopThinkingUi()
+                        isAiGenerating = false
+                        activeRequestControl = null
+                        onStopCurrentGeneration = null
+                        onCancelGenerationQuietly = null
+                        updateComposerSendButton()
+                        if (!sheetDialog.isShowing || turnContainer.parent == null) return
+                        val partialSnap = latestStreamText.trim()
+                        if (partialSnap.isNotBlank()) {
+                            val stoppedTurn = AiChatTurn(
+                                question = cleanQuery,
+                                answer = partialSnap,
+                                sources = latestSearchSources,
+                                followUps = emptyList(),
+                                pageSourceHost = sourceHost,
+                                pageSourceUrl = activeUrl,
+                                attachedImagePath = savedAttachmentPath
+                            )
+                            turnRecordMap[turnContainer] = stoppedTurn
+                            syncChatHistoryFromUi()
+                            renderChatAnswerCard(
+                                container = turnContainer,
+                                question = cleanQuery,
+                                answer = partialSnap,
+                                pageSourceHost = sourceHost,
+                                pageSourceUrl = activeUrl,
+                                searchSources = latestSearchSources,
+                                followUps = emptyList(),
+                                animate = false,
+                                anchorToQuestionTop = true,
+                                isStoppedPartial = true,
+                                onRetryTurn = retryCurrentTurn
+                            )
+                        } else {
+                            while (turnContainer.childCount > 1) {
+                                turnContainer.removeViewAt(turnContainer.childCount - 1)
+                            }
+                            val stoppedRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(0, (4 * density).toInt(), 0, (6 * density).toInt())
+                            }
+                            stoppedRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Generation stopped"
+                                textSize = 12f
+                                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (10 * density).toInt() }
+                            })
+                            stoppedRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Retry"
+                                textSize = 11.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                                background = ContextCompat.getDrawable(
+                                    this@MediaHubActivity,
+                                    if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                                )
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (6 * density).toInt() }
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener { retryCurrentTurn() }
+                            })
+                            stoppedRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Edit"
+                                textSize = 11.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                                background = ContextCompat.getDrawable(
+                                    this@MediaHubActivity,
+                                    if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                                )
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener { onEditQuestionTurn?.invoke(turnContainer, cleanQuery) }
+                            })
+                            turnContainer.addView(stoppedRow)
+                        }
+                    }
+
+                    onStopCurrentGeneration = {
+                        if (turnFinalized.compareAndSet(false, true)) {
+                            requestControl.cancel()
+                            runOnUiThread { finishAsStoppedOnMain() }
+                        }
+                    }
+                    onCancelGenerationQuietly = {
+                        if (turnFinalized.compareAndSet(false, true)) {
+                            requestControl.cancel()
+                            stopThinkingUi()
+                            isAiGenerating = false
+                            activeRequestControl = null
+                            onStopCurrentGeneration = null
+                            onCancelGenerationQuietly = null
+                            updateComposerSendButton()
+                        }
+                    }
+
+                    val (answer, followUps) = if (requestControl.isCancelled) {
+                        Pair("", emptyList())
+                    } else if (clarificationAnswer.isNotBlank()) {
                         Pair(clarificationAnswer, emptyList())
-                    } else FokkAiEngine.queryInteractiveResearch(
-                        context = this@MediaHubActivity,
-                        userQuery = cleanQuery,
-                        pageTitle = if (attachPage) title else "",
-                        pageHost = if (attachPage) sourceHost else "",
-                        pageContext = effectivePageContext,
-                        externalSources = sources,
-                        pageAuthor = if (attachPage) pageAuthor else "",
-                        pagePublished = if (attachPage) pagePublished else "",
-                        pageUrl = if (attachPage) activeUrl else "",
-                        conversationHistory = historySnapshot,
-                        attachedImageBase64 = base64Img,
-                        epochMemoryContext = epochMemoryContext,
-                        onPartialText = { partial ->
-                            val nowMs = System.currentTimeMillis()
-                            if (nowMs - lastStreamUiUpdateMs >= 65L) {
-                                lastStreamUiUpdateMs = nowMs
-                                runOnUiThread {
-                                    if (!sheetDialog.isShowing) return@runOnUiThread
-                                    if (!hasReceivedStreamChunk) {
-                                        hasReceivedStreamChunk = true
-                                        stopThinkingUi()
-                                        while (turnContainer.childCount > 1) {
-                                            turnContainer.removeViewAt(turnContainer.childCount - 1)
-                                        }
-                                        val streamLogo = ImageView(this@MediaHubActivity).apply {
-                                            val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
-                                            setImageResource(currentAiLogo)
-                                            imageTintList = null
-                                            layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
-                                                bottomMargin = (6 * density).toInt()
+                    } else {
+                        latestSearchSources = searchSources
+                        FokkAiEngine.queryInteractiveResearch(
+                            context = this@MediaHubActivity,
+                            userQuery = cleanQuery,
+                            pageTitle = if (attachPage) title else "",
+                            pageHost = if (attachPage) sourceHost else "",
+                            pageContext = effectivePageContext,
+                            externalSources = sources,
+                            pageAuthor = if (attachPage) pageAuthor else "",
+                            pagePublished = if (attachPage) pagePublished else "",
+                            pageUrl = if (attachPage) activeUrl else "",
+                            conversationHistory = historySnapshot,
+                            attachedImageBase64 = base64Img,
+                            epochMemoryContext = epochMemoryContext,
+                            requestControl = requestControl,
+                            onPartialText = { partial ->
+                                latestStreamText = partial
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastStreamUiUpdateMs >= 65L && !requestControl.isCancelled) {
+                                    lastStreamUiUpdateMs = nowMs
+                                    runOnUiThread {
+                                        if (!sheetDialog.isShowing || requestControl.isCancelled || turnFinalized.get()) return@runOnUiThread
+                                        if (!hasReceivedStreamChunk) {
+                                            hasReceivedStreamChunk = true
+                                            stopThinkingUi()
+                                            while (turnContainer.childCount > 1) {
+                                                turnContainer.removeViewAt(turnContainer.childCount - 1)
                                             }
-                                            scaleType = ImageView.ScaleType.FIT_CENTER
+                                            val streamLogo = ImageView(this@MediaHubActivity).apply {
+                                                val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
+                                                setImageResource(currentAiLogo)
+                                                imageTintList = null
+                                                layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
+                                                    bottomMargin = (6 * density).toInt()
+                                                }
+                                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                            }
+                                            val tv = TextView(this@MediaHubActivity).apply {
+                                                setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
+                                                textSize = 14.5f
+                                                setLineSpacing(6 * density, 1.0f)
+                                            }
+                                            val streamPauseRow = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                gravity = Gravity.CENTER_VERTICAL
+                                                setPadding(0, (6 * density).toInt(), 0, (4 * density).toInt())
+                                                addView(TextView(this@MediaHubActivity).apply {
+                                                    text = "Pause generating"
+                                                    textSize = 11f
+                                                    setTypeface(null, Typeface.BOLD)
+                                                    setTextColor(Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                                                    setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                                        cornerRadius = 999f
+                                                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
+                                                        setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D"))
+                                                    }
+                                                    isClickable = true
+                                                    isFocusable = true
+                                                    setOnClickListener { onStopCurrentGeneration?.invoke() }
+                                                })
+                                            }
+                                            turnContainer.addView(streamLogo)
+                                            turnContainer.addView(tv)
+                                            turnContainer.addView(streamPauseRow)
+                                            liveStreamTv = tv
+                                            scrollToTurnTop(turnContainer, smooth = true)
                                         }
-                                        val tv = TextView(this@MediaHubActivity).apply {
-                                            setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
-                                            textSize = 14.5f
-                                            setLineSpacing(6 * density, 1.0f)
-                                        }
-                                        turnContainer.addView(streamLogo)
-                                        turnContainer.addView(tv)
-                                        liveStreamTv = tv
+                                        liveStreamTv?.text = formatMarkdownToSpanned(partial)
                                     }
-                                    liveStreamTv?.text = formatMarkdownToSpanned(partial)
-                                    scrollChatToBottomIfNearEnd(smooth = false)
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
 
+                    if (!turnFinalized.compareAndSet(false, true)) {
+                        return@launch
+                    }
+
+                    val turnRecord = AiChatTurn(
+                        question = cleanQuery,
+                        answer = answer,
+                        sources = searchSources,
+                        followUps = followUps,
+                        pageSourceHost = sourceHost,
+                        pageSourceUrl = activeUrl,
+                        attachedImagePath = savedAttachmentPath
+                    )
+                    turnRecordMap[turnContainer] = turnRecord
                     chatHistory.add(Pair(cleanQuery, answer))
                     chatSession.pageContext = pageCtx
-                    chatSession.turns.add(
-                        AiChatTurn(
-                            question = cleanQuery,
-                            answer = answer,
-                            sources = searchSources,
-                            followUps = followUps,
-                            pageSourceHost = sourceHost,
-                            pageSourceUrl = activeUrl,
-                            attachedImagePath = savedAttachmentPath
-                        )
-                    )
+                    chatSession.turns.add(turnRecord)
                     persistAiChatSessions()
                     val chatSnapshotJson = runCatching {
                         JSONObject(persistedSummaryJson).apply {
@@ -24337,7 +25373,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
 
                     withContext(Dispatchers.Main) {
-                        if (sheetDialog.isShowing) {
+                        isAiGenerating = false
+                        activeRequestControl = null
+                        onStopCurrentGeneration = null
+                        onCancelGenerationQuietly = null
+                        updateComposerSendButton()
+                        if (sheetDialog.isShowing && turnContainer.parent != null) {
                             renderChatAnswerCard(
                                 container = turnContainer,
                                 question = cleanQuery,
@@ -24346,7 +25387,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 pageSourceUrl = activeUrl,
                                 searchSources = searchSources,
                                 followUps = followUps,
-                                animate = !hasReceivedStreamChunk
+                                animate = !hasReceivedStreamChunk,
+                                anchorToQuestionTop = true,
+                                onRetryTurn = retryCurrentTurn
                             )
                         }
                     }
@@ -24432,8 +25475,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Thin bar that keeps the current question visible on long answers
+            // Thin bar that keeps the current question visible on long answers (+ respects manual touch scroll)
             val stickyQuestionBar = sheetBinding.textAiStickyQuestion
+            var lastStickyMatchedTurnTop = 0
+            stickyQuestionBar.setOnClickListener {
+                val sv = sheetBinding.scrollAiChatResponses
+                isAiProgrammaticScroll = true
+                sv.smoothScrollTo(0, (lastStickyMatchedTurnTop - (6 * density).toInt()).coerceAtLeast(0))
+                sv.postDelayed({ isAiProgrammaticScroll = false }, 420L)
+            }
+            @Suppress("ClickableViewAccessibility")
+            sheetBinding.scrollAiChatResponses.setOnTouchListener { _, ev ->
+                if (!isAiProgrammaticScroll && (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE)) {
+                    userTouchedScrollDuringTurn = true
+                }
+                false
+            }
             sheetBinding.scrollAiChatResponses.setOnScrollChangeListener(
                 object : androidx.core.widget.NestedScrollView.OnScrollChangeListener {
                     override fun onScrollChange(
@@ -24465,6 +25522,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 matchedQuestion = tagQ
                             }
                         }
+                        lastStickyMatchedTurnTop = matchedTurnTop
                         val q = if (matchedQuestion.isNotBlank()) {
                             matchedQuestion
                         } else if (responsesBox.childCount <= 1) {
@@ -24475,9 +25533,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (stickyQuestionBar.text?.toString() != q) stickyQuestionBar.text = q
                             if (stickyQuestionBar.visibility != View.VISIBLE) {
                                 stickyQuestionBar.animate().cancel()
-                                stickyQuestionBar.alpha = 0f
+                                stickyQuestionBar.alpha = 1f
                                 stickyQuestionBar.visibility = View.VISIBLE
-                                stickyQuestionBar.animate().alpha(1f).setDuration(150).start()
                             }
                         } else if (stickyQuestionBar.visibility == View.VISIBLE) {
                             stickyQuestionBar.animate().cancel()
@@ -24488,8 +25545,10 @@ open class MediaHubActivity : AppCompatActivity() {
             )
 
             sheetBinding.btnAiNewChat.setOnClickListener {
+                onCancelGenerationQuietly?.invoke()
                 activeStreamHandlers.forEach { (h, r) -> h.removeCallbacks(r) }
                 activeStreamHandlers.clear()
+                turnRecordMap.clear()
                 chatHistory.clear()
                 chatSession.turns.clear()
                 currentChatHistoryKey = "chat_${System.currentTimeMillis()}"
@@ -24509,13 +25568,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 Toast.makeText(this@MediaHubActivity, "Started new chat", Toast.LENGTH_SHORT).show()
             }
 
-            // Restore persisted Ask AI conversation turns for this page/session (seamless return after clicking sources!)
+            // Restore persisted Ask AI conversation turns and anchor at the last question
             if (chatSession.turns.isNotEmpty()) {
                 chatSession.shownImageUrls.clear()
                 chatSession.shownVideoKeys.clear()
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
                 sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
                 sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
+                var lastRestoredTurnBox: LinearLayout? = null
                 chatSession.turns.forEach { savedTurn ->
                     chatHistory.add(Pair(savedTurn.question, savedTurn.answer))
                     val savedBmp = if (savedTurn.attachedImagePath.isNotBlank()) {
@@ -24529,6 +25589,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         attachedBmp = savedBmp,
                         attachmentLabel = "Attached Image"
                     ).apply { tag = savedTurn.question.trim() }
+                    turnRecordMap[turnBox] = savedTurn
                     sheetBinding.layoutAiChatResponses.addView(turnBox)
                     renderChatAnswerCard(
                         container = turnBox,
@@ -24538,18 +25599,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         pageSourceUrl = activeUrl,
                         searchSources = savedTurn.sources,
                         followUps = savedTurn.followUps,
-                        animate = false
+                        animate = false,
+                        anchorToQuestionTop = false,
+                        onRetryTurn = {
+                            onCancelGenerationQuietly?.invoke()
+                            truncateTurnsFromView(turnBox)
+                            askAiQuestionFunc?.invoke(savedTurn.question)
+                        }
                     )
+                    lastRestoredTurnBox = turnBox
                 }
-                sheetBinding.scrollAiChatResponses.post {
-                    val child = sheetBinding.scrollAiChatResponses.getChildAt(0)
-                    if (child != null) sheetBinding.scrollAiChatResponses.scrollTo(0, child.bottom)
+                lastRestoredTurnBox?.let { lastTurn ->
+                    scrollToTurnTop(lastTurn, smooth = false, force = true)
                 }
             }
 
             sheetBinding.btnSendAiQuestion.setOnClickListener {
-                val q = sheetBinding.editAiUserQuestion.text?.toString()?.trim().orEmpty()
-                if (q.isNotEmpty()) askAiQuestion(q)
+                if (isAiGenerating) {
+                    onStopCurrentGeneration?.invoke()
+                } else {
+                    val q = sheetBinding.editAiUserQuestion.text?.toString()?.trim().orEmpty()
+                    if (q.isNotEmpty()) askAiQuestion(q)
+                }
             }
 
             sheetBinding.btnAiVoiceInput.setOnClickListener {
@@ -25607,7 +26678,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (isBold) Typeface.BOLD else Typeface.NORMAL
                 )
                 setLineSpacing(2.4f * density, 1.15f)
-                setTextIsSelectable(true)
+                isFocusable = false
+                isFocusableInTouchMode = false
                 movementMethod = LinkMovementMethod.getInstance()
                 highlightColor = Color.TRANSPARENT
             }
@@ -25817,7 +26889,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
                 val codeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                     isHorizontalScrollBarEnabled = false
-                }
+                }.also { attachHorizontalTouchGuard(it) }
                 codeScroll.addView(TextView(this@MediaHubActivity).apply {
                     text = codeText
                     textSize = 12.5f
@@ -28531,6 +29603,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
             extractAndApplyMediaArtwork(host, artworkUrl)
+            ensureSyncedLyricsLoaded()
             syncHaloAmbientUi()
         } else if (!pausedByAudioFocusLoss) {
             syncHaloAmbientUi()

@@ -4,12 +4,12 @@ setlocal enabledelayedexpansion
 set "SCRIPT_DIR=%~dp0"
 set "DESKTOP_DIR=%SCRIPT_DIR%desktop"
 
-title FokkNox Desktop Browser v3.2.6 (Fokk AI Reality Engine ^& Multi-Source Intelligence)
+title ondwave Desktop Browser v3.2.25 (Fokk AI Reality Engine ^& Multi-Source Intelligence)
 
 echo ========================================================
-echo            FOKKNOX DESKTOP BROWSER v3.2.6
+echo            ondwave DESKTOP BROWSER v3.2.25
 echo       Fast, Zero-Ad, Privacy Desktop Browser
-echo    [Live Dev/Runner: Synced with Release v3.2.6]
+echo    [Live Dev/Runner: Synced with Release v3.2.25]
 echo    [Fokk AI Anti-Hallucination ^& Web Intelligence]
 echo ========================================================
 echo.

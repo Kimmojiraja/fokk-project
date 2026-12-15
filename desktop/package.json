@@ -1,8 +1,8 @@
 {
   "name": "fokk-browser",
-  "productName": "Fokk Browser",
-  "version": "1.3.3",
-  "description": "Fokk Shield Browser - Ultra-fast, zero-ad privacy browser for Desktop",
+  "productName": "ondwave",
+  "version": "3.2.25",
+  "description": "ondwave Desktop Browser - fast, private, zero-ad browsing with Halo, Epoch and Oryn AI",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
@@ -25,7 +25,7 @@
   "license": "MIT",
   "build": {
     "appId": "com.adshield.fokk",
-    "productName": "FokkNox Browser",
+    "productName": "ondwave",
     "publish": {
       "provider": "github",
       "owner": "fokk-labs",

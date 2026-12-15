@@ -292,4 +292,60 @@ class FokkAiQualityTest {
         val artPalette = FokkHaloEngine.extractPaletteFromArtworkPixels(artPixels, 16, 16)
         assertTrue(((artPalette.accent ushr 16) and 0xFF) > 60 && (artPalette.accent and 0xFF) > 120)
     }
+
+    @Test
+    fun `FokkHaloEngine parses LRC and YouTube timedtext lyrics and resolves active lyric progress`() {
+        val sampleLrc = """
+            [ar:The Weeknd]
+            [ti:Blinding Lights]
+            [00:13.50]I've been tryna call
+            [00:16.20][01:12.40]I've been on my own for long enough
+            [00:20.00]Maybe you can show me how to love, maybe
+        """.trimIndent()
+        val parsed = FokkHaloEngine.parseLrcLyrics(sampleLrc)
+        assertEquals(4, parsed.size)
+        assertEquals(13_500L, parsed[0].timeMs)
+        assertEquals("I've been tryna call", parsed[0].text)
+        assertEquals(72_400L, parsed[3].timeMs)
+
+        val stateMid = FokkHaloEngine.findActiveLyricState(parsed, positionMs = 17_500L, offsetMs = 0)
+        assertTrue(stateMid != null)
+        assertEquals("I've been on my own for long enough", stateMid!!.currentLine)
+        assertEquals("Maybe you can show me how to love, maybe", stateMid.nextLine)
+        assertTrue(stateMid.lineProgress in 0.25f..0.45f)
+
+        val offsetLead = FokkHaloEngine.findActiveLyricState(parsed, positionMs = 15_950L, offsetMs = 300)
+        assertEquals("I've been on my own for long enough", offsetLead?.currentLine)
+
+        val ytJson = """
+            {"events":[
+              {"tStartMs":1200,"segs":[{"utf8":"[Music]"}]},
+              {"tStartMs":4500,"segs":[{"utf8":"First "},{"utf8":"sung line"}]},
+              {"tStartMs":9000,"segs":[{"utf8":"Second line"}]}
+            ]}
+        """.trimIndent()
+        val ytParsed = FokkHaloEngine.parseYouTubeTimedTextLyrics(ytJson)
+        assertEquals(2, ytParsed.size)
+        assertEquals(4500L, ytParsed[0].timeMs)
+        assertEquals("First sung line", ytParsed[0].text)
+    }
+
+    @Test
+    fun `HaloVisualStyle and AiRequestControl and blocked rumor domains behave deterministically`() {
+        assertEquals(HaloVisualStyle.PULSE_SPECTRUM, HaloVisualStyle.fromId("spectrum_bars"))
+        assertEquals(HaloVisualStyle.AURORA_WASH, HaloVisualStyle.fromId("unknown_style"))
+        assertEquals(HaloLyricMode.COMPACT, HaloLyricMode.fromId("compact"))
+        assertEquals(HaloLyricMode.DUAL_LINE, HaloLyricMode.fromId("unknown"))
+        assertTrue(FokkHaloEngine.CUSTOM_THEMES.size >= 8)
+
+        val ctrl = AiRequestControl()
+        assertFalse(ctrl.isCancelled)
+        ctrl.cancel()
+        assertTrue(ctrl.isCancelled)
+
+        assertTrue(FokkSearchAggregator.isBlockedDomain("www.footballwhispers.com"))
+        assertTrue(FokkSearchAggregator.isBlockedDomain("howpremium.com"))
+        assertTrue(FokkSearchAggregator.isBlockedDomain("kickscore.net"))
+        assertFalse(FokkSearchAggregator.isBlockedDomain("bbc.com"))
+    }
 }

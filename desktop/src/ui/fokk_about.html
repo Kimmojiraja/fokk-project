@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>About Fokk Browser</title>
+<title>About FOKKNOX</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 html,body{background:#090b14;color:#fff;min-height:100vh;overflow-x:hidden}
@@ -76,9 +76,9 @@ html,body{background:#090b14;color:#fff;min-height:100vh;overflow-x:hidden}
     </div>
     <div class="hero-version">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-      Version 1.3.0 Â· Rust Shield Edition Â· Chromium 124
+      Version 3.2.25 Â· Rust Shield Edition Â· Chromium 124
     </div>
-    <h1 class="hero-title">Fokk Browser</h1>
+    <h1 class="hero-title">FOKKNOX</h1>
     <p class="hero-desc">An ultra-fast, zero-compromise desktop web browser engineered for radical privacy, built-in network-level adblocking, canvas cloaking, DNS-over-HTTPS, and distraction-free browsing â€” with zero ads, zero telemetry, and zero tracking.</p>
   </div>
 
@@ -95,7 +95,7 @@ html,body{background:#090b14;color:#fff;min-height:100vh;overflow-x:hidden}
             <span>Fokk Desktop Release</span>
             <span id="updateStatusBadge" style="background:rgba(16,185,129,0.15);color:#10B981;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px;border:1px solid rgba(16,185,129,0.3);">Up to Date</span>
           </div>
-          <div id="updateStatusDesc" style="font-size:12.5px;color:rgba(255,255,255,0.6);">Running version 1.3.0 Â· Live GitHub Release Channel</div>
+          <div id="updateStatusDesc" style="font-size:12.5px;color:rgba(255,255,255,0.6);">Running version 3.2.25 Â· Live GitHub Release Channel</div>
         </div>
       </div>
       <div style="display:flex;gap:10px;align-items:center;">
@@ -303,7 +303,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const data = await fetchRes.json();
           res = {
             success: true,
-            currentVersion: '1.3.0',
+            currentVersion: '3.2.25',
             latestVersion: (data.tag_name || '').replace(/^desktop-v|^v/, ''),
             tag: data.tag_name || '',
             htmlUrl: data.html_url || 'https://github.com/fokk-labs/fokknox/releases'
@@ -311,8 +311,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         if (res && res.success) {
-          const cur = res.currentVersion || '1.3.0';
-          const latest = res.latestVersion || '1.3.0';
+          const cur = res.currentVersion || '3.2.25';
+          const latest = res.latestVersion || '3.2.25';
           const hasUpdate = latest !== cur && latest > cur;
 
           if (hasUpdate) {
@@ -337,7 +337,7 @@ document.addEventListener('DOMContentLoaded', () => {
           badge.style.color = '#10B981';
           badge.style.background = 'rgba(16,185,129,0.15)';
           badge.style.borderColor = 'rgba(16,185,129,0.3)';
-          desc.textContent = `Running stable v1.3.0. Checked against GitHub releases.`;
+          desc.textContent = `Running stable v3.2.25. Checked against GitHub releases.`;
           btnCheckText.textContent = 'Check for Updates';
         }
       } catch (err) {

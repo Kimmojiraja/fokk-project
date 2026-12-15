@@ -7,14 +7,17 @@ import android.media.MediaRecorder
 import android.os.Process
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Local, on-device beat detector for ondwave Halo.
+ * Local, on-device 3-band beat detector for ondwave Halo.
  *
- * Reads short PCM frames from the microphone, finds loud onsets (drum hits, claps,
- * strums) and estimates the tempo from those onsets with [HaloBeatTracker].
+ * Reads short PCM frames from the microphone, extracts Bass/Mid/High Goertzel energies
+ * alongside transient flux, and estimates tempo via [HaloBeatTracker].
  * Audio is only analysed in memory. Nothing is recorded, stored, logged or sent anywhere.
  */
 class HaloMicBeatDetector {
@@ -22,6 +25,19 @@ class HaloMicBeatDetector {
     interface Listener {
         /** Called on a background thread, roughly 20 times a second. */
         fun onMicBeat(level: Float, bpm: Float, confidence: Float, onset: Boolean)
+
+        /** Optional 3-band callback for spectrum & multi-zone edge glow. */
+        fun onMicBeatBands(
+            bass: Float,
+            mid: Float,
+            high: Float,
+            level: Float,
+            bpm: Float,
+            confidence: Float,
+            onset: Boolean
+        ) {
+            onMicBeat(level, bpm, confidence, onset)
+        }
     }
 
     @Volatile
@@ -103,11 +119,30 @@ class HaloMicBeatDetector {
         return null
     }
 
+    private fun goertzelMag(samples: FloatArray, n: Int, targetHz: Float, sampleRate: Int): Float {
+        val omega = (2.0 * PI * targetHz / sampleRate.toDouble())
+        val coeff = (2.0 * cos(omega)).toFloat()
+        var q1 = 0f
+        var q2 = 0f
+        for (i in 0 until n) {
+            val q0 = coeff * q1 - q2 + samples[i]
+            q2 = q1
+            q1 = q0
+        }
+        val power = max(0f, q1 * q1 + q2 * q2 - coeff * q1 * q2)
+        return sqrt(power) / n.toFloat()
+    }
+
     private fun readLoop(record: AudioRecord) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+        val sampleRate = 22050
         val frame = 1024 // about 46 ms at 22 kHz
         val pcm = ShortArray(frame)
-        var envelope = 0f
+        val norm = FloatArray(frame)
+        var bassEnvelope = 0f
+        var bassPeak = 0.08f
+        var midPeak = 0.07f
+        var highPeak = 0.05f
         var lastOnsetMs = 0L
         try {
             record.startRecording()
@@ -121,19 +156,42 @@ class HaloMicBeatDetector {
                 var i = 0
                 while (i < n) {
                     val s = pcm[i] / 32768f
+                    norm[i] = s
                     sum += s * s
                     i++
                 }
                 val rms = sqrt(sum / n)
                 val level = (rms * 5f).coerceIn(0f, 1f)
+
+                val rawBass = (goertzelMag(norm, n, 68f, sampleRate) + goertzelMag(norm, n, 125f, sampleRate)) * 0.5f
+                val rawMid = (goertzelMag(norm, n, 440f, sampleRate) + goertzelMag(norm, n, 1180f, sampleRate)) * 0.5f
+                val rawHigh = (goertzelMag(norm, n, 3600f, sampleRate) + goertzelMag(norm, n, 6800f, sampleRate)) * 0.5f
+
+                bassPeak = max(0.03f, max(rawBass, bassPeak * 0.992f))
+                midPeak = max(0.025f, max(rawMid, midPeak * 0.992f))
+                highPeak = max(0.02f, max(rawHigh, highPeak * 0.992f))
+
+                val bass = if (rms < 0.008f) 0f else (rawBass / bassPeak).coerceIn(0f, 1f)
+                val mid = if (rms < 0.008f) 0f else (rawMid / midPeak).coerceIn(0f, 1f)
+                val high = if (rms < 0.008f) 0f else (rawHigh / highPeak).coerceIn(0f, 1f)
+                val weighted = (bass * 0.62f + mid * 0.28f + high * 0.10f)
+
                 val now = SystemClock.uptimeMillis()
-                val flux = maxOf(0f, rms - envelope)
-                envelope = envelope * 0.80f + rms * 0.20f
-                // A hit needs a real sound in the room: quiet noise must not pulse the glow.
-                val onset = flux > 0.045f && rms > 0.02f && now - lastOnsetMs > 200L
+                val flux = maxOf(0f, weighted - bassEnvelope)
+                bassEnvelope = bassEnvelope * 0.78f + weighted * 0.22f
+                // Quiet room noise stays calm; kick/bass/snare transients punch accurately.
+                val onset = flux > 0.11f && rms > 0.015f && now - lastOnsetMs > 190L
                 if (onset) lastOnsetMs = now
-                tracker.push(min(1f, flux * 8f), now)
-                listener?.onMicBeat(level, tracker.bpm, tracker.confidence, onset)
+                tracker.push(min(1f, flux * 4.5f), now)
+                listener?.onMicBeatBands(
+                    bass = bass,
+                    mid = mid,
+                    high = high,
+                    level = max(level, weighted),
+                    bpm = tracker.bpm,
+                    confidence = tracker.confidence,
+                    onset = onset
+                )
             }
         } catch (_: Throwable) {
             // Fall through to cleanup.

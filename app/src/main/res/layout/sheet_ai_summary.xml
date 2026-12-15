@@ -365,7 +365,9 @@
             android:id="@+id/layoutAiSummarySection"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="#06080D"
             android:clipToPadding="false"
+            android:descendantFocusability="beforeDescendants"
             android:fillViewport="true"
             android:overScrollMode="never"
             android:scrollbars="none">
@@ -929,7 +931,9 @@
             android:id="@+id/layoutAiRealityAuditSection"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="#06080D"
             android:clipToPadding="false"
+            android:descendantFocusability="beforeDescendants"
             android:fillViewport="true"
             android:overScrollMode="never"
             android:scrollbars="none"
@@ -1423,36 +1427,29 @@
             android:id="@+id/layoutAiChatSection"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:background="#06080D"
             android:orientation="vertical"
             android:visibility="gone">
 
-            <!-- Thin bar that shows the current question while the answer is scrolled -->
-            <TextView
-                android:id="@+id/textAiStickyQuestion"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="#0B111C"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingStart="16dp"
-                android:paddingTop="6dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="6dp"
-                android:textColor="#94A3B8"
-                android:textSize="11.5sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-
-            <!-- Scrollable Chat Messages Area -->
-            <androidx.core.widget.NestedScrollView
-                android:id="@+id/scrollAiChatResponses"
+            <!-- Overlay host keeps scrollAiChatResponses dimensions constant when sticky bar toggles -->
+            <FrameLayout
+                android:id="@+id/layoutAiChatScrollHost"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:clipToPadding="false"
-                android:fillViewport="true"
-                android:overScrollMode="never"
-                android:scrollbars="none">
+                android:background="#06080D">
+
+                <!-- Scrollable Chat Messages Area -->
+                <androidx.core.widget.NestedScrollView
+                    android:id="@+id/scrollAiChatResponses"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#06080D"
+                    android:clipToPadding="false"
+                    android:descendantFocusability="beforeDescendants"
+                    android:fillViewport="true"
+                    android:overScrollMode="never"
+                    android:scrollbars="none">
 
                 <LinearLayout
                     android:id="@+id/layoutAiChatContainer"
@@ -1518,6 +1515,28 @@
                         android:orientation="vertical" />
                 </LinearLayout>
             </androidx.core.widget.NestedScrollView>
+
+                <!-- Thin bar overlaid on top while the active question is scrolled off-screen -->
+                <TextView
+                    android:id="@+id/textAiStickyQuestion"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:background="#0B111C"
+                    android:clickable="true"
+                    android:elevation="4dp"
+                    android:ellipsize="end"
+                    android:focusable="false"
+                    android:maxLines="1"
+                    android:paddingStart="16dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="6dp"
+                    android:textColor="#94A3B8"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <!-- Anchored Bottom Composer (Compact Single-Row Capsule) -->
             <LinearLayout
@@ -1631,6 +1650,7 @@
 
                 <!-- Compact Single-Row Input Bar -->
                 <LinearLayout
+                    android:id="@+id/layoutAiComposerCard"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_ai_composer"

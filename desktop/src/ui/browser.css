@@ -4498,3 +4498,18 @@ body.theme-light .mesh-verify-btn {
     border-color: #CBD5E1 !important;
     color: #0F172A !important;
 }
+
+/* ondwave Halo (desktop) */
+#haloOverlay{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:2147483647;opacity:0;transition:opacity .5s ease}
+body.halo-active #haloOverlay{opacity:1}
+#haloHud{position:fixed;left:14px;bottom:14px;z-index:2147483647;pointer-events:none;background:rgba(10,11,14,.72);border:1px solid rgba(45,212,191,.35);color:#2DD4BF;border-radius:999px;padding:5px 12px;font-size:11.5px;font-weight:650;opacity:0;transition:opacity .4s ease}
+body.halo-active #haloHud{opacity:1}
+body.halo-fullscreen #haloHud{bottom:44px}
+:-webkit-full-screen #haloOverlay{top:0;left:0}
+:-webkit-full-screen #haloHud{bottom:44px}
+.halo-status-line{margin-top:10px;font-size:12px;font-weight:650;color:#2DD4BF}
+.halo-note{margin-top:6px;font-size:11px;line-height:1.5;color:var(--text-secondary)}
+body.theme-light #haloHud{background:rgba(255,255,255,.82)}
+
+.menu-pillar-epoch svg { color: #F59E0B; flex-shrink: 0; }
+body.theme-light .menu-pillar-epoch svg { color: #D97706; }
