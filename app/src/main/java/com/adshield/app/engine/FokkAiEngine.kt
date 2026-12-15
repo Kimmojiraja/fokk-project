@@ -2219,7 +2219,7 @@ object FokkAiEngine {
                         val acc = StringBuilder()
                         try {
                             conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                                var line: String?
+                                var line: String? = null
                                 while (requestControl?.cancelled?.get() != true && reader.readLine().also { line = it } != null) {
                                     val trimmed = line?.trim().orEmpty()
                                     if (!trimmed.startsWith("data:")) continue
@@ -2372,7 +2372,7 @@ object FokkAiEngine {
                         val rawFallback = StringBuilder()
                         try {
                             conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { reader ->
-                                var line: String?
+                                var line: String? = null
                                 while (requestControl?.cancelled?.get() != true && reader.readLine().also { line = it } != null) {
                                     val rawLine = line ?: continue
                                     rawFallback.append(rawLine).append('\n')
