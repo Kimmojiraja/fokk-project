@@ -1,47 +1,153 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/fullscreenVideoControlsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clipChildren="false"
     android:clipToPadding="false">
 
-    <!-- Floating Zoom Pill Button (Top-Right) -->
+    <!-- ondwave Halo: Fullscreen Cinema & Music Edge Glow Overlay (touch-transparent) -->
+    <com.adshield.app.ui.HaloAmbientOverlayView
+        android:id="@+id/haloFullscreenOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <!-- Floating Top-Right Cinema Controls Bar (Halo | Scene AI | Zoom) -->
     <LinearLayout
-        android:id="@+id/btnVideoZoomToggle"
+        android:id="@+id/fullscreenTopControlsRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
         android:layout_marginTop="20dp"
-        android:layout_marginEnd="28dp"
-        android:background="@drawable/bg_video_zoom_button"
-        android:clickable="true"
-        android:focusable="true"
+        android:layout_marginEnd="24dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="14dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="14dp"
-        android:paddingBottom="8dp">
+        android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/ivVideoZoomIcon"
-            android:layout_width="18dp"
-            android:layout_height="18dp"
-            android:contentDescription="Video Zoom"
-            android:src="@drawable/ic_zoom_fill" />
-
-        <TextView
-            android:id="@+id/tvVideoZoomLabel"
+        <LinearLayout
+            android:id="@+id/btnVideoHaloToggle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:fontFamily="sans-serif-medium"
-            android:text="Zoom to fill"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_video_zoom_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:id="@+id/ivVideoHaloIcon"
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="ondwave Halo"
+                android:src="@drawable/ic_sparkles"
+                app:tint="#2DD4BF" />
+
+            <TextView
+                android:id="@+id/tvVideoHaloLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Halo"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/btnVideoSceneAi"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_video_zoom_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:contentDescription="Scene AI"
+                android:src="@drawable/ic_fokk_ai_logo" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="5dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Scene AI"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Floating Zoom Pill Button -->
+        <LinearLayout
+            android:id="@+id/btnVideoZoomToggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_video_zoom_button"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp">
+
+            <ImageView
+                android:id="@+id/ivVideoZoomIcon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="Video Zoom"
+                android:src="@drawable/ic_zoom_fill" />
+
+            <TextView
+                android:id="@+id/tvVideoZoomLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="Zoom to fill"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
+
+    <!-- Floating Live Synced Lyrics Capsule -->
+    <TextView
+        android:id="@+id/tvHaloSyncedLyric"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginHorizontal="36dp"
+        android:layout_marginBottom="74dp"
+        android:background="@drawable/bg_video_hud_capsule"
+        android:elevation="6dp"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:maxLines="2"
+        android:paddingStart="18dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="8dp"
+        android:textColor="#F8FAFC"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 
     <!-- Center HUD Status Indicator Pill -->
     <TextView

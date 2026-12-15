@@ -1,0 +1,459 @@
+package com.adshield.app.engine
+
+import android.content.Context
+import android.graphics.Bitmap
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Ambient cinema, video & music edge-lighting presets for ondwave Halo.
+ * 100% local, zero external telemetry, zero mic/screen-capture permissions.
+ */
+enum class HaloPresetMode(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    CINEMA_SYNC(
+        id = "cinema",
+        label = "Cinema Sync",
+        subtitle = "Mirrors live frame perimeter colors automatically"
+    ),
+    MUSIC_PULSE(
+        id = "music",
+        label = "Music Pulse",
+        subtitle = "Syncs ambient glow to track artwork with soft beat breathing"
+    ),
+    SPECTRUM_DRIFT(
+        id = "spectrum",
+        label = "Spectrum Drift",
+        subtitle = "Smooth multi-hue theater wash for late-night viewing"
+    ),
+    THEATER_WARM(
+        id = "warm",
+        label = "Theater Warm",
+        subtitle = "Calibrated 2700K eye-comfort bias light for OLED dark rooms"
+    ),
+    CUSTOM_DUOTONE(
+        id = "custom",
+        label = "Custom Glow",
+        subtitle = "Curated dual-tone edge gradient of your choice"
+    );
+
+    companion object {
+        fun fromId(id: String?): HaloPresetMode {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CINEMA_SYNC
+        }
+    }
+}
+
+data class HaloEdgePalette(
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val left: Int,
+    val accent: Int
+)
+
+data class HaloSettings(
+    val enabled: Boolean,
+    val presetMode: HaloPresetMode,
+    val intensity: Float,
+    val thickness: Float,
+    val speed: Float,
+    val customPaletteIndex: Int,
+    val glowInPortraitMedia: Boolean,
+    val syncedLyricsEnabled: Boolean
+)
+
+data class HaloCustomTheme(
+    val name: String,
+    val primary: Int,
+    val secondary: Int
+)
+
+data class SyncedLyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+/**
+ * Pure on-device color & synced-lyrics engine powering ondwave Halo.
+ */
+object FokkHaloEngine {
+    private const val PREFS_HALO = "fokk_halo_prefs"
+    private const val KEY_ENABLED = "halo_enabled"
+    private const val KEY_PRESET = "halo_preset"
+    private const val KEY_INTENSITY = "halo_intensity"
+    private const val KEY_THICKNESS = "halo_thickness"
+    private const val KEY_SPEED = "halo_speed"
+    private const val KEY_CUSTOM_IDX = "halo_custom_idx"
+    private const val KEY_PORTRAIT_MEDIA = "halo_portrait_media"
+    private const val KEY_SYNCED_LYRICS = "halo_synced_lyrics"
+
+    val WARM_THEATER_PALETTE = HaloEdgePalette(
+        top = 0xFFFF9E44.toInt(),
+        right = 0xFFE8792E.toInt(),
+        bottom = 0xFFD96426.toInt(),
+        left = 0xFFF58E3C.toInt(),
+        accent = 0xFFFFAE5C.toInt()
+    )
+
+    val DEFAULT_SPECTRUM_PALETTE = HaloEdgePalette(
+        top = 0xFF14B8A6.toInt(),
+        right = 0xFF38BDF8.toInt(),
+        bottom = 0xFF818CF8.toInt(),
+        left = 0xFF34D399.toInt(),
+        accent = 0xFF2DD4BF.toInt()
+    )
+
+    val CUSTOM_THEMES = listOf(
+        HaloCustomTheme("Emerald Mist", 0xFF10B981.toInt(), 0xFF06B6D4.toInt()),
+        HaloCustomTheme("Royal Indigo", 0xFF6366F1.toInt(), 0xFFA855F7.toInt()),
+        HaloCustomTheme("Electric Cyan", 0xFF0EA5E9.toInt(), 0xFF2DD4BF.toInt()),
+        HaloCustomTheme("Sunset Ember", 0xFFEF4444.toInt(), 0xFFF59E0B.toInt()),
+        HaloCustomTheme("Velvet Rose", 0xFFEC4899.toInt(), 0xFF8B5CF6.toInt()),
+        HaloCustomTheme("Arctic Silver", 0xFF94A3B8.toInt(), 0xFF38BDF8.toInt())
+    )
+
+    fun loadSettings(context: Context): HaloSettings {
+        val prefs = context.getSharedPreferences(PREFS_HALO, Context.MODE_PRIVATE)
+        val isPro = VpnEngine.isProModeEnabled(context)
+        val rawEnabled = prefs.getBoolean(KEY_ENABLED, isPro)
+        return HaloSettings(
+            enabled = isPro && rawEnabled,
+            presetMode = HaloPresetMode.fromId(prefs.getString(KEY_PRESET, HaloPresetMode.CINEMA_SYNC.id)),
+            intensity = prefs.getFloat(KEY_INTENSITY, 0.78f).coerceIn(0.25f, 1.0f),
+            thickness = prefs.getFloat(KEY_THICKNESS, 0.95f).coerceIn(0.45f, 1.50f),
+            speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
+            customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
+            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
+            syncedLyricsEnabled = prefs.getBoolean(KEY_SYNCED_LYRICS, true)
+        )
+    }
+
+    fun isUserToggleEnabledRaw(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_HALO, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, true)
+    }
+
+    fun saveSettings(context: Context, settings: HaloSettings, rawToggleState: Boolean? = null) {
+        val edit = context.getSharedPreferences(PREFS_HALO, Context.MODE_PRIVATE).edit()
+        if (rawToggleState != null) {
+            edit.putBoolean(KEY_ENABLED, rawToggleState)
+        } else {
+            edit.putBoolean(KEY_ENABLED, settings.enabled)
+        }
+        edit.putString(KEY_PRESET, settings.presetMode.id)
+        edit.putFloat(KEY_INTENSITY, settings.intensity.coerceIn(0.25f, 1.0f))
+        edit.putFloat(KEY_THICKNESS, settings.thickness.coerceIn(0.45f, 1.50f))
+        edit.putFloat(KEY_SPEED, settings.speed.coerceIn(0.40f, 1.80f))
+        edit.putInt(KEY_CUSTOM_IDX, settings.customPaletteIndex.coerceIn(0, CUSTOM_THEMES.lastIndex))
+        edit.putBoolean(KEY_PORTRAIT_MEDIA, settings.glowInPortraitMedia)
+        edit.putBoolean(KEY_SYNCED_LYRICS, settings.syncedLyricsEnabled)
+        edit.apply()
+    }
+
+    fun paletteForCustomTheme(index: Int): HaloEdgePalette {
+        val t = CUSTOM_THEMES[index.coerceIn(0, CUSTOM_THEMES.lastIndex)]
+        return HaloEdgePalette(
+            top = t.primary,
+            right = lerpColor(t.primary, t.secondary, 0.5f),
+            bottom = t.secondary,
+            left = lerpColor(t.secondary, t.primary, 0.5f),
+            accent = t.primary
+        )
+    }
+
+    /**
+     * Checks whether a sampled viewport buffer is near pitch black (e.g. fade-to-black or
+     * OS-protected playback surfaces), so callers can smoothly hold/fall back to artwork glow.
+     */
+    fun isFrameNearBlack(pixels: IntArray): Boolean {
+        if (pixels.isEmpty()) return true
+        var brightCount = 0
+        val step = max(1, pixels.size / 48)
+        var i = 0
+        while (i < pixels.size) {
+            val c = pixels[i]
+            val luma = (((c ushr 16) and 0xFF) * 299 + ((c ushr 8) and 0xFF) * 587 + (c and 0xFF) * 114) / 1000
+            if (luma >= 14) {
+                brightCount++
+                if (brightCount >= 3) return false
+            }
+            i += step
+        }
+        return true
+    }
+
+    /**
+     * Extracts 4 perimeter edge colors (Top, Right, Bottom, Left) from a downscaled frame pixel buffer.
+     * Automatically skips black cinema letterbox / pillarbox bars by probing slightly inward when needed.
+     */
+    fun extractEdgePaletteFromPixels(pixels: IntArray, width: Int, height: Int): HaloEdgePalette {
+        if (width <= 2 || height <= 2 || pixels.size < width * height) {
+            return DEFAULT_SPECTRUM_PALETTE
+        }
+
+        fun avgZoneColor(x0Ratio: Float, y0Ratio: Float, x1Ratio: Float, y1Ratio: Float): Pair<Int, Int> {
+            val xStart = (width * x0Ratio).toInt().coerceIn(0, width - 1)
+            val xEnd = (width * x1Ratio).toInt().coerceIn(xStart + 1, width)
+            val yStart = (height * y0Ratio).toInt().coerceIn(0, height - 1)
+            val yEnd = (height * y1Ratio).toInt().coerceIn(yStart + 1, height)
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var weightSum = 0L
+            for (y in yStart until yEnd) {
+                val rowOff = y * width
+                for (x in xStart until xEnd) {
+                    val c = pixels[rowOff + x]
+                    val r = (c ushr 16) and 0xFF
+                    val g = (c ushr 8) and 0xFF
+                    val b = c and 0xFF
+                    val maxC = max(r, max(g, b))
+                    val minC = min(r, min(g, b))
+                    // Prefer vivid pixels over dim neutral blacks inside film frames
+                    val chromaBoost = (maxC - minC) / 24 + 1
+                    rSum += r.toLong() * chromaBoost
+                    gSum += g.toLong() * chromaBoost
+                    bSum += b.toLong() * chromaBoost
+                    weightSum += chromaBoost
+                }
+            }
+            if (weightSum <= 0L) return 0xFF1E293B.toInt() to 0
+            val avgR = (rSum / weightSum).toInt().coerceIn(0, 255)
+            val avgG = (gSum / weightSum).toInt().coerceIn(0, 255)
+            val avgB = (bSum / weightSum).toInt().coerceIn(0, 255)
+            val luma = (avgR * 299 + avgG * 587 + avgB * 114) / 1000
+            val packed = (0xFF shl 24) or (avgR shl 16) or (avgG shl 8) or avgB
+            return enhanceGlowColor(packed) to luma
+        }
+
+        // Probe outer edge strip; if cinema letterbox/pillarbox black bar detected, probe inner video zone
+        val (outerTop, outerTopLuma) = avgZoneColor(0.10f, 0.02f, 0.90f, 0.14f)
+        val topColor = if (outerTopLuma >= 18) outerTop else avgZoneColor(0.12f, 0.16f, 0.88f, 0.30f).first
+
+        val (outerBottom, outerBottomLuma) = avgZoneColor(0.10f, 0.86f, 0.90f, 0.98f)
+        val bottomColor = if (outerBottomLuma >= 18) outerBottom else avgZoneColor(0.12f, 0.70f, 0.88f, 0.84f).first
+
+        val (outerLeft, outerLeftLuma) = avgZoneColor(0.02f, 0.14f, 0.14f, 0.86f)
+        val leftColor = if (outerLeftLuma >= 18) outerLeft else avgZoneColor(0.16f, 0.18f, 0.28f, 0.82f).first
+
+        val (outerRight, outerRightLuma) = avgZoneColor(0.86f, 0.14f, 0.98f, 0.86f)
+        val rightColor = if (outerRightLuma >= 18) outerRight else avgZoneColor(0.72f, 0.18f, 0.84f, 0.82f).first
+
+        val accent = avgZoneColor(0.28f, 0.28f, 0.72f, 0.72f).first
+        return HaloEdgePalette(topColor, rightColor, bottomColor, leftColor, accent)
+    }
+
+    fun extractFromBitmap(bitmap: Bitmap): HaloEdgePalette? {
+        if (bitmap.isRecycled || bitmap.width <= 2 || bitmap.height <= 2) return null
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (isFrameNearBlack(pixels)) return null
+        return extractEdgePaletteFromPixels(pixels, w, h)
+    }
+
+    /**
+     * Extracts two harmonious vibrant colors from track/album artwork pixels to paint Music Pulse aura.
+     */
+    fun extractPaletteFromArtworkPixels(pixels: IntArray, width: Int, height: Int): HaloEdgePalette {
+        if (pixels.isEmpty() || width <= 0 || height <= 0) return DEFAULT_SPECTRUM_PALETTE
+        val hueBuckets = 12
+        val weightSums = FloatArray(hueBuckets)
+        val rSums = FloatArray(hueBuckets)
+        val gSums = FloatArray(hueBuckets)
+        val bSums = FloatArray(hueBuckets)
+
+        val step = max(1, pixels.size / 256)
+        var idx = 0
+        while (idx < pixels.size) {
+            val c = pixels[idx]
+            val r = ((c ushr 16) and 0xFF) / 255f
+            val g = ((c ushr 8) and 0xFF) / 255f
+            val b = (c and 0xFF) / 255f
+            val hsv = rgbToHsv(r, g, b)
+            val sat = hsv[1]
+            val valBr = hsv[2]
+            if (valBr in 0.14f..0.95f && sat >= 0.18f) {
+                val bucket = ((hsv[0] / 360f) * hueBuckets).toInt().coerceIn(0, hueBuckets - 1)
+                val w = sat * sat * (0.4f + valBr)
+                weightSums[bucket] += w
+                rSums[bucket] += r * w
+                gSums[bucket] += g * w
+                bSums[bucket] += b * w
+            }
+            idx += step
+        }
+
+        val sortedBuckets = (0 until hueBuckets)
+            .filter { weightSums[it] > 0.05f }
+            .sortedByDescending { weightSums[it] }
+
+        if (sortedBuckets.isEmpty()) {
+            return extractEdgePaletteFromPixels(pixels, width, height)
+        }
+
+        fun bucketColor(bIdx: Int): Int {
+            val w = weightSums[bIdx].coerceAtLeast(0.001f)
+            val rr = (rSums[bIdx] / w * 255f).roundToInt().coerceIn(0, 255)
+            val gg = (gSums[bIdx] / w * 255f).roundToInt().coerceIn(0, 255)
+            val bb = (bSums[bIdx] / w * 255f).roundToInt().coerceIn(0, 255)
+            return enhanceGlowColor((0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb)
+        }
+
+        val primary = bucketColor(sortedBuckets.first())
+        val distinctSecondaryIdx = sortedBuckets.drop(1).firstOrNull { cand ->
+            val diff = abs(cand - sortedBuckets.first())
+            min(diff, hueBuckets - diff) >= 2
+        } ?: sortedBuckets.getOrNull(1)
+        val secondary = if (distinctSecondaryIdx != null) {
+            bucketColor(distinctSecondaryIdx)
+        } else {
+            shiftHue(primary, 38f)
+        }
+
+        return HaloEdgePalette(
+            top = primary,
+            right = lerpColor(primary, secondary, 0.35f),
+            bottom = secondary,
+            left = lerpColor(secondary, primary, 0.35f),
+            accent = primary
+        )
+    }
+
+    fun extractFromArtworkBitmap(bitmap: Bitmap): HaloEdgePalette {
+        if (bitmap.isRecycled || bitmap.width <= 2 || bitmap.height <= 2) return DEFAULT_SPECTRUM_PALETTE
+        val targetW = min(bitmap.width, 32)
+        val targetH = min(bitmap.height, 32)
+        val scaled = if (bitmap.width > targetW || bitmap.height > targetH) {
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        } else {
+            bitmap
+        }
+        val pixels = IntArray(scaled.width * scaled.height)
+        scaled.getPixels(pixels, 0, scaled.width, 0, 0, scaled.width, scaled.height)
+        val palette = extractPaletteFromArtworkPixels(pixels, scaled.width, scaled.height)
+        if (scaled !== bitmap) scaled.recycle()
+        return palette
+    }
+
+    /**
+     * Parses standard `[MM:SS.xx]` / `[MM:SS]` LRC lyrics into sorted timestamped lines.
+     */
+    fun parseLrcLyrics(rawLrc: String): List<SyncedLyricLine> {
+        if (rawLrc.isBlank()) return emptyList()
+        val timeTagRx = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
+        val out = mutableListOf<SyncedLyricLine>()
+        for (line in rawLrc.lines()) {
+            val matches = timeTagRx.findAll(line).toList()
+            if (matches.isEmpty()) continue
+            val text = line.replace(timeTagRx, "").trim()
+            if (text.isBlank()) continue
+            for (m in matches) {
+                val mins = m.groupValues[1].toLongOrNull() ?: 0L
+                val secs = m.groupValues[2].toLongOrNull() ?: 0L
+                val fracRaw = m.groupValues[3]
+                val fracMs = when (fracRaw.length) {
+                    0 -> 0L
+                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                    else -> fracRaw.take(3).toLongOrNull() ?: 0L
+                }
+                val totalMs = mins * 60_000L + secs * 1000L + fracMs
+                out.add(SyncedLyricLine(totalMs, text))
+            }
+        }
+        return out.sortedBy { it.timeMs }
+    }
+
+    /**
+     * Binary-searches the active lyric line for the current playback position (`positionMs`).
+     */
+    fun findActiveLyricLine(lines: List<SyncedLyricLine>, positionMs: Long): SyncedLyricLine? {
+        if (lines.isEmpty() || positionMs < 0L) return null
+        val adjusted = positionMs + 180L // slight visual lead for natural anticipation
+        var lo = 0
+        var hi = lines.lastIndex
+        var best = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].timeMs <= adjusted) {
+                best = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return if (best >= 0) lines[best] else null
+    }
+
+    fun lerpColor(c1: Int, c2: Int, t: Float): Int {
+        val f = t.coerceIn(0f, 1f)
+        val a = (((c1 ushr 24) and 0xFF) + (((c2 ushr 24) and 0xFF) - ((c1 ushr 24) and 0xFF)) * f).roundToInt().coerceIn(0, 255)
+        val r = (((c1 ushr 16) and 0xFF) + (((c2 ushr 16) and 0xFF) - ((c1 ushr 16) and 0xFF)) * f).roundToInt().coerceIn(0, 255)
+        val g = (((c1 ushr 8) and 0xFF) + (((c2 ushr 8) and 0xFF) - ((c1 ushr 8) and 0xFF)) * f).roundToInt().coerceIn(0, 255)
+        val b = ((c1 and 0xFF) + ((c2 and 0xFF) - (c1 and 0xFF)) * f).roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    fun withAlpha(color: Int, alpha: Int): Int {
+        return ((alpha.coerceIn(0, 255)) shl 24) or (color and 0x00FFFFFF)
+    }
+
+    private fun enhanceGlowColor(argb: Int): Int {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val hsv = rgbToHsv(r, g, b)
+        hsv[1] = if (hsv[1] > 0.08f) (hsv[1] * 1.28f).coerceIn(0.28f, 0.96f) else hsv[1]
+        hsv[2] = hsv[2].coerceIn(0.24f, 0.90f)
+        return hsvToArgb(hsv[0], hsv[1], hsv[2])
+    }
+
+    private fun shiftHue(argb: Int, deltaDeg: Float): Int {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val hsv = rgbToHsv(r, g, b)
+        hsv[0] = ((hsv[0] + deltaDeg) % 360f + 360f) % 360f
+        return hsvToArgb(hsv[0], hsv[1].coerceAtLeast(0.45f), hsv[2].coerceIn(0.35f, 0.88f))
+    }
+
+    private fun rgbToHsv(r: Float, g: Float, b: Float): FloatArray {
+        val maxC = max(r, max(g, b))
+        val minC = min(r, min(g, b))
+        val delta = maxC - minC
+        val h = when {
+            delta < 1e-5f -> 0f
+            maxC == r -> 60f * (((g - b) / delta) % 6f)
+            maxC == g -> 60f * (((b - r) / delta) + 2f)
+            else -> 60f * (((r - g) / delta) + 4f)
+        }.let { if (it < 0f) it + 360f else it }
+        val s = if (maxC < 1e-5f) 0f else delta / maxC
+        return floatArrayOf(h, s, maxC)
+    }
+
+    private fun hsvToArgb(h: Float, s: Float, v: Float): Int {
+        val c = v * s
+        val x = c * (1f - abs(((h / 60f) % 2f) - 1f))
+        val m = v - c
+        val (rf, gf, bf) = when {
+            h < 60f -> Triple(c, x, 0f)
+            h < 120f -> Triple(x, c, 0f)
+            h < 180f -> Triple(0f, c, x)
+            h < 240f -> Triple(0f, x, c)
+            h < 300f -> Triple(x, 0f, c)
+            else -> Triple(c, 0f, x)
+        }
+        val r = ((rf + m) * 255f).roundToInt().coerceIn(0, 255)
+        val g = ((gf + m) * 255f).roundToInt().coerceIn(0, 255)
+        val b = ((bf + m) * 255f).roundToInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+}
