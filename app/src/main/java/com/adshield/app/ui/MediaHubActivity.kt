@@ -5077,29 +5077,26 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentTv: TextView?
         val nextTv: TextView?
         val progView: View?
-        val trackDp: Float
         if (isFullscreenCustomView) {
-            portBox.visibility = View.GONE
+            if (portBox.visibility != View.GONE) portBox.visibility = View.GONE
             targetBox = fullBox
             currentTv = fullscreenHaloLyricCurrent
             nextTv = fullscreenHaloLyricNext
             progView = fullscreenHaloLyricProgress
-            trackDp = 96f
         } else {
-            fullBox?.visibility = View.GONE
+            if (fullBox != null && fullBox.visibility != View.GONE) fullBox.visibility = View.GONE
             if (!settings.glowInPortraitMedia) {
-                portBox.visibility = View.GONE
+                if (portBox.visibility != View.GONE) portBox.visibility = View.GONE
                 return
             }
             targetBox = portBox
             currentTv = binding.tvPortraitHaloLyricCurrent
             nextTv = binding.tvPortraitHaloLyricNext
             progView = binding.viewPortraitHaloLyricProgress
-            trackDp = 76f
         }
         if (targetBox == null || currentTv == null || nextTv == null || progView == null) return
 
-        targetBox.visibility = View.VISIBLE
+        if (targetBox.visibility != View.VISIBLE) targetBox.visibility = View.VISIBLE
         val displayCurrent = state.currentLine.ifBlank { state.nextLine }
         val displayNext = if (state.currentLine.isNotBlank() &&
             settings.lyricMode == com.adshield.app.engine.HaloLyricMode.DUAL_LINE
@@ -5112,22 +5109,19 @@ open class MediaHubActivity : AppCompatActivity() {
             currentTv.animate().alpha(1f).setDuration(140L).start()
         }
         if (displayNext.isNotBlank()) {
-            nextTv.text = displayNext
-            nextTv.visibility = View.VISIBLE
-        } else {
+            if (nextTv.text?.toString() != displayNext) nextTv.text = displayNext
+            if (nextTv.visibility != View.VISIBLE) nextTv.visibility = View.VISIBLE
+        } else if (nextTv.visibility != View.GONE) {
             nextTv.visibility = View.GONE
         }
 
         val accentCol = haloArtworkPalette?.accent ?: com.adshield.app.engine.FokkHaloEngine.DEFAULT_SPECTRUM_PALETTE.accent
-        progView.setBackgroundColor(accentCol)
-        val density = resources.displayMetrics.density
-        val totalPx = (trackDp * density).toInt().coerceAtLeast(16)
-        val lp = progView.layoutParams
-        val newW = (totalPx * state.lineProgress.coerceIn(0.06f, 1f)).toInt().coerceAtLeast(4)
-        if (lp.width != newW) {
-            lp.width = newW
-            progView.layoutParams = lp
+        if ((progView.tag as? Int) != accentCol) {
+            progView.tag = accentCol
+            progView.setBackgroundColor(accentCol)
         }
+        progView.pivotX = 0f
+        progView.scaleX = state.lineProgress.coerceIn(0.05f, 1f)
 
         if (state.currentIndex >= 0 && state.currentIndex != haloLastLyricIndex) {
             haloLastLyricIndex = state.currentIndex
@@ -5210,22 +5204,24 @@ open class MediaHubActivity : AppCompatActivity() {
             activeOverlay.startGlow()
         }
 
+        // Avoid attaching Visualizer(0) on the playback mix so AudioFlinger FastMixer and WebView MediaCodec stay glitch-free;
+        // rely on our lightweight background 3-band Goertzel analyzer cleanly without start/stop thrashing.
+        stopHaloDirectAudio()
         val audioPermGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wantAudioAnalysis = isActivityResumed && settings.enabled && activeOverlay != null && isMediaPlaying && audioPermGranted
-        val directStarted = if (wantAudioAnalysis) startHaloDirectAudio(activeOverlay!!) else false
-        if (!wantAudioAnalysis || !directStarted) {
-            if (!wantAudioAnalysis) stopHaloDirectAudio()
-        }
-
-        val wantMicBeat = wantAudioAnalysis && (settings.micBeatEnabled || !directStarted || haloAudioAnalyzer?.hasLiveSignal != true)
-        if (wantMicBeat && settings.micBeatEnabled) {
+        val wantMicBeat = isActivityResumed && settings.enabled && settings.micBeatEnabled &&
+            audioPermGranted && activeOverlay != null && isMediaPlaying
+        if (wantMicBeat) {
             haloMicOverlay = activeOverlay
             activeOverlay?.setMicBeatActive(true)
-            startHaloMicBeat()
+            if (haloMicDetector?.isRunning != true) {
+                startHaloMicBeat()
+            }
         } else {
             activeOverlay?.setMicBeatActive(false)
-            stopHaloMicBeat()
+            if (haloMicDetector?.isRunning == true || haloMicOverlay != null) {
+                stopHaloMicBeat()
+            }
         }
 
         val needVisualSamplerForMusic = settings.presetMode == com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE &&
