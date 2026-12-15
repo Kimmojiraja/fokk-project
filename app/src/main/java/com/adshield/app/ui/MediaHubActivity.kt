@@ -713,21 +713,14 @@ open class MediaHubActivity : AppCompatActivity() {
     private var videoHaloLabel: TextView? = null
     private var videoSceneAiButton: View? = null
     private var haloFullscreenOverlay: HaloAmbientOverlayView? = null
-    private var haloSyncedLyricText: TextView? = null
     private var haloSampleBitmap: Bitmap? = null
     private var haloSampleInFlight = false
     private var haloSampleStartedAt = 0L
     private var haloConsecutiveBlackFrames = 0
     private var haloArtworkPalette: com.adshield.app.engine.HaloEdgePalette? = null
-    private val haloSyncedLyricsCache = java.util.concurrent.ConcurrentHashMap<String, List<com.adshield.app.engine.SyncedLyricLine>>()
-    private var activeSyncedLyrics: List<com.adshield.app.engine.SyncedLyricLine> = emptyList()
-    private var activeSyncedLyricTrackKey: String = ""
     private var haloLastPosMs: Long = -1L
     private var haloLastPosRealtimeMs: Long = 0L
-    private var lastLyricWebPollMs: Long = 0L
-    private var haloLastLyricLineText: String = ""
     private var isHaloSampleLoopActive = false
-    private var isHaloLyricLoopActive = false
     private var videoZoomAnimator: ValueAnimator? = null
     private val videoControlsHandler = Handler(Looper.getMainLooper())
     private val haloHandler = Handler(Looper.getMainLooper())
@@ -4746,7 +4739,6 @@ open class MediaHubActivity : AppCompatActivity() {
         videoHaloLabel = overlay.findViewById(R.id.tvVideoHaloLabel)
         videoSceneAiButton = overlay.findViewById(R.id.btnVideoSceneAi)
         haloFullscreenOverlay = overlay.findViewById(R.id.haloFullscreenOverlay)
-        haloSyncedLyricText = overlay.findViewById(R.id.tvHaloSyncedLyric)
 
         updateZoomButtonUi()
 
@@ -4834,7 +4826,6 @@ open class MediaHubActivity : AppCompatActivity() {
         videoHaloLabel = null
         videoSceneAiButton = null
         haloFullscreenOverlay = null
-        haloSyncedLyricText = null
         videoScaleGestureDetector = null
         videoGestureDetector = null
 
@@ -4853,7 +4844,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     // -------------------------------------------------------------------------
-    // ondwave Halo — Ambient Cinema, Music Glow, Synced Lyrics & Scene AI (Pro)
+    // ondwave Halo — Ambient Cinema, Music Glow & Scene AI (Pro)
     // -------------------------------------------------------------------------
 
     private val haloSampleRunnable = object : Runnable {
@@ -4882,27 +4873,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private val haloLyricTickRunnable = object : Runnable {
-        override fun run() {
-            if (!isHaloLyricLoopActive || isFinishing || isDestroyed || !isActivityResumed) {
-                isHaloLyricLoopActive = false
-                return
-            }
-            updateSyncedLyricDisplay()
-            haloHandler.postDelayed(this, 90L)
-        }
-    }
-
     private fun stopHaloLoops() {
         isHaloSampleLoopActive = false
-        isHaloLyricLoopActive = false
         haloSampleInFlight = false
         haloHandler.removeCallbacks(haloSampleRunnable)
-        haloHandler.removeCallbacks(haloLyricTickRunnable)
         haloFullscreenOverlay?.stopGlow()
         binding.haloMainOverlay.stopGlow()
-        haloSyncedLyricText?.visibility = View.GONE
-        binding.tvPortraitSyncedLyric.visibility = View.GONE
     }
 
     private fun syncHaloAmbientUi() {
@@ -4982,22 +4958,6 @@ open class MediaHubActivity : AppCompatActivity() {
             haloHandler.removeCallbacks(haloSampleRunnable)
         }
 
-        val shouldRunLyricsLoop = isActivityResumed &&
-            settings.enabled &&
-            settings.syncedLyricsEnabled &&
-            isMediaPlaying &&
-            !inPip &&
-            (isFullscreenCustomView || showPortraitGlow) &&
-            activeSyncedLyrics.isNotEmpty()
-        if (shouldRunLyricsLoop && !isHaloLyricLoopActive) {
-            isHaloLyricLoopActive = true
-            haloHandler.post(haloLyricTickRunnable)
-        } else if (!shouldRunLyricsLoop) {
-            isHaloLyricLoopActive = false
-            haloHandler.removeCallbacks(haloLyricTickRunnable)
-            haloSyncedLyricText?.visibility = View.GONE
-            binding.tvPortraitSyncedLyric.visibility = View.GONE
-        }
     }
 
     private fun sampleViewportEdgeColorsForHalo(): Boolean {
@@ -5056,89 +5016,6 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun refreshSyncedLyricsIfNeeded(title: String, artist: String) {
-        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
-        if (!settings.enabled || !settings.syncedLyricsEnabled) {
-            activeSyncedLyrics = emptyList()
-            return
-        }
-        val cleanT = title.trim()
-            .replace(Regex("""\s*[-|]\s*YouTube\s*$""", RegexOption.IGNORE_CASE), "")
-            .trim()
-        // Some sites hand the page domain as the "artist". That breaks lyric lookup.
-        val rawArtist = artist.trim()
-        val cleanA = if (rawArtist.isBlank() || rawArtist.contains(".")) "" else rawArtist
-        if (cleanT.length < 3 || cleanT.equals("ondwave", true)) return
-        val key = "${cleanA.lowercase(Locale.ROOT)}|${cleanT.lowercase(Locale.ROOT)}"
-        if (key == activeSyncedLyricTrackKey) return
-        activeSyncedLyricTrackKey = key
-        haloSyncedLyricsCache[key]?.let { cached ->
-            activeSyncedLyrics = cached
-            syncHaloAmbientUi()
-            return
-        }
-        activeSyncedLyrics = emptyList()
-        lifecycleScope.launch(Dispatchers.IO) {
-            val fetched = com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(cleanT, cleanA, currentMediaDurationMs)
-            haloSyncedLyricsCache[key] = fetched
-            withContext(Dispatchers.Main) {
-                if (activeSyncedLyricTrackKey == key && !isFinishing && !isDestroyed) {
-                    activeSyncedLyrics = fetched
-                    haloLastLyricLineText = ""
-                    syncHaloAmbientUi()
-                }
-            }
-        }
-    }
-
-    private fun updateSyncedLyricDisplay() {
-        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
-        if (!settings.enabled || !settings.syncedLyricsEnabled || activeSyncedLyrics.isEmpty() || !isMediaPlaying) {
-            haloSyncedLyricText?.visibility = View.GONE
-            binding.tvPortraitSyncedLyric.visibility = View.GONE
-            haloLastLyricLineText = ""
-            return
-        }
-        val nowElapsed = android.os.SystemClock.elapsedRealtime()
-        if (nowElapsed - lastLyricWebPollMs >= 420L) {
-            lastLyricWebPollMs = nowElapsed
-            resolveMediaWebView()?.evaluateJavascript(
-                "(function(){var m=document.querySelector('video,audio');return m&&isFinite(m.currentTime)?Math.round(m.currentTime*1000):-1;})()"
-            ) { raw ->
-                val ms = raw?.trim()?.toLongOrNull() ?: -1L
-                if (ms >= 0L) {
-                    haloLastPosMs = ms
-                    haloLastPosRealtimeMs = android.os.SystemClock.elapsedRealtime()
-                }
-            }
-        }
-        val estPos = if (haloLastPosMs >= 0L) {
-            haloLastPosMs + (nowElapsed - haloLastPosRealtimeMs).coerceIn(0L, 1500L)
-        } else {
-            currentMediaPositionMs
-        }
-        val activeLine = com.adshield.app.engine.FokkHaloEngine.findActiveLyricLine(activeSyncedLyrics, estPos)
-        val targetTv = if (isFullscreenCustomView) haloSyncedLyricText else binding.tvPortraitSyncedLyric
-        val otherTv = if (isFullscreenCustomView) binding.tvPortraitSyncedLyric else haloSyncedLyricText
-        otherTv?.visibility = View.GONE
-        if (activeLine != null && activeLine.text.isNotBlank()) {
-            if (targetTv != null && targetTv.text?.toString() != activeLine.text) {
-                targetTv.text = activeLine.text
-                haloLastLyricLineText = activeLine.text
-                // New lyric line: animate the capsule in and pulse the Halo glow with the song.
-                targetTv.animate().cancel()
-                targetTv.alpha = 0.25f
-                targetTv.translationY = 6f * resources.displayMetrics.density
-                targetTv.animate().alpha(1f).translationY(0f).setDuration(180L).start()
-                val pulseOverlay = if (isFullscreenCustomView) haloFullscreenOverlay else binding.haloMainOverlay
-                pulseOverlay?.triggerPulse(1f)
-            }
-            targetTv?.visibility = View.VISIBLE
-        } else {
-            targetTv?.visibility = View.GONE
-        }
-    }
-
     private fun showQuickFullscreenHaloPicker() {
         val current = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
         val presets = com.adshield.app.engine.HaloPresetMode.entries
@@ -5146,7 +5023,6 @@ open class MediaHubActivity : AppCompatActivity() {
             val mark = if (current.enabled && current.presetMode == p) "  ✓" else ""
             "${p.label}$mark"
         } + listOf(
-            if (current.syncedLyricsEnabled) "Synced Lyrics: ON" else "Synced Lyrics: OFF",
             if (current.enabled) "Turn Halo Off" else "Turn Halo On",
             "Halo Studio Settings..."
         )
@@ -5166,15 +5042,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         showVideoZoomHud("Halo · ${chosen.label}")
                     }
                     which == presets.size -> {
-                        val nextLyrics = !current.syncedLyricsEnabled
-                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
-                            this,
-                            current.copy(syncedLyricsEnabled = nextLyrics)
-                        )
-                        syncHaloAmbientUi()
-                        showVideoZoomHud(if (nextLyrics) "Synced Lyrics ON" else "Synced Lyrics OFF")
-                    }
-                    which == presets.size + 1 -> {
                         val nextEnabled = !com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
                         com.adshield.app.engine.FokkHaloEngine.saveSettings(
                             this,
@@ -5226,15 +5093,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     lastAiPageSnapshotUrl = mediaUrl
                 }
             }
-            val lyricHint = activeSyncedLyrics
-                .takeIf { it.isNotEmpty() }
-                ?.let { lines -> com.adshield.app.engine.FokkHaloEngine.findActiveLyricLine(lines, estPos)?.text.orEmpty() }
-                .orEmpty()
             val ctxText = buildString {
                 append("Video Title: ").append(mediaTitle).append('\n')
                 if (currentMediaArtist.isNotBlank()) append("Creator / Artist: ").append(currentMediaArtist).append('\n')
                 append("Playback Position: [").append(mmSs).append("]\n")
-                if (lyricHint.isNotBlank()) append("Current Line / Lyrics: ").append(lyricHint).append('\n')
             }
             mainHandler.postDelayed({
                 launchFokkAiWithCustomContext(
@@ -5539,11 +5401,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
         addToggleRow("Glow softly on portrait music & video tabs", settings.glowInPortraitMedia) { checked ->
             settings = settings.copy(glowInPortraitMedia = checked)
-            com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
-            if (isPro) syncHaloAmbientUi()
-        }
-        addToggleRow("Floating synced lyrics during songs", settings.syncedLyricsEnabled) { checked ->
-            settings = settings.copy(syncedLyricsEnabled = checked)
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this, settings, rawToggle)
             if (isPro) syncHaloAmbientUi()
         }
@@ -28485,7 +28342,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 updateMediaPlaybackNotification(isPlaying = true, title = currentMediaTitle)
             }
             extractAndApplyMediaArtwork(host, artworkUrl)
-            refreshSyncedLyricsIfNeeded(currentMediaTitle, currentMediaArtist)
             syncHaloAmbientUi()
         } else if (!pausedByAudioFocusLoss) {
             syncHaloAmbientUi()

@@ -253,7 +253,7 @@ class FokkAiQualityTest {
     }
 
     @Test
-    fun `FokkHaloEngine detects near black frames skips letterbox bars and parses synced lyrics`() {
+    fun `FokkHaloEngine detects near black frames and skips letterbox bars`() {
         val blackFrame = IntArray(24 * 14) { 0xFF030303.toInt() }
         assertTrue(FokkHaloEngine.isFrameNearBlack(blackFrame))
 
@@ -291,16 +291,5 @@ class FokkAiQualityTest {
         }
         val artPalette = FokkHaloEngine.extractPaletteFromArtworkPixels(artPixels, 16, 16)
         assertTrue(((artPalette.accent ushr 16) and 0xFF) > 60 && (artPalette.accent and 0xFF) > 120)
-
-        // Synced LRC parsing + binary search lookup
-        val lrc = """
-            [00:12.50][01:02.00]Waiting for love, my heart is open
-            [00:18.00]Thank God it's Friday
-        """.trimIndent()
-        val parsed = FokkHaloEngine.parseLrcLyrics(lrc)
-        assertEquals(3, parsed.size)
-        assertEquals("Waiting for love, my heart is open", FokkHaloEngine.findActiveLyricLine(parsed, 13_000L)?.text)
-        assertEquals("Thank God it's Friday", FokkHaloEngine.findActiveLyricLine(parsed, 18_500L)?.text)
-        assertEquals("Waiting for love, my heart is open", FokkHaloEngine.findActiveLyricLine(parsed, 62_500L)?.text)
     }
 }

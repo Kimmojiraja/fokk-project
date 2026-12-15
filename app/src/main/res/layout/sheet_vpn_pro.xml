@@ -199,7 +199,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Live perimeter screen glow synced to movies and music artwork, 2700K OLED theater warmth, synced live lyrics, and 1-tap fullscreen Scene AI."
+                    android:text="Live perimeter screen glow synced to movies and music artwork, 2700K OLED theater warmth, and 1-tap fullscreen Scene AI."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
