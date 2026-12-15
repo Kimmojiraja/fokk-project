@@ -308,7 +308,6 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         canvas.drawRect(w - rimThickness, 0f, w, h, fillPaint)
 
         drawCornerBlooms(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
-        drawTravelingGlow(canvas, w, h, baseDepth, drawPalette, primaryAlpha, liveEnergy)
     }
 
     /** Banded inward falloff: no per-frame gradient objects, very cheap on the GPU. */
@@ -367,61 +366,4 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         bloom(w, h, FokkHaloEngine.lerpColor(palette.bottom, palette.right, 0.5f))
     }
 
-    /** Two soft light orbs that travel around the screen border with the current phase. */
-    private fun drawTravelingGlow(
-        canvas: Canvas,
-        w: Float,
-        h: Float,
-        depth: Float,
-        palette: HaloEdgePalette,
-        primaryAlpha: Int,
-        liveEnergy: Float
-    ) {
-        val perim = 2f * (w + h)
-        val orbRadius = depth * (1.9f + 0.5f * liveEnergy)
-        if (perim <= 0f || orbRadius <= 1f) return
-        val orbAlpha = (primaryAlpha * (0.75f + 0.25f * liveEnergy)).toInt().coerceIn(10, 200)
-        val t0 = (phaseRad / (2f * PI.toFloat())) % 1f
-        val offsets = floatArrayOf(0f, 0.5f)
-        for (offset in offsets) {
-            val t = ((t0 + offset) % 1f + 1f) % 1f
-            val d = t * perim
-            val cx: Float
-            val cy: Float
-            val col: Int
-            when {
-                d < w -> {
-                    cx = d
-                    cy = 0f
-                    col = palette.top
-                }
-                d < w + h -> {
-                    cx = w
-                    cy = d - w
-                    col = palette.right
-                }
-                d < 2f * w + h -> {
-                    cx = w - (d - w - h)
-                    cy = h
-                    col = palette.bottom
-                }
-                else -> {
-                    cx = 0f
-                    cy = h - (d - 2f * w - h)
-                    col = palette.left
-                }
-            }
-            glowPaint.shader = RadialGradient(
-                cx, cy, orbRadius,
-                intArrayOf(
-                    FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(col, 0xFFFFFFFF.toInt(), 0.25f), orbAlpha),
-                    FokkHaloEngine.withAlpha(col, (orbAlpha * 0.45f).toInt()),
-                    0x00000000
-                ),
-                floatArrayOf(0f, 0.45f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawCircle(cx, cy, orbRadius, glowPaint)
-        }
-    }
 }
