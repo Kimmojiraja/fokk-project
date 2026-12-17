@@ -3889,7 +3889,11 @@
                                     panel.querySelectorAll('.bottom-sheet-layout, ytm-playlist-panel-renderer, .engagement-panel-container, ytm-engagement-panel-section-list-renderer').forEach(function(inner) {
                                         inner.setAttribute('data-fokk-yt-sheet-inner', '1');
                                         inner.style.setProperty('max-height', 'none', 'important');
-                                        inner.style.setProperty('height', '100%', 'important');
+                                        if (getComputedStyle(inner).position !== 'fixed') {
+                                            inner.style.setProperty('height', '100%', 'important');
+                                        } else {
+                                            inner.style.setProperty('height', 'auto', 'important');
+                                        }
                                         inner.style.setProperty('flex', '1 1 auto', 'important');
                                     });
 
