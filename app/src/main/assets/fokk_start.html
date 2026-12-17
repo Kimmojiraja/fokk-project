@@ -8857,7 +8857,7 @@
                     if (normCat === activeCat && normReg === activeReg) {
                         renderNewsCards(parsed);
                     }
-                    if (normReg === activeReg && (normCat === 'all' || normCat === activeCat)) {
+                    if (normReg === activeReg && normCat === 'all') {
                         renderHomeTrendingArticles(parsed);
                     }
                 }
@@ -8983,6 +8983,25 @@
             localStorage.setItem('fokk_pulse_city', currentCity);
             renderPulseData();
             renderFilteredNews();
+            if ((currentNewsCategory || 'all').toLowerCase() !== 'all') {
+                const allKey = 'all_' + country;
+                try {
+                    const cachedAll = localStorage.getItem('fokk_cached_pulse_' + allKey);
+                    if (cachedAll) {
+                        const parsedAll = JSON.parse(cachedAll);
+                        if (Array.isArray(parsedAll) && parsedAll.length > 0) {
+                            renderHomeTrendingArticles(parsedAll);
+                        }
+                    }
+                } catch(e){}
+                if (typeof window.FokkShieldBridge !== 'undefined') {
+                    if (typeof window.FokkShieldBridge.refreshLiveNewsForRegion === 'function') {
+                        window.FokkShieldBridge.refreshLiveNewsForRegion('all', country);
+                    } else if (typeof window.FokkShieldBridge.refreshLiveNews === 'function') {
+                        window.FokkShieldBridge.refreshLiveNews('all', country);
+                    }
+                }
+            }
         }
 
         function openCityPickerModal() {
