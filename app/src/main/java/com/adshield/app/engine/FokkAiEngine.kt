@@ -1001,7 +1001,11 @@ object FokkAiEngine {
      * to accept that premise. Only gates event-premise assertions (not weather/birthday/open
      * historical lookups) and compares explicit dates instead of accepting any date token.
      */
-    internal fun isDatedPremiseSupported(query: String, sources: List<CorroboratedSource>): Boolean {
+    internal fun isDatedPremiseSupported(
+        query: String,
+        sources: List<CorroboratedSource>,
+        pageContext: String = ""
+    ): Boolean {
         val q = query.lowercase(Locale.ROOT)
         // Skip non-event date lookups (weather, birthdays, holidays, open "what happened on <date>")
         if (Regex("""\b(?:weather|forecast|temperature|holiday|born\s+on|birthday|what\s+day|day\s+of\s+the\s+week)\b""").containsMatchIn(q)) {
@@ -1011,6 +1015,10 @@ object FokkAiEngine {
         val queryDates = extractCalendarDates(q)
         if (relativeWeekdayMatch == null && queryDates.isEmpty()) return true
 
+        val isActivePageOrVideoQuery = pageContext.trim().length >= 30 &&
+            Regex("""\b(?:this\s+(?:video|page|article|post|clip|watch|thread|review)|summarize|key\s+takeaways|tl;dr|tldr)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
+        if (isActivePageOrVideoQuery) return true
+
         val assertsSpecificPremise = Regex("""\b(?:speech|bill|policy|said|say|announced|statement|remarks|meeting|launch|deal|vote|signed|resigned|fired|died|quote|quoted)\b""").containsMatchIn(q)
         val isOpenDateDiscovery = !assertsSpecificPremise && (
             Regex("""^\s*what\s+happened\s+on\b""").containsMatchIn(q) ||
@@ -1019,7 +1027,13 @@ object FokkAiEngine {
             )
         if (isOpenDateDiscovery) return true
 
-        if (sources.isEmpty()) return false
+        val evidenceBlobs = buildList {
+            if (pageContext.isNotBlank()) add(pageContext.lowercase(Locale.ROOT))
+            sources.forEach { source ->
+                add("${source.title} ${source.snippet} ${source.timestamp}".lowercase(Locale.ROOT))
+            }
+        }
+        if (evidenceBlobs.isEmpty()) return false
 
         val genericPremiseStopWords = setOf(
             "what", "which", "when", "where", "who", "did", "does", "said", "say", "says", "their",
@@ -1044,8 +1058,7 @@ object FokkAiEngine {
         }
         val askedWeekday = relativeWeekdayMatch?.groupValues?.get(1)
 
-        return sources.any { source ->
-            val evidence = "${source.title} ${source.snippet} ${source.timestamp}".lowercase(Locale.ROOT)
+        return evidenceBlobs.any { evidence ->
             val termHits = premiseTerms.count { term -> Regex("""\b${Regex.escape(term)}\b""").containsMatchIn(evidence) }
             if (termHits < requiredTermHits) return@any false
 
@@ -1145,7 +1158,7 @@ object FokkAiEngine {
         if (answer.isBlank()) return answer
         val isActivePageOrVideoQuery = pageContext.trim().length >= 30 &&
             Regex("""\b(?:this\s+(?:video|page|article|post|clip|watch|thread|review)|summarize|key\s+takeaways|tl;dr|tldr)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
-        if (!isActivePageOrVideoQuery && !isDatedPremiseSupported(query, sources)) return unverifiedDatedPremiseReply()
+        if (!isActivePageOrVideoQuery && !isDatedPremiseSupported(query, sources, pageContext)) return unverifiedDatedPremiseReply()
 
         val q = query.lowercase(Locale.ROOT)
         val requiresLiveEvidence = !isActivePageOrVideoQuery &&
@@ -2178,7 +2191,7 @@ object FokkAiEngine {
                 if (emptyBrief.isNotBlank()) append(emptyBrief)
             }
             append("\nPRESENTATION & STRUCTURE (ADAPTIVE):\n")
-            append("- Direct Natural Opener (1–2 sentences): Open immediately with the decisive answer, scene hook, or core idea—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold key entities naturally; use `==key insight==` sparingly ONLY on dense analytical/comparison/verification replies (omit it on stories, lyrics, creative writing, and short direct facts).\n")
+            append("- Direct Natural Opener (1–2 sentences): Open immediately with the decisive answer, scene hook, or core idea—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold key entities naturally; highlight a single core fact with `==...==` sparingly ONLY on dense analytical/comparison/verification replies (never write the literal words `key insight`; omit highlights on stories, lyrics, creative writing, and short direct facts).\n")
             append("- VISUAL SPACING & ANTI-REPETITION RULES: Follow the Tailored Blueprint below faithfully so consecutive answers feel fresh and varied! Keep every prose paragraph concise (2–3 sentences / ~50 words max—NEVER write 10+ line walls of prose). NEVER place a Markdown table, timeline list, quote stanza (`>`), or key-numbers list directly after another table/list/quote or raw under a `###` heading—always put at least 1 short prose sentence in between. NEVER stamp `**Bottom Line:**` on every response (omit it for stories, lyrics, timelines, lists, explainers, and quick facts).\n")
             append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
             append(dynamicFormatBlueprint)
@@ -2200,7 +2213,11 @@ object FokkAiEngine {
         if (isExplicitNsfwPrompt(userQuery)) {
             return@withContext Pair("Oryn AI cannot generate or summarize sexually explicit content.", emptyList())
         }
-        if (!isDatedPremiseSupported(userQuery, externalSources)) {
+        val activePageEvidence = buildString {
+            if (pageTitle.isNotBlank()) append(pageTitle).append('\n')
+            if (cleanContext.isNotBlank()) append(cleanContext)
+        }
+        if (!isDatedPremiseSupported(userQuery, externalSources, activePageEvidence)) {
             return@withContext Pair(unverifiedDatedPremiseReply(), buildContextualFollowUps(pageTitle, userQuery))
         }
         checkAndConsumeDailyAiQuota(context)?.let { limitMsg ->
