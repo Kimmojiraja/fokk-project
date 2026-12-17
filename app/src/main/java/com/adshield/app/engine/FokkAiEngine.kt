@@ -851,9 +851,9 @@ object FokkAiEngine {
         sources: List<CorroboratedSource>
     ): String {
         val q = query.lowercase(Locale.ROOT)
-        val isSports = Regex("""\b(?:football|soccer|premier league|arsenal|city|united|chelsea|liverpool|tottenham|barcelona|madrid|bayern|dortmund|match)\b""")
+        val isSports = Regex("""\b(?:football|soccer|premier\s+league|champions\s+league|la\s+liga|bundesliga|serie\s+a|fa\s+cup|arsenal|man(?:chester)?\s+(?:city|united)|chelsea|liverpool|tottenham|barcelona|real\s+madrid|bayern|dortmund)\b""")
             .containsMatchIn(q)
-        val isDispute = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty|appeal|complaint|controvers(?:y|ial)|decision|foul|red card)\b""")
+        val isDispute = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty\s+(?:kick|call|box|decision)|red\s+card|disallowed\s+goal|foul)\b""")
             .containsMatchIn(q)
         if (!isSports || !isDispute) return answer
 
@@ -1094,6 +1094,7 @@ object FokkAiEngine {
             else -> compact
         }
         return withCurrency
+            .replace(Regex("""(\d+)\.0+(?!\d)"""), "$1")
             .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
             .replace("milliliters", "ml").replace("millilitres", "ml")
             .replace("cups", "cup").replace("titles", "title").replace("points", "point")
@@ -1168,7 +1169,7 @@ object FokkAiEngine {
             }
         }
         val allMeasuredNumbers = numericEvidenceTokens(allEvidence, includeBareNumbers = false)
-        val highRiskLine = Regex("""\b(?:roughly|approximately|about|equivalent|conversion|converted|estimate|estimated|calculated|adding|raises|would lift|around|approx\.?)\b""", RegexOption.IGNORE_CASE)
+        val highRiskLine = Regex("""\b(?:roughly|approximately|equivalent|conversion|converted|estimate|estimated|calculated|would lift|approx\.?)\b""", RegexOption.IGNORE_CASE)
         val quotePattern = Regex("""[\"“]([^\"”\n]{24,220})[\"”]""")
         val parenConversionRx = Regex("""\s*\(([^()\n]{2,64})\)""")
         val tableSepRx = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
@@ -1211,9 +1212,23 @@ object FokkAiEngine {
             } else {
                 allEvidence
             }
+            val normQuoteEvidence = quoteEvidence
+                .replace('’', '\'').replace('‘', '\'').replace('“', '"').replace('”', '"')
+                .replace(Regex("""\s+"""), " ")
             val hasUnverifiedQuote = quotePattern.findAll(workingLine).any { quote ->
-                val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
-                words.size >= 6 && !quoteEvidence.contains(quote.groupValues[1], ignoreCase = true)
+                val normQuote = quote.groupValues[1].trim()
+                    .replace('’', '\'').replace('‘', '\'').replace('“', '"').replace('”', '"')
+                    .replace(Regex("""\s+"""), " ")
+                val words = normQuote.split(" ")
+                if (words.size < 6) {
+                    false
+                } else if (normQuoteEvidence.contains(normQuote, ignoreCase = true)) {
+                    false
+                } else {
+                    // Allow truncated snippet prefix matches (e.g. snippet ends with "Was...")
+                    val prefix5 = words.take(5).joinToString(" ")
+                    !(normQuoteEvidence.contains("...") && normQuoteEvidence.contains(prefix5, ignoreCase = true))
+                }
             }
 
             val hasUnsupportedPrice = unsupportedMeasured.any { tok ->
@@ -1288,6 +1303,15 @@ object FokkAiEngine {
         var foundConflict = false
         val keptLines = mutableListOf<String>()
 
+        val genericLabels = setOf("note", "tip", "pro tip", "watch out", "example", "key point", "summary", "update", "fact", "detail")
+        fun unitKind(tok: String): String = when {
+            tok.startsWith("inr:") -> "inr"
+            tok.startsWith("usd:") -> "usd"
+            tok.startsWith("eur:") -> "eur"
+            tok.startsWith("gbp:") -> "gbp"
+            else -> tok.replace(Regex("""^[0-9.]+"""), "")
+        }
+
         for (line in answer.lines()) {
             val trimmed = line.trim()
             if (trimmed.startsWith("#")) {
@@ -1298,14 +1322,21 @@ object FokkAiEngine {
             val label = Regex("""^\s*(?:[-*•]\s+)?\*\*([^*:\n]{2,70})\*\*""").find(line)
                 ?.groupValues?.get(1)?.trim()?.trimEnd(':')?.lowercase(Locale.ROOT)
             val values = numericEvidenceTokens(line, includeBareNumbers = false)
-            val scopedKey = if (!label.isNullOrBlank()) "$currentSection::$label" else null
+            val scopedKey = if (!label.isNullOrBlank() && label !in genericLabels) "$currentSection::$label" else null
             var lineConflicted = false
 
             if (scopedKey != null && values.isNotEmpty()) {
                 val previous = seenBulletValues.putIfAbsent(scopedKey, values)
                 if (previous != null && previous != values) {
-                    foundConflict = true
-                    lineConflicted = true
+                    val prevByUnit = previous.groupBy(::unitKind)
+                    val curByUnit = values.groupBy(::unitKind)
+                    val sameUnitConflict = prevByUnit.keys.intersect(curByUnit.keys).any { u ->
+                        u.isNotBlank() && prevByUnit[u] != curByUnit[u]
+                    }
+                    if (sameUnitConflict) {
+                        foundConflict = true
+                        lineConflicted = true
+                    }
                 }
             }
             val volumeCup = Regex("""(\d+(?:\.\d+)?)\s*(?:l|lit(?:er|re)s?)\b[^\n]{0,64}?(\d+(?:\.\d+)?)\s*cups?""", RegexOption.IGNORE_CASE).find(line)
@@ -1333,10 +1364,10 @@ object FokkAiEngine {
 
     internal fun applyRumourStatusGate(query: String, answer: String, sources: List<CorroboratedSource>): String {
         val q = query.lowercase(Locale.ROOT)
-        val nonRumourContext = Regex("""\b(?:money|bank|upi|wire|file|files|data|photo|photos|visa|country|canada|australia|usa|uk|account|sign\s+in|login|bonus|letter|contract\s+law|how\s+to)\b""")
+        val nonRumourContext = Regex("""\b(?:money|bank|upi|wire|file|files|data|photo|photos|visa|country|city|apartment|house|home|university|college|school|job|career|tips|guide|checklist|cost\s+of|living\s+in|relocat\w*|account|sign\s+in|login|bonus|letter|contract\s+law|how\s+to)\b""")
             .containsMatchIn(q)
         if (nonRumourContext) return answer
-        val isRumourStatusQuestion = Regex("""\b(?:rumou?r(?:ed|s)?|unconfirmed|linked\s+with|transfer\s+rumou?r|moving\s+to|transfer(?:ring)?\s+to|signing\s+(?:for|with))\b""")
+        val isRumourStatusQuestion = Regex("""\b(?:rumou?r(?:ed|s)?|unconfirmed|linked\s+with|transfer\s+(?:rumou?r|news|update|target)|signing\s+(?:for|with)|(?:is|are)\s+[a-z0-9.\-']+(?:\s+[a-z0-9.\-']+){0,3}\s+(?:moving|transferring|signing|joining)\s+to)\b""")
             .containsMatchIn(q)
         if (!isRumourStatusQuestion) return answer
         val hasAuthoritativeConfirmation = sources.any { source ->

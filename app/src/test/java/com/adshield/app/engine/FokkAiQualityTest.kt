@@ -585,5 +585,29 @@ class FokkAiQualityTest {
         val cleanedInsight = FokkAiEngine.sanitizeLlmOutput("==key insight== No breaking news today.")
         assertFalse(cleanedInsight.contains("key insight", ignoreCase = true))
         assertTrue(cleanedInsight.contains("No breaking news today."))
+
+        // Systemic audit regressions:
+        // 1. Rumour gate must not hijack relocation/travel/university queries
+        val moveTokyoAnswer = "Moving to Tokyo requires a visa, residence card, and apartment deposit."
+        assertEquals(
+            moveTokyoAnswer,
+            FokkAiEngine.applyRumourStatusGate("Tips for moving to Tokyo", moveTokyoAnswer, emptyList())
+        )
+        // 2. Numeric consistency gate must not flag different units under the same label (e.g. % vs $)
+        val multiUnitSameLabel = "- **2024:** Revenue grew 12%.\n- **2024:** Total sales reached $50 million."
+        assertEquals(multiUnitSameLabel, FokkAiEngine.applyNumericConsistencyGate(multiUnitSameLabel))
+        // 3. Truncated headline quotes ending in "..." in snippets must not falsely drop news lines
+        val truncatedNewsSrc = CorroboratedSource(
+            title = "The biggest revelations of Jensen Huang's week in Was...",
+            url = "https://www.bbc.com/news/tech-1",
+            domain = "bbc.com",
+            snippet = "BBC News covered The biggest revelations of Jensen Huang's week in Was...",
+            sourceType = "NEWS"
+        )
+        val newsLine = "- BBC highlighted \"The biggest revelations of Jensen Huang's week in Washington\"[1]."
+        assertTrue(
+            FokkAiEngine.applyEvidenceGroundingGate("Latest tech news", newsLine, listOf(truncatedNewsSrc))
+                .contains("Jensen Huang")
+        )
     }
 }
