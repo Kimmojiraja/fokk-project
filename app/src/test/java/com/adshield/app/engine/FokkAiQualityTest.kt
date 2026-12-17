@@ -653,8 +653,32 @@ class FokkAiQualityTest {
                 "Did Arsenal win their last match?"
             )
         )
+        assertTrue(
+            FokkSearchAggregator.shouldFetchLiveSportsScoreboard(
+                "When is the next Premier League game?"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.shouldFetchLiveSportsScoreboard(
+                "Show the weekly Premier League fixtures schedule"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.shouldFetchLiveSportsScoreboard(
+                "Arsenal vs Chelsea: which club has won more trophies?"
+            )
+        )
 
-        // 2. Multi-line pipe-wrapped follow-ups at the end of an answer must be extracted, not leaked
+        // 2. Multi-line pipe-wrapped follow-ups at the end of an answer must be extracted, not leaked,
+        //    while real Markdown table rows containing questions stay untouched.
+        val tableEndingWithQuestions = """
+            | Question A | Question B |
+            |---|---|
+            | What is the primary trade-off? | How does pricing compare overall? |
+        """.trimIndent()
+        val (keptTable, tableFollowUps) = FokkAiEngine.extractImplicitFollowUps(tableEndingWithQuestions)
+        assertEquals(tableEndingWithQuestions, keptTable)
+        assertEquals("", tableFollowUps)
         val rawWithPipeFollowUps = """
             Declan Rice's new deal places him among Arsenal's top earners.
 
@@ -668,28 +692,33 @@ class FokkAiQualityTest {
         assertTrue(extractedFollowUps.contains("How does Rice's wage compare"))
         assertTrue(extractedFollowUps.contains("How does Arsenal's wage bill"))
 
-        // 3. Duplicate table header rows emitted mid-table must be stripped
+        // 3. Duplicate table header rows emitted mid-table must be stripped, AND
+        //    table rows with unverified/other-league entities or wrong clubs must be dropped
         val wageSrc = CorroboratedSource(
             title = "Premier League Midfielder Wages",
             url = "https://example.com/wages",
             domain = "example.com",
-            snippet = "Bruno Fernandes earns £320,000 per week at Man Utd. Kevin De Bruyne earns £280,000 per week at Man City.",
+            snippet = "Bruno Fernandes earns £320,000 per week at Manchester United. Declan Rice signed a new £350,000 deal at Arsenal. Enzo Fernandez plays for Chelsea.",
             sourceType = "NEWS"
         )
-        val tableWithDupHeader = """
+        val tableWithBadRows = """
             | Player | Club | Weekly Wage |
             |---|---|---|
             | Bruno Fernandes | Man Utd | £320,000 |
             | Player | Club | Weekly Wage |
-            | Kevin De Bruyne | Man City | £280,000 |
+            | Enzo Fernández | Man City | £350,000 |
+            | Frenkie de Jong | Barcelona | £320,000 |
+            | Declan Rice | Arsenal | £350,000 |
         """.trimIndent()
         val pruned = FokkAiEngine.applyEvidenceGroundingGate(
             query = "Compare Premier League midfielder wages",
-            answer = tableWithDupHeader,
+            answer = tableWithBadRows,
             sources = listOf(wageSrc)
         )
         assertEquals(1, Regex("""(?i)\|\s*Player\s*\|\s*Club\s*\|""").findAll(pruned).count())
         assertTrue(pruned.contains("Bruno Fernandes"))
-        assertTrue(pruned.contains("Kevin De Bruyne"))
+        assertTrue(pruned.contains("Declan Rice"))
+        assertFalse(pruned.contains("Enzo Fernández"))
+        assertFalse(pruned.contains("Frenkie de Jong"))
     }
 }
