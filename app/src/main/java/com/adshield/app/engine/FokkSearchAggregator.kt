@@ -2421,12 +2421,12 @@ object FokkSearchAggregator {
         if (!hasSportsEntity) return false
 
         val asksScoreOrFixture = Regex(
-            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|last game|next game|playing|vs\.?|versus|standings|points table|who won|did .* win|highlights)\b"""
+            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|playing|standings|points table|who won|did .* win|highlights|kickoff|kick-off)\b|\b(next|last|upcoming|recent)\b.{0,30}\b(game|games|match|matches|fixture|fixtures)\b"""
         ).containsMatchIn(q)
-        val asksBusinessOrContract = Regex(
-            """\b(wage|wages|salary|salaries|contract|contracts|pay|paid|highest[- ]paid|earning|earnings|net worth|transfer fee|market value|release clause|agent|extension|deal worth|per week|a week|per year|weekly|annual)\b"""
+        val asksBusinessOrHistorical = Regex(
+            """\b(wage|wages|salary|salaries|weekly wage|weekly salary|contract|contracts|pay|paid|highest[- ]paid|earning|earnings|net worth|transfer fee|market value|release clause|agent|extension|deal worth|per week|a week|per year|all[- ]time|history|historical|trophy|trophies|more titles|career stats)\b"""
         ).containsMatchIn(q)
-        return asksScoreOrFixture && !asksBusinessOrContract
+        return asksScoreOrFixture && !asksBusinessOrHistorical
     }
 
     /** True when the query has genuine sports/athletics/competition intent. */
