@@ -322,12 +322,12 @@ html.theme-light .icon-moon { display: block; }
 .btn-primary {
     background: linear-gradient(135deg, #22D3EE, #0EA5E9);
     color: #04121C;
-    box-shadow: 0 10px 30px rgba(14, 165, 233, 0.28);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 .btn-primary:hover {
-    background: linear-gradient(135deg, #67E8F9, #38BDF8);
-    box-shadow: 0 14px 36px rgba(14, 165, 233, 0.38);
+    background: linear-gradient(135deg, #38BDF8, #0284C7);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
 html.theme-light .btn-primary { color: #FFFFFF; }
