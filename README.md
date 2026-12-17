@@ -6,9 +6,9 @@
 
 A fast, private browser for Android. No ads. No telemetry. No account.
 
-[![Latest Release](https://img.shields.io/github/v/release/fokk-labs/fokknox?style=flat-square&color=38BDF8&label=Release)](https://github.com/fokk-labs/fokknox/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/fokk-labs/ondwave?style=flat-square&color=38BDF8&label=Release)](https://github.com/fokk-labs/ondwave/releases/latest)
 
-[Website](https://ondwave.com) · [Download](https://github.com/fokk-labs/fokknox/releases/latest) · [Features](FEATURES.md) · [Privacy](https://github.com/fokk-labs/fokknox/blob/main/PRIVACY.md) · [License](LICENSE)
+[Website](https://ondwave.com) · [Download](https://github.com/fokk-labs/ondwave/releases/latest) · [Features](FEATURES.md) · [Privacy](https://github.com/fokk-labs/ondwave/blob/main/PRIVACY.md) · [License](LICENSE)
 
 </div>
 
@@ -18,10 +18,10 @@ A fast, private browser for Android. No ads. No telemetry. No account.
 
 | Platform | Status | Download |
 | :--- | :--- | :--- |
-| **Android** | Main release | [Latest APK](https://github.com/fokk-labs/fokknox/releases/latest) |
-| **Windows** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
-| **Linux** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
-| **macOS** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
+| **Android** | Main release | [Latest APK](https://github.com/fokk-labs/ondwave/releases/latest) |
+| **Windows** | Alpha build | [Releases](https://github.com/fokk-labs/ondwave/releases) |
+| **Linux** | Alpha build | [Releases](https://github.com/fokk-labs/ondwave/releases) |
+| **macOS** | Alpha build | [Releases](https://github.com/fokk-labs/ondwave/releases) |
 
 Android is the main release. Desktop builds are in early Alpha. They are not ready for daily use, but you can download them from the releases page to try them.
 
@@ -52,7 +52,7 @@ Every feature works free with limits. **ondwave Pro** is optional at $4.99 per m
 You need JDK 17, Android SDK 34, and Gradle 8+.
 
 ```bash
-git clone https://github.com/fokk-labs/fokknox.git
+git clone https://github.com/fokk-labs/ondwave.git
 cd fokknox
 ./gradlew assembleDebug
 ```
