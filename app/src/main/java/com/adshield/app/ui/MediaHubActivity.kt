@@ -20613,10 +20613,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     "oldtimemusic.com", "songtell.com", "azlyrics.com", "lyrics.com",
                     "songmeanings.com", "lyricfind.com", "musixmatch.com"
                 )
+                val queryHasSportsIntent = FokkSearchAggregator.isSportsIntentQuery(cleanIntentQuestion)
                 val filteredImgSources = allSources.filter { src ->
                     if (src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)) return@filter false
                     val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                     if (lowValueGraphicDomains.any { d -> domLow == d || domLow.endsWith(".$d") }) return@filter false
+                    if (!queryHasSportsIntent && FokkSearchAggregator.isSportsOnlyDomain(domLow)) return@filter false
                     if (!FokkSearchAggregator.isCandidateRelevantToQuery(imgRelevanceAnchor, src.title, src.snippet, src.sourceType)) {
                         return@filter false
                     }
@@ -21001,7 +21003,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         // Copyright-free Wikimedia Commons photo fallback ONLY for non-media concrete landmarks/places/people/sports
                         val isMovieOrSongQuery = Regex("""\b(movies?|films?|series|shows?|songs?|tracks?|albums?|music|horror|comedy|thriller|action|odyssey|dune|novel|book|story|parts|trilogy|franchise|match|matches|fixture|fixtures|champions\s+league|premier\s+league|la\s+liga|ipl|auction|purse|retentions?|transfers?|squad|world\s+cup|scoreboard|arsenal|liverpool|barcelona|madrid|chelsea|united|city|sunrisers|srh|csk|rcb|kkr|mi|dc|pbks|rr|lsg|gt)\b""").containsMatchIn(qModeLower)
-                        if (loadedCards.size < 2 && isExplicitVisualStripQuery && !isMovieOrSongQuery && !answerHasVisualMediaClues) {
+                        if (loadedCards.size < 2 && isExplicitVisualStripQuery && !isNonVisualOrUnverifiedQuery && !isMovieOrSongQuery && !answerHasVisualMediaClues) {
                             runCatching {
                                 val commonsQ = cleanIntentQuestion
                                     .replace(Regex("""(?i)\b(what|which|who|where|when|how|show|give|me|images?|photos?|pictures?|best|top|about|the|of|in|for|story|parts|tough)\b"""), " ")
@@ -21019,6 +21021,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val keys = pages?.keys()
                                     while (keys != null && keys.hasNext() && loadedCards.size < 4) {
                                         val pObj = pages.optJSONObject(keys.next()) ?: continue
+                                        val fileTitle = pObj.optString("title", "")
+                                        if (!FokkSearchAggregator.isCommonsImageTitleRelevant(commonsQ, fileTitle)) continue
                                         val info = pObj.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
                                         val mime = info.optString("mime", "")
                                         if (!mime.startsWith("image/jpeg") && !mime.startsWith("image/png") && !mime.startsWith("image/webp")) continue
@@ -23540,13 +23544,27 @@ open class MediaHubActivity : AppCompatActivity() {
                 sourcesScroll.addView(sourcesRow)
                 sourcesContainer.addView(sourcesScroll)
 
-                if (allSources.isNotEmpty()) {
+                val displaySources = run {
+                    val relevantAll = allSources.filter { s ->
+                        val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
+                    }
+                    if (citedSearchSet.isNotEmpty()) {
+                        val pageSrc = relevantAll.filter { it.url == pageSourceUrl && pageSourceUrl.isNotBlank() }
+                        val citedOrdered = relevantAll.filter { it in citedSearchSet }
+                        val extras = relevantAll.filter { it !in citedSearchSet && it.url != pageSourceUrl }
+                        (citedOrdered + pageSrc + extras).distinctBy { it.url }
+                    } else {
+                        relevantAll
+                    }
+                }
+                if (displaySources.isNotEmpty()) {
                     sourcesContainer.visibility = View.VISIBLE
                 } else {
                     sourcesContainer.visibility = View.GONE
                 }
 
-                for (s in allSources.distinctBy {
+                for (s in displaySources.distinctBy {
                     FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
                 }.take(5)) {
                     val pill = LinearLayout(this@MediaHubActivity).apply {

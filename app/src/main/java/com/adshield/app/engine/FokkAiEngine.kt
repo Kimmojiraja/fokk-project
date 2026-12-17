@@ -931,44 +931,138 @@ object FokkAiEngine {
         return if (cleaned.length >= 60) cleaned else "Complete verbatim lyrics were not retrieved from external lyric databases right now. Ask for the song's themes, music video story, or credits, or try searching with the exact song and artist name."
     }
 
+    private data class ParsedCalendarDate(val day: Int, val month: Int, val year: Int?)
+
+    private fun parseMonthIndex(token: String): Int? = when (token.lowercase(Locale.ROOT).take(3)) {
+        "jan" -> 1; "feb" -> 2; "mar" -> 3; "apr" -> 4; "may" -> 5; "jun" -> 6
+        "jul" -> 7; "aug" -> 8; "sep" -> 9; "oct" -> 10; "nov" -> 11; "dec" -> 12
+        else -> null
+    }
+
+    private fun extractCalendarDates(text: String): List<ParsedCalendarDate> {
+        val out = mutableListOf<ParsedCalendarDate>()
+        val low = text.lowercase(Locale.ROOT)
+        // ISO: 2026-12-15
+        Regex("""\b(19\d{2}|20\d{2})-(\d{2})-(\d{2})\b""").findAll(low).forEach { m ->
+            val y = m.groupValues[1].toIntOrNull()
+            val mo = m.groupValues[2].toIntOrNull()
+            val d = m.groupValues[3].toIntOrNull()
+            if (mo != null && mo in 1..12 && d != null && d in 1..31) {
+                out.add(ParsedCalendarDate(d, mo, y))
+            }
+        }
+        // Day Month [Year]: 15 December 2026 / 15 Dec
+        Regex("""\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:,?\s+(19\d{2}|20\d{2}))?\b""")
+            .findAll(low).forEach { m ->
+                val d = m.groupValues[1].toIntOrNull()
+                val mo = parseMonthIndex(m.groupValues[2])
+                val y = m.groupValues[3].toIntOrNull()
+                if (mo != null && d != null && d in 1..31) {
+                    out.add(ParsedCalendarDate(d, mo, y))
+                }
+            }
+        // Month Day [Year]: December 15, 2026 / Dec 15
+        Regex("""\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(19\d{2}|20\d{2}))?\b""")
+            .findAll(low).forEach { m ->
+                val mo = parseMonthIndex(m.groupValues[1])
+                val d = m.groupValues[2].toIntOrNull()
+                val y = m.groupValues[3].toIntOrNull()
+                if (mo != null && d != null && d in 1..31) {
+                    out.add(ParsedCalendarDate(d, mo, y))
+                }
+            }
+        return out.distinct()
+    }
+
+    private fun weekdayNameForDate(d: ParsedCalendarDate): String? {
+        val year = d.year ?: return null
+        return runCatching {
+            val cal = java.util.Calendar.getInstance(Locale.US).apply {
+                set(year, d.month - 1, d.day, 12, 0, 0)
+            }
+            when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+                java.util.Calendar.MONDAY -> "monday"
+                java.util.Calendar.TUESDAY -> "tuesday"
+                java.util.Calendar.WEDNESDAY -> "wednesday"
+                java.util.Calendar.THURSDAY -> "thursday"
+                java.util.Calendar.FRIDAY -> "friday"
+                java.util.Calendar.SATURDAY -> "saturday"
+                java.util.Calendar.SUNDAY -> "sunday"
+                else -> null
+            }
+        }.getOrNull()
+    }
+
     /**
-     * A dated question is also a claim that a particular event happened on that date.  Search
-     * results that merely mention the same politician, club, or policy are not enough to accept
-     * that premise.  This check runs before generation and makes the refusal explicit rather
-     * than letting a fluent model fill the missing event with a plausible quote.
+     * A dated event question is also a claim that a specific event occurred on that date.
+     * Search results that merely mention the same person/topic on another date are not enough
+     * to accept that premise. Only gates event-premise assertions (not weather/birthday/open
+     * historical lookups) and compares explicit dates instead of accepting any date token.
      */
     internal fun isDatedPremiseSupported(query: String, sources: List<CorroboratedSource>): Boolean {
         val q = query.lowercase(Locale.ROOT)
-        val relativeDate = Regex("""\b(?:last|this|on)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
-        val explicitDate = Regex("""\b(?:on\s+)?(?:\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+20\d{2})?|20\d{2}-\d{2}-\d{2})\b""")
-        if (!relativeDate.containsMatchIn(q) && !explicitDate.containsMatchIn(q)) return true
+        // Skip non-event date lookups (weather, birthdays, holidays, open "what happened on <date>")
+        if (Regex("""\b(?:weather|forecast|temperature|holiday|born\s+on|birthday|what\s+day|day\s+of\s+the\s+week)\b""").containsMatchIn(q)) {
+            return true
+        }
+        val relativeWeekdayMatch = Regex("""\b(?:last|this|on)\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""").find(q)
+        val queryDates = extractCalendarDates(q)
+        if (relativeWeekdayMatch == null && queryDates.isEmpty()) return true
+
+        val isOpenHistoricalLookup = Regex("""^\s*what\s+happened\s+on\b""").containsMatchIn(q) &&
+            !Regex("""\b(?:speech|bill|policy|said|say|announced|statement|remarks|meeting|launch|deal|vote|signed)\b""").containsMatchIn(q)
+        if (isOpenHistoricalLookup) return true
+
         if (sources.isEmpty()) return false
 
-        val premiseStopWords = setOf(
-            "what", "which", "when", "where", "who", "did", "does", "said", "say", "their", "the",
-            "prime", "minister", "india", "speech", "last", "this", "monday", "tuesday", "wednesday",
-            "thursday", "friday", "saturday", "sunday", "about", "new", "policy", "made", "up", "on"
+        val genericPremiseStopWords = setOf(
+            "what", "which", "when", "where", "who", "did", "does", "said", "say", "says", "their",
+            "speech", "statement", "remarks", "address", "announced", "announce", "happened",
+            "occurred", "discussed", "talked", "regarding", "about", "last", "this", "monday",
+            "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january",
+            "february", "march", "april", "june", "july", "august", "september", "october",
+            "november", "december", "policy", "made", "event"
         )
-        val premiseTerms = q.split(Regex("""[^a-z0-9]+"""))
-            .filter { it.length >= 4 && it !in premiseStopWords && !FokkSearchAggregator.isFunctionalStopWord(it) }
+        val broadRoleWords = setOf(
+            "prime", "minister", "president", "government", "india", "indian", "official", "leader", "parliament"
+        )
+        val allTopicTerms = q.split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 4 && !it.all(Char::isDigit) && it !in genericPremiseStopWords && !FokkSearchAggregator.isFunctionalStopWord(it) }
             .distinct()
+        val specificTerms = allTopicTerms.filter { it !in broadRoleWords }
+        val premiseTerms = if (specificTerms.isNotEmpty()) specificTerms else allTopicTerms
         val requiredTermHits = when {
             premiseTerms.size >= 2 -> 2
             premiseTerms.size == 1 -> 1
             else -> 0
         }
+        val askedWeekday = relativeWeekdayMatch?.groupValues?.get(1)
+
         return sources.any { source ->
             val evidence = "${source.title} ${source.snippet} ${source.timestamp}".lowercase(Locale.ROOT)
             val termHits = premiseTerms.count { term -> Regex("""\b${Regex.escape(term)}\b""").containsMatchIn(evidence) }
-            val hasDateAnchor = relativeDate.containsMatchIn(evidence) ||
-                explicitDate.containsMatchIn(evidence) ||
-                Regex("""\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""").containsMatchIn(evidence)
-            termHits >= requiredTermHits && hasDateAnchor
+            if (termHits < requiredTermHits) return@any false
+
+            val sourceDates = extractCalendarDates(evidence)
+            val dateMatched = when {
+                queryDates.isNotEmpty() -> queryDates.any { qd ->
+                    sourceDates.any { sd ->
+                        sd.day == qd.day && sd.month == qd.month &&
+                            (qd.year == null || sd.year == null || sd.year == qd.year)
+                    }
+                }
+                askedWeekday != null -> {
+                    Regex("""\b${Regex.escape(askedWeekday)}\b""").containsMatchIn(evidence) ||
+                        sourceDates.any { sd -> weekdayNameForDate(sd) == askedWeekday }
+                }
+                else -> true
+            }
+            dateMatched
         }
     }
 
     private fun unverifiedDatedPremiseReply(): String =
-        "I couldn't verify a source that matches both the stated date and the specific event, so I can't reliably summarize or quote that speech. If you share the speech link, title, or a confirmed policy name, I can check it directly."
+        "I couldn't verify a source confirming that this specific event occurred on the stated date, so I can't reliably summarize or quote it. If you share a link, exact title, or another date, I can check it directly."
 
     private fun sourceIndexesCitedBy(line: String, sourceCount: Int): List<Int> =
         Regex("""\[(\d+)]""").findAll(line)
@@ -977,25 +1071,55 @@ object FokkAiEngine {
             .distinct()
             .toList()
 
-    private fun numericEvidenceTokens(text: String): Set<String> {
-        val withoutCitations = text.replace(Regex("""\[\d+]"""), " ")
-        val numberRegex = Regex(
-            """(?<![\p{L}\p{N}])(?:[₹$€£]\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|cups?|oz|mp(?:s)?|titles?|points?|years?|months?|days?|hours?))?""",
+    private fun stripLeadingListOrHeading(line: String): String =
+        line.replace(Regex("""^\s*(?:#{1,4}\s+|\d+[.)]\s+|[-*•]\s+)"""), "")
+
+    private fun normalizeNumericToken(raw: String): String =
+        raw.lowercase(Locale.ROOT)
+            .replace(Regex("""[\s,]"""), "")
+            .replace(Regex("""^(?:inr|rs\.?|usd|eur|gbp|₹|\$|€|£)"""), "")
+            .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
+            .replace("milliliters", "ml").replace("millilitres", "ml")
+            .replace("cups", "cup").replace("titles", "title").replace("points", "point")
+            .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
+            .replace("mps", "mp")
+
+    /**
+     * Extracts measured/quantified numeric tokens (numbers with units, currency, percentages,
+     * decimals, or multi-digit figures) while ignoring list numbering and bare small prose counts.
+     */
+    private fun numericEvidenceTokens(text: String, includeBareNumbers: Boolean = false): Set<String> {
+        val cleaned = text.lines().joinToString("\n") { stripLeadingListOrHeading(it) }
+            .replace(Regex("""\[\d+]"""), " ")
+            // Expand hyphenated ranges/seasons like 2025-26 or 0.3–0.5 into individual numbers too
+            .replace(Regex("""(\d)[–—-](\d)"""), "$1 $2")
+        val measuredRegex = Regex(
+            """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?|\d+(?:,\d{2,3})*(?:\.\d+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|oz|kg|g\b|mg|km|mi|mp(?:s)?|seats?|titles?|points?|billion|million|thousand|crore|lakh))""",
             RegexOption.IGNORE_CASE
         )
-        return numberRegex.findAll(withoutCitations).map { match ->
-            match.value.lowercase(Locale.ROOT)
-                .replace(Regex("""[\s,]"""), "")
-                .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
-                .replace("cups", "cup").replace("titles", "title").replace("points", "point")
-                .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
-        }.filter { it.any(Char::isDigit) }.toSet()
+        val out = mutableSetOf<String>()
+        measuredRegex.findAll(cleaned).forEach { match ->
+            val norm = normalizeNumericToken(match.value)
+            if (norm.any(Char::isDigit)) {
+                out.add(norm)
+                // Also record the bare numeric value so "3.7" in a source matches "3.7 L" when unit is separated
+                val bare = Regex("""\d+(?:\.\d+)?""").find(norm)?.value
+                if (!bare.isNullOrBlank()) out.add(bare)
+            }
+        }
+        if (includeBareNumbers) {
+            Regex("""(?<![\p{L}\p{N}])\d+(?:,\d{2,3})*(?:\.\d+)?(?![\p{L}\p{N}])""").findAll(cleaned).forEach { m ->
+                val bare = m.value.replace(",", "")
+                if (bare.isNotBlank()) out.add(bare)
+            }
+        }
+        return out
     }
 
     /**
-     * Keeps model prose from turning one sourced figure into a chain of unsourced conversions,
-     * estimates, or derived totals. A number may only survive when the same displayed number is
-     * present in the cited source (or, for legacy uncited text, in retrieved evidence).
+     * Surgically removes unsupported parenthetical conversions/estimates (e.g. "(13 cups)",
+     * "(~0.3-0.5 L)", "(approx. 150 MPs)") and unsourced derived estimate lines while preserving
+     * verified headlines, numbered lists, Markdown tables, and general-knowledge answers.
      */
     internal fun applyEvidenceGroundingGate(
         query: String,
@@ -1006,91 +1130,170 @@ object FokkAiEngine {
         if (!isDatedPremiseSupported(query, sources)) return unverifiedDatedPremiseReply()
 
         val q = query.lowercase(Locale.ROOT)
-        val requiresLiveEvidence = Regex("""\b(?:right now|latest|current|today|yesterday|live|price|rate|stock|currency|exchange|moving to|transfer|rumou?r|speech|prime minister|health|medical|recommended daily)\b""")
-            .containsMatchIn(q)
+        val requiresLiveEvidence = Regex("""\b(?:right now|today|yesterday|live|current(?:ly)?|latest)\b""").containsMatchIn(q) &&
+            Regex("""\b(?:price|rate|stock|currency|exchange|score|weather|news|speech|transfer|rumou?r)\b""").containsMatchIn(q)
         if (requiresLiveEvidence && sources.isEmpty()) {
             return "I couldn't retrieve reliable current sources for that, so I won't guess. Try again shortly or refine the subject and date."
         }
+        // Without external web sources (e.g. coding, math, general knowledge), only run consistency checks.
+        if (sources.isEmpty()) {
+            return applyNumericConsistencyGate(answer)
+        }
 
         val allEvidence = sources.joinToString("\n") { "${it.title}\n${it.snippet}\n${it.timestamp}" }
-        val allNumbers = numericEvidenceTokens(allEvidence)
-        val highRiskLine = Regex("""\b(?:roughly|approximately|about|equivalent|conversion|converted|estimate|estimated|calculated|adding|raises|would lift|per hour|per day|per week|per month)\b""", RegexOption.IGNORE_CASE)
-        val claimLine = Regex("""\b(?:said|announced|confirmed|won|released|priced|costs?|starts? at|moving|joining|signed|recommended|should drink|intake)\b""", RegexOption.IGNORE_CASE)
-        val quotePattern = Regex("""[\"“]([^\"”\n]{16,220})[\"”]""")
+        val allNumbers = numericEvidenceTokens(allEvidence, includeBareNumbers = true)
+        val highRiskLine = Regex("""\b(?:roughly|approximately|about|equivalent|conversion|converted|estimate|estimated|calculated|adding|raises|would lift|around|approx\.?)\b""", RegexOption.IGNORE_CASE)
+        val quotePattern = Regex("""[\"“]([^\"”\n]{24,220})[\"”]""")
+        val parenConversionRx = Regex("""\s*\(([^()\n]{2,64})\)""")
+        val tableSepRx = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
+        var strippedUnsupportedConversion = false
         var droppedNumericLine = false
 
-        val safeLines = answer.lines().filter { rawLine ->
-            val line = rawLine.trim()
-            if (line.isBlank() || line.startsWith("#") || line.startsWith("SUGGESTED_")) return@filter true
-            val cited = sourceIndexesCitedBy(line, sources.size)
-            val scopedEvidence = if (cited.isNotEmpty()) {
-                cited.joinToString("\n") { idx -> "${sources[idx].title}\n${sources[idx].snippet}\n${sources[idx].timestamp}" }
-            } else allEvidence
-            val scopedNumbers = numericEvidenceTokens(scopedEvidence)
-            val lineNumbers = numericEvidenceTokens(line)
-            // An inline citation narrows the proof obligation to that source. Without a citation
-            // we retain a compatibility path for older providers, but still require the displayed
-            // number to exist somewhere in retrieved evidence.
-            val availableNumbers = if (cited.isNotEmpty()) scopedNumbers else allNumbers
-            val unsupportedNumbers = lineNumbers.filter { it !in availableNumbers }
-            val hasUnverifiedQuote = quotePattern.findAll(line).any { quote ->
-                val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
-                words.size >= 6 && !scopedEvidence.contains(quote.groupValues[1], ignoreCase = true)
+        val cleanedLines = mutableListOf<String>()
+        for (rawLine in answer.lines()) {
+            val trimmed = rawLine.trim()
+            if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith("SUGGESTED_") ||
+                tableSepRx.matches(trimmed) || (trimmed.startsWith("|") && trimmed.endsWith("|") && !trimmed.any(Char::isDigit))
+            ) {
+                cleanedLines.add(rawLine)
+                continue
             }
-            val needsCitation = requiresLiveEvidence && claimLine.containsMatchIn(line) && sources.isNotEmpty()
-            val keep = unsupportedNumbers.isEmpty() && !hasUnverifiedQuote &&
-                !(needsCitation && cited.isEmpty() && lineNumbers.isNotEmpty()) &&
-                !(highRiskLine.containsMatchIn(line) && lineNumbers.isNotEmpty() && unsupportedNumbers.isNotEmpty())
-            if (!keep && lineNumbers.isNotEmpty()) droppedNumericLine = true
-            keep
-        }.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
 
-        val consistency = applyNumericConsistencyGate(safeLines)
-        if (consistency == null) {
-            return "The retrieved sources do not give one consistent, directly supported value, so I’m leaving the number unquoted rather than choosing or calculating one."
+            // 1. Strip unsupported parenthetical conversions/estimates while keeping the sourced core figure
+            var workingLine = rawLine
+            workingLine = parenConversionRx.replace(workingLine) { m ->
+                val inner = m.groupValues[1]
+                val innerMeasured = numericEvidenceTokens(inner, includeBareNumbers = false)
+                val hasUnsupported = innerMeasured.any { tok ->
+                    tok !in allNumbers && Regex("""\d+(?:\.\d+)?""").find(tok)?.value !in allNumbers
+                }
+                if (innerMeasured.isNotEmpty() && hasUnsupported) {
+                    strippedUnsupportedConversion = true
+                    ""
+                } else {
+                    m.value
+                }
+            }.replace(Regex("""[ \t]{2,}"""), " ")
+
+            // 2. Check remaining measured numbers and long direct quotes against retrieved evidence
+            val remainingMeasured = numericEvidenceTokens(workingLine, includeBareNumbers = false)
+            val unsupportedMeasured = remainingMeasured.filter { tok ->
+                // Check full token or its bare numeric core against all retrieved evidence
+                val bare = Regex("""\d+(?:\.\d+)?""").find(tok)?.value
+                tok !in allNumbers && (bare == null || bare !in allNumbers)
+            }
+            val hasUnverifiedQuote = quotePattern.findAll(workingLine).any { quote ->
+                val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
+                words.size >= 6 && !allEvidence.contains(quote.groupValues[1], ignoreCase = true)
+            }
+
+            val isTableRow = workingLine.trim().startsWith("|") && workingLine.trim().endsWith("|")
+            val shouldDrop = hasUnverifiedQuote ||
+                (!isTableRow && unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
+
+            if (shouldDrop) {
+                droppedNumericLine = true
+            } else {
+                cleanedLines.add(workingLine)
+            }
         }
-        if (consistency.length >= 42) return consistency
-        return if (droppedNumericLine) {
+
+        // Remove any orphaned ### heading whose body lines were all dropped
+        val prunedLines = mutableListOf<String>()
+        for (i in cleanedLines.indices) {
+            val cur = cleanedLines[i].trim()
+            if (cur.startsWith("#")) {
+                val nextContent = cleanedLines.drop(i + 1).firstOrNull { it.trim().isNotBlank() }?.trim().orEmpty()
+                if (nextContent.isBlank() || nextContent.startsWith("#")) continue
+            }
+            prunedLines.add(cleanedLines[i])
+        }
+
+        val safeBody = prunedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+        val consistentBody = applyNumericConsistencyGate(safeBody)
+
+        if (consistentBody.length >= 24) return consistentBody
+        return if (droppedNumericLine || strippedUnsupportedConversion) {
             "I found relevant sources, but not enough direct evidence to repeat every number safely. I’ve omitted unsupported conversions or estimates rather than calculating them."
-        } else answer
+        } else {
+            answer
+        }
     }
 
-    /** Returns null if the model states two incompatible numeric values for the same item. */
-    private fun applyNumericConsistencyGate(answer: String): String? {
+    /**
+     * Detects and resolves self-contradictions within the same answer (e.g. the same item given
+     * two different prices in the same section, or the same volume paired with two different cup
+     * counts like "3.7 L (13 cups)" and "3.7 L (15.5 cups)"). Scoped by `###` section headings
+     * so comparing two different products never triggers a false positive.
+     */
+    internal fun applyNumericConsistencyGate(answer: String): String {
+        if (answer.isBlank()) return answer
         val seenBulletValues = mutableMapOf<String, Set<String>>()
         val seenVolumeCupPairs = mutableMapOf<String, String>()
+        var currentSection = ""
+        var foundConflict = false
+        val keptLines = mutableListOf<String>()
+
         for (line in answer.lines()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("#")) {
+                currentSection = trimmed.trimStart('#').trim().lowercase(Locale.ROOT)
+                keptLines.add(line)
+                continue
+            }
             val label = Regex("""^\s*(?:[-*•]\s+)?\*\*([^*:\n]{2,70})\*\*""").find(line)
-                ?.groupValues?.get(1)?.trim()?.lowercase(Locale.ROOT)
-            val values = numericEvidenceTokens(line)
-            if (!label.isNullOrBlank() && values.isNotEmpty()) {
-                val previous = seenBulletValues.putIfAbsent(label, values)
-                if (previous != null && previous != values) return null
+                ?.groupValues?.get(1)?.trim()?.trimEnd(':')?.lowercase(Locale.ROOT)
+            val values = numericEvidenceTokens(line, includeBareNumbers = false)
+            val scopedKey = if (!label.isNullOrBlank()) "$currentSection::$label" else null
+            var lineConflicted = false
+
+            if (scopedKey != null && values.isNotEmpty()) {
+                val previous = seenBulletValues.putIfAbsent(scopedKey, values)
+                if (previous != null && previous != values) {
+                    foundConflict = true
+                    lineConflicted = true
+                }
             }
             val volumeCup = Regex("""(\d+(?:\.\d+)?)\s*(?:l|lit(?:er|re)s?)\b[^\n]{0,64}?(\d+(?:\.\d+)?)\s*cups?""", RegexOption.IGNORE_CASE).find(line)
             if (volumeCup != null) {
                 val litres = volumeCup.groupValues[1]
                 val cups = volumeCup.groupValues[2]
                 val previousCups = seenVolumeCupPairs.putIfAbsent(litres, cups)
-                if (previousCups != null && previousCups != cups) return null
+                if (previousCups != null && previousCups != cups) {
+                    foundConflict = true
+                    lineConflicted = true
+                }
+            }
+            if (!lineConflicted) {
+                keptLines.add(line)
             }
         }
-        return answer
+        if (!foundConflict) return answer
+        val reconciled = keptLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+        return if (reconciled.length >= 24) {
+            "$reconciled\n\n*Note: Sources report differing figures for one repeated item; conflicting values were omitted to keep the answer consistent.*"
+        } else {
+            "The retrieved sources do not give one consistent, directly supported value, so I’m leaving the number unquoted rather than choosing or calculating one."
+        }
     }
 
-    private fun applyRumourStatusGate(query: String, answer: String, sources: List<CorroboratedSource>): String {
+    internal fun applyRumourStatusGate(query: String, answer: String, sources: List<CorroboratedSource>): String {
         val q = query.lowercase(Locale.ROOT)
-        val isRumourStatusQuestion = Regex("""\b(?:rumou?r|reported|unconfirmed|moving to|transfer|joining|signing|linked with)\b""")
+        val nonRumourContext = Regex("""\b(?:money|bank|upi|wire|file|files|data|photo|photos|visa|country|canada|australia|usa|uk|account|sign\s+in|login|bonus|letter|contract\s+law|how\s+to)\b""")
+            .containsMatchIn(q)
+        if (nonRumourContext) return answer
+        val isRumourStatusQuestion = Regex("""\b(?:rumou?r(?:ed|s)?|unconfirmed|linked\s+with|transfer\s+rumou?r|moving\s+to|transfer(?:ring)?\s+to|signing\s+(?:for|with))\b""")
             .containsMatchIn(q)
         if (!isRumourStatusQuestion) return answer
-        val hasOfficialConfirmation = sources.any { source ->
-            val domain = source.domain.lowercase(Locale.ROOT)
-            source.sourceType == "FACT_DB" || domain.endsWith(".gov") ||
-                Regex("""(?:premierleague|uefa|fifa|thefa|nfl|nba|mlb|club|fc|official)""").containsMatchIn(domain)
+        val hasAuthoritativeConfirmation = sources.any { source ->
+            val domain = source.domain.lowercase(Locale.ROOT).removePrefix("www.")
+            source.sourceType in setOf("FACT_DB", "ENCYCLOPEDIA") || domain.endsWith(".gov") ||
+                Regex("""(?:premierleague|uefa|fifa|thefa|nfl|nba|mlb|club|fc|official)""").containsMatchIn(domain) ||
+                domain in setOf("bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "skysports.com", "espn.com", "theathletic.com", "theguardian.com", "nytimes.com")
         }
         val assertsMove = Regex("""\b(?:is moving|will join|has joined|is signing|has signed|deal is done|confirmed move)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(answer)
-        return if (!hasOfficialConfirmation && (assertsMove || sources.count { it.sourceType == "NEWS" } < 2)) {
+        return if (!hasAuthoritativeConfirmation && (assertsMove || sources.count { it.sourceType == "NEWS" } < 2)) {
             "I couldn't verify an official announcement or enough independent reporting to call this move confirmed. Treat it as reported or unconfirmed until the club, company, or person involved announces it."
         } else answer
     }
@@ -1176,9 +1379,6 @@ object FokkAiEngine {
         pagePublished: String = ""
     ): FokkAiAnalysis = withContext(Dispatchers.IO) {
         val cleanContext = cleanDropCaps(pageContext)
-        val externalSources = externalSources.filter { s ->
-            s.sourceType == "FACT_DB" || FokkSearchAggregator.isCandidateRelevantToQuery(pageTitle + " " + pageContext.take(80), s.title, s.snippet, s.sourceType)
-        }
         val analysisCacheKey = "${pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(600).hashCode()}|${fingerprintSources(externalSources)}"
         analysisCache[analysisCacheKey]?.let { entry ->
             if (System.currentTimeMillis() - entry.cachedAtMs <= ANALYSIS_CACHE_TTL_MS) {
@@ -1676,7 +1876,8 @@ object FokkAiEngine {
         val isHealthGuidance = Regex("""\b(?:recommended daily|water intake|hydration|medical|symptom|dose|dosage|health)\b""").containsMatchIn(q)
         val isAmbiguousSingleName = q.split(Regex("""\s+""")).size <= 5 &&
             Regex("""^(?:tell me about|what is|who is|explain)?\s*(?:mercury|jaguar|java|turkey|saturn)\??$""").containsMatchIn(q)
-        val isRumourStatus = Regex("""\b(?:rumou?r|reported|unconfirmed|moving to|transfer|joining|signing|linked with)\b""").containsMatchIn(q)
+        val isRumourStatus = !Regex("""\b(?:money|bank|upi|wire|file|files|data|photo|photos|visa|country|canada|australia|usa|uk|account|sign\s+in|login|bonus|letter|how\s+to)\b""").containsMatchIn(q) &&
+            Regex("""\b(?:rumou?r(?:ed|s)?|unconfirmed|linked\s+with|transfer\s+rumou?r|moving\s+to|transfer(?:ring)?\s+to|signing\s+(?:for|with))\b""").containsMatchIn(q)
         val isSongOrWorkMeaning = Regex("""\b(song|lyrics?|track|meaning|mean|symbolism|theme|themes|ending|explained)\b""").containsMatchIn(q) && !isListOrCatalog
         val hostLow = pageHost.lowercase(Locale.ROOT).removePrefix("www.")
         val isFeedSocialHost = FokkSearchAggregator.isSocialDomain(hostLow) &&
@@ -1733,24 +1934,27 @@ object FokkAiEngine {
                 "  • Chosen Format (Live Data Snapshot): Open with the single most recent directly sourced value and its source timestamp. Add a compact `### Live Snapshot` with at most 3 label/value bullets. Copy numbers and units exactly as displayed by the source—NEVER convert currencies, calculate changes, estimate a range, or mix values from different timestamps.\n"
             AnswerFormatMode.HEALTH_GUIDANCE ->
                 "  • Chosen Format (Evidence-Aware Health Guide): Open with a cautious, directly sourced baseline—not a prescription. Use `### What the guidance says` for 2–3 short source-backed bullets, then `### When it changes` for clearly labelled individual factors. Do not calculate personalised targets, do not add unsupported cup/litre conversions, and suggest professional advice for medical conditions, pregnancy, or fluid restrictions.\n"
-            AnswerFormatMode.AMBIGUITY_CLARIFIER ->
-                "  • Chosen Format (Disambiguation Card): State the most likely meaning in one sentence, then use `### Which Mercury?` with 3–4 concise bullets for the plausible senses. Ask one focused question before giving deep detail; never silently blend the planet, element, mythology, brands, or artists.\n"
+            AnswerFormatMode.AMBIGUITY_CLARIFIER -> {
+                val ambigTerm = Regex("""\b(mercury|jaguar|java|turkey|saturn)\b""", RegexOption.IGNORE_CASE)
+                    .find(userQuery)?.groupValues?.get(1)?.replaceFirstChar { it.titlecase(Locale.ROOT) } ?: "Topic"
+                "  • Chosen Format (Disambiguation Card): State the most likely meaning in one sentence, then use `### Which $ambigTerm?` with 3–4 concise bullets for the plausible senses. Ask one focused question before giving deep detail; never silently blend unrelated meanings.\n"
+            }
             AnswerFormatMode.RUMOUR_STATUS ->
                 "  • Chosen Format (Confirmation Status): Start with `Reported, not confirmed` unless an official announcement is in the sources. Use two concise callouts: `- **What is reported:**` and `- **What is confirmed:**`. Do not state a transfer, move, signing, or deal as fact from rumours, social posts, or a single outlet.\n"
             AnswerFormatMode.CURATED_SHOWCASE ->
-                "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table and avoid `Bottom Line:`. Add rankings as a vertical numbered list with bold titles, and use vertical cards for images.\n"
+                "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table and avoid `Bottom Line:`.\n"
             AnswerFormatMode.COMPARISON_VERDICT ->
-                "  • Chosen Format (Decision & Verdict): Open with 1–2 concise sentences + `==key insight==`, follow with a 1-sentence prose transition BEFORE any Markdown Table (`| Aspect | Detail |`, keeping column 0 short < 24 chars and omitting empty rows) OR `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish with `### Who Should Choose It`. Add comparisons as a table or side-by-side bullets with a clean, modern look.\n"
+                "  • Chosen Format (Decision & Verdict): Open with 1–2 concise sentences + `==key insight==`, follow with a 1-sentence prose transition BEFORE any Markdown Table (`| Aspect | Detail |`, keeping column 0 short < 24 chars and omitting empty rows) OR `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish with `### Who Should Choose It`.\n"
             AnswerFormatMode.HOWTO_PLAYBOOK ->
                 "  • Chosen Format (Actionable Walkthrough): Open with a 1-sentence goal summary, add `### Step-by-Step` with numbered `1.` steps and fenced code blocks where useful, then finish with `- **Pro Tip:**` / `- **Watch Out:**` callouts (no `Bottom Line:`).\n"
             AnswerFormatMode.SPORTS_DOSSIER ->
-                "  • Chosen Format (Records & Tactical Breakdown): Open with 1–2 crisp sentences + `==key insight==`, write 1 prose intro sentence BEFORE either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis. Add video sources with timestamps and thumbnails.\n"
+                "  • Chosen Format (Records & Tactical Breakdown): Open with 1–2 crisp sentences + `==key insight==`, write 1 prose intro sentence BEFORE either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis.\n"
             AnswerFormatMode.SONG_MEANING_AND_CRAFT ->
                 "  • Chosen Format (Thematic & Credits Breakdown): Open with 2 concise thematic sentences, optionally include ONE `> \"...\"` lyric/hook quote ONLY when followed by prose (never immediately above a table!), then a 1-sentence transition before either `### Track Snapshot` (`- **Role** — details`) OR a compact 2-column table (`| Credit | Details |`), and close naturally with the music video / production note (no `Bottom Line:`).\n"
             AnswerFormatMode.DEBATE_PERSPECTIVES ->
                 "  • Chosen Format (Balanced Perspectives): Open with 2 neutral framing sentences, contrast sides via `- **Case For:** ...` and `- **Case Against:** ...` callouts, and conclude with `### Where Evidence Lands` prose.\n"
             AnswerFormatMode.SOCIAL_POST_DECODER ->
-                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in short 2-sentence paragraphs, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if the user explicitly asked to verify a disputed claim—close naturally without `Bottom Line:`. Add image sources as vertical cards with captions.\n"
+                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in short 2-sentence paragraphs, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if the user explicitly asked to verify a disputed claim—close naturally without `Bottom Line:`.\n"
             AnswerFormatMode.MECHANISM_EXPLAINER ->
                 "  • Chosen Format (Mental Model & Breakdown): Open with a crisp 2-sentence direct explanation (no 10-line walls of text and no `Confirmed:`/`Missing Context:` audit boxes!), break down `### How It Came Together` or `### How It Works` in 3–4 scannable numbered stages, and close with a short `### Why It Matters` paragraph.\n"
             AnswerFormatMode.MODULAR_BRIEF ->
@@ -1781,9 +1985,6 @@ object FokkAiEngine {
         val apiKey = resolveApiKey(context)
         val isCustomKey = hasCustomOrBuildKey(context)
         val cleanContext = sanitizeWebpageNoise(pageContext)
-        val externalSources = externalSources.filter { s ->
-            s.sourceType == "FACT_DB" || FokkSearchAggregator.isCandidateRelevantToQuery(userQuery, s.title, s.snippet, s.sourceType)
-        }
 
         val isInternalPage = pageTitle.equals("Fokk", ignoreCase = true) ||
                 pageTitle.equals("Oryn AI", ignoreCase = true) ||
@@ -1891,7 +2092,6 @@ object FokkAiEngine {
             append("\nPRESENTATION & STRUCTURE (ADAPTIVE):\n")
             append("- Direct Natural Opener (1–2 sentences): Open immediately with the decisive answer, scene hook, or core idea—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold key entities naturally; use `==key insight==` sparingly ONLY on dense analytical/comparison/verification replies (omit it on stories, lyrics, creative writing, and short direct facts).\n")
             append("- VISUAL SPACING & ANTI-REPETITION RULES: Follow the Tailored Blueprint below faithfully so consecutive answers feel fresh and varied! Keep every prose paragraph concise (2–3 sentences / ~50 words max—NEVER write 10+ line walls of prose). NEVER place a Markdown table, timeline list, quote stanza (`>`), or key-numbers list directly after another table/list/quote or raw under a `###` heading—always put at least 1 short prose sentence in between. NEVER stamp `**Bottom Line:**` on every response (omit it for stories, lyrics, timelines, lists, explainers, and quick facts).\n")
-            append("- MODERN VISUALS: Use clean metric cards for numbers and stats, compact source chips with icons and publish dates, vertical image galleries with captions, and zebra-striped comparison tables with short labels. Keep layouts clean and free of noise.\n")
             append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
             append(dynamicFormatBlueprint)
             append("  • Catalog & Work Expansion ('other songs', 'songs from this movie', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify the movie, album, or artist, then list verified entries directly from LIVE WEB SOURCES & Apple Music / Wikipedia data—NEVER fabricate unverified titles or restrict a full soundtrack/catalog to one track.\n")
@@ -2398,7 +2598,7 @@ object FokkAiEngine {
                 })
                 put("contents", contents)
                 put("generationConfig", JSONObject().apply {
-                    put("temperature", 0.24)
+                    put("temperature", 0.15)
                     put("maxOutputTokens", 4608)
                     if (model.contains("2.5")) {
                         put("thinkingConfig", JSONObject().put("thinkingBudget", 1024))
@@ -2542,7 +2742,7 @@ object FokkAiEngine {
             val body = JSONObject().apply {
                 put("model", model)
                 put("max_tokens", 4608)
-                put("temperature", 0.28)
+                put("temperature", 0.18)
                 put("frequency_penalty", 0.08)
                 put("presence_penalty", 0.1)
                 if (useStream) put("stream", true)
