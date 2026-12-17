@@ -8850,13 +8850,14 @@
                     const normReg = (actualRegion || currentCountry || 'global').toLowerCase();
                     try {
                         localStorage.setItem('fokk_cached_pulse_' + normReg + '_' + normCat, JSON.stringify(parsed));
-                        localStorage.setItem('fokk_cached_pulse_' + normCat, JSON.stringify(parsed));
                     } catch (e) {}
 
-                    if ((normCat === currentNewsCategory || currentNewsCategory === 'all') && normReg === currentCountry) {
+                    const activeReg = (currentCountry || 'global').toLowerCase();
+                    const activeCat = (currentNewsCategory || 'all').toLowerCase();
+                    if (normCat === activeCat && normReg === activeReg) {
                         renderNewsCards(parsed);
                     }
-                    if (normReg === currentCountry) {
+                    if (normReg === activeReg && normCat === 'all') {
                         renderHomeTrendingArticles(parsed);
                     }
                 }
@@ -8865,19 +8866,55 @@
             }
         };
 
-        function renderFilteredNews(retryCount = 0) {
-            const cat = currentNewsCategory;
-            const country = currentCountry || 'global';
-            const cacheKey = country + '_' + cat;
+        let newsRenderToken = 0;
 
-            // 1. Instant check from localStorage
+        function showNewsSkeleton() {
+            const newsList = document.getElementById('pulseNewsList');
+            if (!newsList) return;
+            newsList.innerHTML = `
+                <div class="pulse-news-skeleton">
+                    <div class="skeleton-img"></div>
+                    <div class="skeleton-lines">
+                        <div class="skeleton-line" style="width:92%"></div>
+                        <div class="skeleton-line" style="width:75%"></div>
+                        <div class="skeleton-line" style="width:40%"></div>
+                    </div>
+                </div>
+                <div class="pulse-news-skeleton">
+                    <div class="skeleton-img"></div>
+                    <div class="skeleton-lines">
+                        <div class="skeleton-line" style="width:85%"></div>
+                        <div class="skeleton-line" style="width:68%"></div>
+                        <div class="skeleton-line" style="width:35%"></div>
+                    </div>
+                </div>
+                <div class="pulse-news-skeleton">
+                    <div class="skeleton-img"></div>
+                    <div class="skeleton-lines">
+                        <div class="skeleton-line" style="width:90%"></div>
+                        <div class="skeleton-line" style="width:60%"></div>
+                        <div class="skeleton-line" style="width:45%"></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderFilteredNews(retryCount = 0, token = null) {
+            const cat = (currentNewsCategory || 'all').toLowerCase();
+            const country = (currentCountry || 'global').toLowerCase();
+            const cacheKey = country + '_' + cat;
+            const activeToken = token !== null ? token : ++newsRenderToken;
+            let renderedFromCache = false;
+
+            // 1. Instant check from country+category localStorage only (never bleed another country's cache)
             try {
-                const local = localStorage.getItem('fokk_cached_pulse_' + cacheKey) || localStorage.getItem('fokk_cached_pulse_' + cat);
+                const local = localStorage.getItem('fokk_cached_pulse_' + cacheKey);
                 if (local) {
                     const parsed = JSON.parse(local);
                     if (Array.isArray(parsed) && parsed.length > 0) {
                         renderNewsCards(parsed);
-                        renderHomeTrendingArticles(parsed);
+                        if (cat === 'all') renderHomeTrendingArticles(parsed);
+                        renderedFromCache = true;
                     }
                 }
             } catch (e) {}
@@ -8896,48 +8933,32 @@
                         if (Array.isArray(parsed) && parsed.length > 0) {
                             try {
                                 localStorage.setItem('fokk_cached_pulse_' + cacheKey, raw);
-                                localStorage.setItem('fokk_cached_pulse_' + cat, raw);
                             } catch(e){}
-                            renderNewsCards(parsed);
-                            renderHomeTrendingArticles(parsed);
+                            if (activeToken === newsRenderToken) {
+                                renderNewsCards(parsed);
+                                if (cat === 'all') renderHomeTrendingArticles(parsed);
+                            }
                             return;
                         }
-                    } else if (retryCount < 5) {
-                        setTimeout(() => renderFilteredNews(retryCount + 1), 600);
+                    } else {
+                        if (!renderedFromCache && retryCount === 0) {
+                            showNewsSkeleton();
+                        }
+                        if (retryCount < 8) {
+                            setTimeout(() => {
+                                if (activeToken === newsRenderToken) {
+                                    renderFilteredNews(retryCount + 1, activeToken);
+                                }
+                            }, 350);
+                        }
                         return;
                     }
                 }
             } catch (e) {}
 
             // 3. Shimmer skeleton placeholder while loading first time
-            const newsList = document.getElementById('pulseNewsList');
-            if (newsList && newsList.children.length === 0) {
-                newsList.innerHTML = `
-                    <div class="pulse-news-skeleton">
-                        <div class="skeleton-img"></div>
-                        <div class="skeleton-lines">
-                            <div class="skeleton-line" style="width:92%"></div>
-                            <div class="skeleton-line" style="width:75%"></div>
-                            <div class="skeleton-line" style="width:40%"></div>
-                        </div>
-                    </div>
-                    <div class="pulse-news-skeleton">
-                        <div class="skeleton-img"></div>
-                        <div class="skeleton-lines">
-                            <div class="skeleton-line" style="width:85%"></div>
-                            <div class="skeleton-line" style="width:68%"></div>
-                            <div class="skeleton-line" style="width:35%"></div>
-                        </div>
-                    </div>
-                    <div class="pulse-news-skeleton">
-                        <div class="skeleton-img"></div>
-                        <div class="skeleton-lines">
-                            <div class="skeleton-line" style="width:90%"></div>
-                            <div class="skeleton-line" style="width:60%"></div>
-                            <div class="skeleton-line" style="width:45%"></div>
-                        </div>
-                    </div>
-                `;
+            if (!renderedFromCache) {
+                showNewsSkeleton();
             }
         }
 

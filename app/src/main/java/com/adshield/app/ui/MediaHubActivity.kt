@@ -2015,8 +2015,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     var redirects = 0
                     while (redirects < 4) {
                         val conn = URL(currentUrl).openConnection() as HttpURLConnection
-                        conn.connectTimeout = 4500
-                        conn.readTimeout = 4500
+                        conn.connectTimeout = 2500
+                        conn.readTimeout = 2800
                         conn.instanceFollowRedirects = true
                         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36")
                         val code = conn.responseCode
@@ -2048,9 +2048,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     val cleanDate = rawPubDate.replace("<![CDATA[", "").replace("]]>", "").trim()
                     val ms = runCatching {
                         java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(cleanDate)?.time
-                            ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(cleanDate)?.time
-                            ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(cleanDate.take(19))?.time
-                    }.getOrNull() ?: return "Live"
+                    }.getOrNull()
+                        ?: runCatching {
+                            java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(cleanDate)?.time
+                        }.getOrNull()
+                        ?: runCatching {
+                            java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(cleanDate.take(19))?.time
+                        }.getOrNull()
+                        ?: return "Live"
                     val diffMin = ((System.currentTimeMillis() - ms) / 60_000L).coerceAtLeast(1L)
                     return when {
                         diffMin < 60 -> "${diffMin}m ago"
@@ -2060,112 +2065,104 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val perSourceItems = mutableMapOf<String, MutableList<JSONObject>>()
-                val seenTitles = mutableSetOf<String>()
+                fun parseSourceItems(src: NewsFeedSource, xml: String): List<JSONObject> {
+                    val itemsForSource = mutableListOf<JSONObject>()
+                    itemRegex.findAll(xml).take(10).forEach { itemMatch ->
+                        val content = itemMatch.groupValues[1]
+                        val rawTitle = titleRegex.find(content)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } } ?: return@forEach
+                        if (rawTitle.contains("Google News", ignoreCase = true) || rawTitle.equals("BBC News", ignoreCase = true)) return@forEach
 
-                // Shuffle sources to diversify news origin on each fetch
-                val shuffledSources = sources.shuffled()
+                        val titleClean = rawTitle
+                            .replace("&amp;", "&")
+                            .replace("&quot;", "\"")
+                            .replace("&#39;", "'")
+                            .replace("&apos;", "'")
+                            .replace("&ndash;", "–")
+                            .replace("&mdash;", "—")
+                            .replace("&nbsp;", " ")
+                            .replace("<![CDATA[", "")
+                            .replace("]]>", "")
+                            .trim()
 
-                for (src in shuffledSources) {
-                    try {
-                        val xml = fetchXml(src.url) ?: continue
-                        val itemsForSource = mutableListOf<JSONObject>()
-                        itemRegex.findAll(xml).take(10).forEach { itemMatch ->
-                            val content = itemMatch.groupValues[1]
-                            val rawTitle = titleRegex.find(content)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } } ?: return@forEach
-                            if (rawTitle.contains("Google News", ignoreCase = true) || rawTitle.equals("BBC News", ignoreCase = true)) return@forEach
+                        // Quality filter 1: Length check
+                        if (titleClean.length < 15) return@forEach
 
-                            val titleClean = rawTitle
-                                .replace("&amp;", "&")
-                                .replace("&quot;", "\"")
-                                .replace("&#39;", "'")
-                                .replace("&apos;", "'")
-                                .replace("&ndash;", "–")
-                                .replace("&mdash;", "—")
-                                .replace("&nbsp;", " ")
-                                .replace("<![CDATA[", "")
-                                .replace("]]>", "")
-                                .trim()
+                        // Quality filter 2: Suppress promo stubs
+                        val lowerTitle = titleClean.lowercase(Locale.ROOT)
+                        if (lowerTitle.startsWith("watch live:") || lowerTitle.startsWith("subscribe to") || lowerTitle.startsWith("listen now:")) return@forEach
 
-                            // Quality filter 1: Length check
-                            if (titleClean.length < 15) return@forEach
+                        var detectedSource = sourceRegex.find(content)?.groupValues?.get(1)?.replace("&amp;", "&") ?: src.name
+                        if (detectedSource.contains("BBC", ignoreCase = true)) detectedSource = "BBC News"
+                        else if (detectedSource.contains("ABC News", ignoreCase = true) || (detectedSource.contains("ABC", ignoreCase = true) && normRegion != "au")) detectedSource = "ABC News"
+                        else if (detectedSource.contains("CNN", ignoreCase = true)) detectedSource = "CNN"
+                        else if (detectedSource.contains("NDTV", ignoreCase = true)) detectedSource = "NDTV"
+                        else if (detectedSource.contains("Hindu", ignoreCase = true)) detectedSource = "The Hindu"
+                        else if (detectedSource.contains("Times of India", ignoreCase = true) || detectedSource.equals("TOI", ignoreCase = true)) detectedSource = "Times of India"
+                        else if (detectedSource.contains("CBC", ignoreCase = true)) detectedSource = "CBC News"
+                        else if (detectedSource.contains("Spiegel", ignoreCase = true)) detectedSource = "Der Spiegel"
+                        else if (detectedSource.contains("Deutsche Welle", ignoreCase = true) || detectedSource.equals("DW", ignoreCase = true)) detectedSource = "DW News"
+                        else if (detectedSource.contains("Guardian", ignoreCase = true)) detectedSource = "The Guardian"
+                        else if (detectedSource.contains("Sydney Morning Herald", ignoreCase = true) || detectedSource.equals("SMH", ignoreCase = true)) detectedSource = "Sydney Morning Herald"
+                        else if (detectedSource.contains("Verge", ignoreCase = true)) detectedSource = "The Verge"
+                        else if (detectedSource.contains("Wired", ignoreCase = true)) detectedSource = "Wired"
 
-                            // Quality filter 2: Suppress promo stubs
-                            val lowerTitle = titleClean.lowercase(Locale.ROOT)
-                            if (lowerTitle.startsWith("watch live:") || lowerTitle.startsWith("subscribe to") || lowerTitle.startsWith("listen now:")) return@forEach
+                        val link = linkRegex.find(content)?.groupValues?.get(1)?.trim() ?: ""
+                        val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
+                        val relativeTime = formatRelativePubTime(rawPubDate)
+                        var mediaUrl = mediaRegex.find(content)?.let {
+                            it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3].ifEmpty { it.groupValues[4] } } }
+                        } ?: ""
 
-                            // Quality filter 3: Title deduplication
-                            val normTitleKey = lowerTitle.replace(Regex("[^a-z0-9]"), "").take(35)
-                            if (seenTitles.contains(normTitleKey)) return@forEach
-                            seenTitles.add(normTitleKey)
-
-                            var detectedSource = sourceRegex.find(content)?.groupValues?.get(1)?.replace("&amp;", "&") ?: src.name
-                            if (detectedSource.contains("BBC", ignoreCase = true)) detectedSource = "BBC News"
-                            else if (detectedSource.contains("ABC News", ignoreCase = true) || (detectedSource.contains("ABC", ignoreCase = true) && normRegion != "au")) detectedSource = "ABC News"
-                            else if (detectedSource.contains("CNN", ignoreCase = true)) detectedSource = "CNN"
-                            else if (detectedSource.contains("NDTV", ignoreCase = true)) detectedSource = "NDTV"
-                            else if (detectedSource.contains("Hindu", ignoreCase = true)) detectedSource = "The Hindu"
-                            else if (detectedSource.contains("Times of India", ignoreCase = true) || detectedSource.equals("TOI", ignoreCase = true)) detectedSource = "Times of India"
-                            else if (detectedSource.contains("CBC", ignoreCase = true)) detectedSource = "CBC News"
-                            else if (detectedSource.contains("Spiegel", ignoreCase = true)) detectedSource = "Der Spiegel"
-                            else if (detectedSource.contains("Deutsche Welle", ignoreCase = true) || detectedSource.equals("DW", ignoreCase = true)) detectedSource = "DW News"
-                            else if (detectedSource.contains("Guardian", ignoreCase = true)) detectedSource = "The Guardian"
-                            else if (detectedSource.contains("Sydney Morning Herald", ignoreCase = true) || detectedSource.equals("SMH", ignoreCase = true)) detectedSource = "Sydney Morning Herald"
-                            else if (detectedSource.contains("Verge", ignoreCase = true)) detectedSource = "The Verge"
-                            else if (detectedSource.contains("Wired", ignoreCase = true)) detectedSource = "Wired"
-
-                            val link = linkRegex.find(content)?.groupValues?.get(1)?.trim() ?: ""
-                            val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
-                            val relativeTime = formatRelativePubTime(rawPubDate)
-                            var mediaUrl = mediaRegex.find(content)?.let {
-                                it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3].ifEmpty { it.groupValues[4] } } }
-                            } ?: ""
-
-                            if (mediaUrl.contains("ichef.bbci.co.uk")) {
-                                mediaUrl = mediaUrl.replace("/240/", "/800/").replace("/134/", "/450/").replace("/135/", "/450/")
-                            }
-
-                            val query = titleClean.substringBefore(" - ").substringBefore(" | ")
-                            val obj = JSONObject().apply {
-                                put("title", titleClean)
-                                put("source", detectedSource)
-                                put("time", relativeTime)
-                                put("query", query)
-                                put("category", normCat)
-                                put("region", normRegion)
-                                put("url", link)
-                                if (mediaUrl.isNotBlank()) put("img", mediaUrl)
-                            }
-                            itemsForSource.add(obj)
+                        if (mediaUrl.contains("ichef.bbci.co.uk")) {
+                            mediaUrl = mediaUrl.replace("/240/", "/800/").replace("/134/", "/450/").replace("/135/", "/450/")
                         }
-                        if (itemsForSource.isNotEmpty()) {
-                            perSourceItems[src.name] = itemsForSource
+
+                        val query = titleClean.substringBefore(" - ").substringBefore(" | ")
+                        val obj = JSONObject().apply {
+                            put("title", titleClean)
+                            put("source", detectedSource)
+                            put("time", relativeTime)
+                            put("query", query)
+                            put("category", normCat)
+                            put("region", normRegion)
+                            put("url", link)
+                            if (mediaUrl.isNotBlank()) put("img", mediaUrl)
                         }
-                    } catch (_: Exception) {}
+                        itemsForSource.add(obj)
+                    }
+                    return itemsForSource
                 }
 
-                // Fair interleaving across distinct news sources so one publisher doesn't dominate
-                val aggregatedItems = mutableListOf<JSONObject>()
-                val maxCount = perSourceItems.values.maxOfOrNull { it.size } ?: 0
-                for (i in 0 until maxCount) {
-                    for (list in perSourceItems.values) {
-                        if (i < list.size) {
-                            aggregatedItems.add(list[i])
+                fun buildInterleavedJson(sourceMap: Map<String, List<JSONObject>>): String? {
+                    val aggregatedItems = mutableListOf<JSONObject>()
+                    val seenTitles = mutableSetOf<String>()
+                    val maxCount = sourceMap.values.maxOfOrNull { it.size } ?: 0
+                    for (i in 0 until maxCount) {
+                        for (list in sourceMap.values) {
+                            if (i < list.size) {
+                                val item = list[i]
+                                val normKey = item.optString("title").lowercase(Locale.ROOT)
+                                    .replace(Regex("[^a-z0-9]"), "").take(35)
+                                if (normKey.isNotEmpty() && seenTitles.add(normKey)) {
+                                    aggregatedItems.add(item)
+                                }
+                            }
                         }
                     }
-                }
-
-                if (aggregatedItems.isNotEmpty()) {
+                    if (aggregatedItems.isEmpty()) return null
                     val jsonArr = JSONArray()
                     aggregatedItems.take(30).forEach { jsonArr.put(it) }
-                    val jsonStr = jsonArr.toString()
+                    return jsonArr.toString()
+                }
 
+                suspend fun deliverNewsJson(jsonStr: String, persist: Boolean) {
                     cachedNewsByCategory[fetchKey] = jsonStr
-                    localPrefs.edit()
-                        .putString("fokk_pulse_news_$fetchKey", jsonStr)
-                        .putLong("fokk_pulse_news_time_$fetchKey", System.currentTimeMillis())
-                        .apply()
-
+                    if (persist) {
+                        localPrefs.edit()
+                            .putString("fokk_pulse_news_$fetchKey", jsonStr)
+                            .putLong("fokk_pulse_news_time_$fetchKey", System.currentTimeMillis())
+                            .apply()
+                    }
                     withContext(Dispatchers.Main) {
                         tabs.forEach { tab ->
                             if (isHomePageUrl(tab.url)) {
@@ -2176,6 +2173,42 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                     }
+                }
+
+                // Parallel RSS fetch across all sources with progressive early delivery (~300-600ms)
+                val shuffledSources = sources.shuffled()
+                val perSourceItems = java.util.concurrent.ConcurrentHashMap<String, List<JSONObject>>()
+                val earlyDelivered = java.util.concurrent.atomic.AtomicBoolean(false)
+                val earlyThreshold = minOf(2, shuffledSources.size)
+
+                kotlinx.coroutines.withTimeoutOrNull(4200L) {
+                    kotlinx.coroutines.coroutineScope {
+                        shuffledSources.map { src ->
+                            async(Dispatchers.IO) {
+                                val parsed = kotlinx.coroutines.withTimeoutOrNull(3200L) {
+                                    runCatching {
+                                        val xml = fetchXml(src.url) ?: return@runCatching emptyList<JSONObject>()
+                                        parseSourceItems(src, xml)
+                                    }.getOrDefault(emptyList())
+                                }.orEmpty()
+                                if (parsed.isNotEmpty()) {
+                                    perSourceItems[src.name] = parsed
+                                    if (perSourceItems.size >= earlyThreshold &&
+                                        perSourceItems.size < shuffledSources.size &&
+                                        earlyDelivered.compareAndSet(false, true)
+                                    ) {
+                                        buildInterleavedJson(LinkedHashMap(perSourceItems))?.let { earlyJson ->
+                                            deliverNewsJson(earlyJson, persist = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }.awaitAll()
+                    }
+                }
+
+                buildInterleavedJson(LinkedHashMap(perSourceItems))?.let { finalJson ->
+                    deliverNewsJson(finalJson, persist = true)
                 }
             } catch (_: Exception) {
             } finally {
@@ -6755,26 +6788,29 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun setBrowserChromeVisible(visible: Boolean) {
+    private fun setBrowserChromeVisible(
+        visible: Boolean,
+        animated: Boolean = true,
+        urlOverride: String? = null
+    ) {
         if (customView != null || isFullscreenCustomView) return
         val isTop = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") == "top"
         val density = resources.displayMetrics.density
         val barHeight = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 56 * density
-        val barHeightInt = barHeight.toInt()
         val slideDistance = barHeight + (8 * density)
 
         binding.layoutCollapsedBar.visibility = View.GONE
 
-        val isHome = isHomePageUrl(activeWebView?.url)
+        val currentUrl = urlOverride ?: activeWebView?.url
+        val isHome = isHomePageUrl(currentUrl)
         if (isHome) {
             binding.topBar.visibility = View.GONE
             browserChromeHidden = false
-            refreshEdgeToEdgeLayout()
+            refreshEdgeToEdgeLayout(currentUrl)
             syncWebViewportInsets(activeWebView)
             return
         }
 
-        val currentUrl = activeWebView?.url
         if (visible) {
             if (!browserChromeHidden) return
             browserChromeHidden = false
@@ -6782,15 +6818,20 @@ open class MediaHubActivity : AppCompatActivity() {
 
             binding.topBar.animate().cancel()
             binding.topBar.visibility = View.VISIBLE
-            binding.topBar.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(180)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
+            if (animated) {
+                binding.topBar.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            } else {
+                binding.topBar.alpha = 1f
+                binding.topBar.translationY = 0f
+            }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
-            updateContentMargins(targetTop, targetBottom, animated = true)
+            updateContentMargins(targetTop, targetBottom, animated = animated)
             syncWebViewportInsets(activeWebView, targetTop, targetBottom)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
@@ -6799,18 +6840,24 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
-            binding.topBar.animate()
-                .alpha(0f)
-                .translationY(targetY)
-                .setDuration(180)
-                .setInterpolator(android.view.animation.AccelerateInterpolator())
-                .withEndAction {
-                    if (browserChromeHidden) binding.topBar.visibility = View.GONE
-                }
-                .start()
+            if (animated) {
+                binding.topBar.animate()
+                    .alpha(0f)
+                    .translationY(targetY)
+                    .setDuration(180)
+                    .setInterpolator(android.view.animation.AccelerateInterpolator())
+                    .withEndAction {
+                        if (browserChromeHidden) binding.topBar.visibility = View.GONE
+                    }
+                    .start()
+            } else {
+                binding.topBar.alpha = 0f
+                binding.topBar.translationY = targetY
+                binding.topBar.visibility = View.GONE
+            }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
-            updateContentMargins(targetTop, targetBottom, animated = true)
+            updateContentMargins(targetTop, targetBottom, animated = animated)
             syncWebViewportInsets(activeWebView, targetTop, targetBottom)
         }
     }
@@ -7033,9 +7080,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         binding.cardSuggestions.visibility = View.GONE
                     } else if (shouldAutoHideChromeOnOpen(pageUrl) && !binding.urlInput.hasFocus()) {
                         autoHiddenMediaUrl = pageUrl
-                        setBrowserChromeVisible(false)
+                        setBrowserChromeVisible(false, animated = false, urlOverride = pageUrl)
                     } else {
-                        setBrowserChromeVisible(true)
+                        setBrowserChromeVisible(true, animated = false, urlOverride = pageUrl)
                     }
                     updateToolbarLayoutForUrl(pageUrl, animated = false)
                     isShieldEnabled = isShieldEnabledFor(pageUrl)
@@ -7172,10 +7219,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (shouldAutoHideChromeOnOpen(url)) {
                             if (autoHiddenMediaUrl != url) {
                                 autoHiddenMediaUrl = url
-                                setBrowserChromeVisible(false)
+                                setBrowserChromeVisible(false, animated = false, urlOverride = url)
                             }
                         } else if (browserChromeHidden) {
-                            setBrowserChromeVisible(true)
+                            setBrowserChromeVisible(true, animated = false, urlOverride = url)
                         }
                     }
                     refreshEdgeToEdgeLayout(url)
@@ -8438,18 +8485,23 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private val docStartScriptHandlers = java.util.WeakHashMap<WebView, MutableList<androidx.webkit.ScriptHandler>>()
+    private val docStartScriptState = java.util.WeakHashMap<WebView, String>()
 
     private fun syncDocumentStartScripts(webView: WebView?, url: String?) {
         if (webView == null) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+        val shouldAttach = !isBenchmarkHost(host) && !isAuthOrChallengeUrl(url) && isShieldEnabledFor(url)
+        val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
+        val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
+        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled" else "off"
+        if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
-        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
-        if (isBenchmarkHost(host) || isAuthOrChallengeUrl(url)) return
-        if (!isShieldEnabledFor(url)) return
+        docStartScriptState[webView] = desiredState
+        if (!shouldAttach) return
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
-            val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
             handlers.add(
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
@@ -8457,7 +8509,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOf("*")
                 )
             )
-            if (prefs.getBoolean(PREF_POPUNDER_DEFUSER, true) && defusersScript.isNotEmpty()) {
+            if (defuserEnabled && defusersScript.isNotEmpty()) {
                 handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, defusersScript, setOf("*")))
             }
             if (ytFilterScript.isNotEmpty()) {
