@@ -565,5 +565,59 @@ class FokkAiQualityTest {
         assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://example.com/icon.svg"))
         assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://www.google.com/s2/favicons?domain=bbc.com"))
         assertTrue(FokkSearchAggregator.isReliableVisualImageUrl("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Sydney_Opera_House.jpg/800px-Sydney_Opera_House.jpg"))
+
+        // Open schedule / discovery queries on a date should NOT be blocked as false event premises
+        assertTrue(FokkAiEngine.isDatedPremiseSupported("What major sports events were scheduled for 17 Dec 2026?", emptyList()))
+        assertTrue(FokkAiEngine.isDatedPremiseSupported("Which football matches are playing on 20 December 2026?", emptyList()))
+        // Named broadcasts/events on a specific date still require corroborating evidence
+        assertFalse(FokkAiEngine.isDatedPremiseSupported("Why was the Dune special airing on 17 Dec 2026 cancelled?", emptyList()))
+        // Dated page summaries corroborated by active pageContext are allowed
+        assertTrue(
+            FokkAiEngine.isDatedPremiseSupported(
+                "Summarize this video from 17 Dec 2026",
+                emptyList(),
+                pageContext = "Dune 3 Movie Review uploaded 17 Dec 2026 covering cinematography and pacing."
+            )
+        )
+
+        // Active YouTube/page video summary uses pageContext as evidence and is never wiped to the numeric fallback
+        val videoSummary = "1. The reviewer praises the cinematography and visual scale.\n2. Pacing slows down in the middle 40 minutes.\n3. Verdict is a 4/5 rating for sci-fi fans."
+        val videoGated = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "Summarize this video in 3 key takeaways",
+            answer = videoSummary,
+            sources = listOf(CorroboratedSource(title = "Dune 3 Review", url = "https://youtube.com/watch?v=abc", domain = "youtube.com", snippet = "Official YouTube review", sourceType = "WEB")),
+            pageContext = "Dune 3 Movie Review Telugu: Great cinematography, slower middle 40 minutes, final verdict 4/5 rating."
+        )
+        assertTrue(videoGated.contains("cinematography"))
+        assertFalse(videoGated.contains("not enough direct evidence to repeat every number safely"))
+
+        // Literal prompt placeholder ==key insight== is stripped cleanly
+        val cleanedInsight = FokkAiEngine.sanitizeLlmOutput("==key insight== No breaking news today.")
+        assertFalse(cleanedInsight.contains("key insight", ignoreCase = true))
+        assertTrue(cleanedInsight.contains("No breaking news today."))
+
+        // Systemic audit regressions:
+        // 1. Rumour gate must not hijack relocation/travel/university queries
+        val moveTokyoAnswer = "Moving to Tokyo requires a visa, residence card, and apartment deposit."
+        assertEquals(
+            moveTokyoAnswer,
+            FokkAiEngine.applyRumourStatusGate("Tips for moving to Tokyo", moveTokyoAnswer, emptyList())
+        )
+        // 2. Numeric consistency gate must not flag different units under the same label (e.g. % vs $)
+        val multiUnitSameLabel = "- **2024:** Revenue grew 12%.\n- **2024:** Total sales reached $50 million."
+        assertEquals(multiUnitSameLabel, FokkAiEngine.applyNumericConsistencyGate(multiUnitSameLabel))
+        // 3. Truncated headline quotes ending in "..." in snippets must not falsely drop news lines
+        val truncatedNewsSrc = CorroboratedSource(
+            title = "The biggest revelations of Jensen Huang's week in Was...",
+            url = "https://www.bbc.com/news/tech-1",
+            domain = "bbc.com",
+            snippet = "BBC News covered The biggest revelations of Jensen Huang's week in Was...",
+            sourceType = "NEWS"
+        )
+        val newsLine = "- BBC highlighted \"The biggest revelations of Jensen Huang's week in Washington\"[1]."
+        assertTrue(
+            FokkAiEngine.applyEvidenceGroundingGate("Latest tech news", newsLine, listOf(truncatedNewsSrc))
+                .contains("Jensen Huang")
+        )
     }
 }

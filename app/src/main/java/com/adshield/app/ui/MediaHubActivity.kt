@@ -21641,7 +21641,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 fun buildInteractiveSpanned(text: String, seenSourceKeys: MutableSet<String> = mutableSetOf()): CharSequence {
-                    val spanned = formatMarkdownToSpanned(text)
+                    val spanned = formatMarkdownToSpanned(text, keepCitationAnchors = true)
                     val ssb = SpannableStringBuilder(spanned)
                     val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java).toList()
                     // Deduplicate inline citations: show each source publisher pill at most ONCE per answer
@@ -26609,7 +26609,7 @@ open class MediaHubActivity : AppCompatActivity() {
         return out.toString()
     }
 
-    private fun formatMarkdownToSpanned(markdown: String): CharSequence {
+    private fun formatMarkdownToSpanned(markdown: String, keepCitationAnchors: Boolean = false): CharSequence {
         val isLight = isAppInLightMode()
         val boldColor = if (isLight) "#0F172A" else "#F8FAFC"
         val hColor = if (isLight) "#0F172A" else "#FFFFFF"
@@ -26699,8 +26699,14 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
-            .replace(Regex("""\[(\d+)(?:\s*,\s*\d+)+\]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
-            .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
+            .let { h ->
+                if (keepCitationAnchors) {
+                    h.replace(Regex("""\[(\d+)(?:\s*,\s*\d+)+\]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
+                        .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
+                } else {
+                    h.replace(Regex("""\s*\[\d+(?:\s*,\s*\d+)*]"""), "")
+                }
+            }
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
             .replace(Regex("""^(<br>)+"""), "")
