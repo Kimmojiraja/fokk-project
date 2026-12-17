@@ -282,7 +282,7 @@ object FokkAiEngine {
         return buildString {
             append("\nPRE-GENERATION VERIFICATION BRIEF (Enforce strictly):\n")
             append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
-            append("- ENTITY-SUBJECT ATTRIBUTION LOCK (CRITICAL): Truncated snippets often mention multiple clubs, teams, companies, or people side-by-side (e.g., comparing Arsenal's wage structure with Real Madrid players). NEVER attach a player, signing, wage, trophy, or quote to the wrong club/organization unless the source explicitly verifies that exact club-player relationship. Cross-check every named player's real club before citing them.\n")
+            append("- ENTITY-SUBJECT ATTRIBUTION LOCK (CRITICAL): Truncated snippets often mention multiple clubs, teams, companies, or people side-by-side. NEVER attach a person, signing, price, award, or quote to the wrong organization unless the source explicitly verifies that exact relationship. Cross-check every named entity before citing them.\n")
             if (needsEpistemicAuditLabels) {
                 append("- EPISTEMIC BOUNDARY (CRITICAL): Distinguish cleanly between Confirmed Facts (official announcements/Tier-1 records — NEVER prefix 'Confirmed:' to a sentence that says 'reported' or 'linked'), Reported Claims, and Speculation / Rumours.\n")
             } else {
@@ -1966,9 +1966,9 @@ object FokkAiEngine {
             AnswerFormatMode.HEALTH_GUIDANCE ->
                 "  • Chosen Format (Evidence-Aware Health Guide): Open with a cautious, directly sourced baseline—not a prescription. Use `### What the guidance says` for 2–3 short source-backed bullets, then `### When it changes` for clearly labelled individual factors. Do not calculate personalised targets, do not add unsupported cup/litre conversions, and suggest professional advice for medical conditions, pregnancy, or fluid restrictions.\n"
             AnswerFormatMode.AMBIGUITY_CLARIFIER -> {
-                val ambigTerm = Regex("""\b(mercury|jaguar|java|turkey|saturn)\b""", RegexOption.IGNORE_CASE)
-                    .find(userQuery)?.groupValues?.get(1)?.replaceFirstChar { it.titlecase(Locale.ROOT) } ?: "Topic"
-                "  • Chosen Format (Disambiguation Card): State the most likely meaning in one sentence, then use `### Which $ambigTerm?` with 3–4 concise bullets for the plausible senses. Ask one focused question before giving deep detail; never silently blend unrelated meanings.\n"
+                val ambigTerm = Regex("""^(?:tell\s+me\s+about|what\s+is|who\s+is|explain)?\s*([a-z0-9][a-z0-9\-']{1,30})\??$""", RegexOption.IGNORE_CASE)
+                    .find(userQuery.trim())?.groupValues?.get(1)?.replaceFirstChar { it.titlecase(Locale.ROOT) } ?: "Topic"
+                "  • Chosen Format (Disambiguation Card): State the most likely meaning in one sentence, then use `### Which $ambigTerm?` with 3–4 concise bullets (`- **Meaning** — 1-line distinction`) for the plausible senses. Ask one focused question before giving deep detail; never silently blend unrelated meanings.\n"
             }
             AnswerFormatMode.RUMOUR_STATUS ->
                 "  • Chosen Format (Confirmation Status): Start with `Reported, not confirmed` unless an official announcement is in the sources. Use two concise callouts: `- **What is reported:**` and `- **What is confirmed:**`. Do not state a transfer, move, signing, or deal as fact from rumours, social posts, or a single outlet.\n"
@@ -2127,9 +2127,9 @@ object FokkAiEngine {
             append(dynamicFormatBlueprint)
             append("  • Catalog & Work Expansion ('other songs', 'songs from this movie', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify the movie, album, or artist, then list verified entries directly from LIVE WEB SOURCES & Apple Music / Wikipedia data—NEVER fabricate unverified titles or restrict a full soundtrack/catalog to one track.\n")
             if (externalSources.isEmpty()) {
-                append("- Citations: No external web sources—never invent `[1]` or `【source-1】` tags.\n")
+                append("- Citations: No external web sources—never invent `[1]` or source bracket tags.\n")
             } else {
-                append("- Citations: Place numeric inline citations `[1]`, `[2]` tucked cleanly right before punctuation with ZERO space before `.` or `,` (e.g. `...in 2024[1].`); never write domain names like `[Instagram]` or `[Wikipedia]`, `【source-1】`, 'Source [1] says', or trailing `Sources:` footers.\n")
+                append("- Citations: Attach a source tag (`[1]`, `[2]`) AT MOST ONCE per source—only on the first key claim that source backs, tucked right before punctuation with zero space (e.g. `...in 2024[1].`). The UI converts each tag into a single named publisher preview pill; never repeat the same citation on every sentence, never stack `[1][2][3]` clusters, and never write raw domain brackets or trailing `Sources:` footers.\n")
             }
             append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
