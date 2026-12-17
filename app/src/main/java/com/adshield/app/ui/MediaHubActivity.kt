@@ -18282,6 +18282,13 @@ open class MediaHubActivity : AppCompatActivity() {
             val isLight = isAppInLightMode()
             val density = resources.displayMetrics.density
 
+            fun makeMutedCircleBg(fillHex: String, strokeHex: String): android.graphics.drawable.GradientDrawable =
+                android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.parseColor(fillHex))
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+                }
+
             fun updateComposerSendButton() {
                 if (isAiGenerating) {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
@@ -18289,8 +18296,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.isEnabled = false
                     sheetBinding.btnSendAiQuestion.alpha = 0.45f
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
-                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
+                        fillHex = if (isLight) "#F1F5F9" else "#121A29",
+                        strokeHex = if (isLight) "#CBD5E1" else "#1F2B40"
                     )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
                         Color.parseColor(if (isLight) "#94A3B8" else "#64748B")
@@ -18299,11 +18307,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
                     sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
-                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
+                        fillHex = if (isLight) "#E2E8F0" else "#1E293B",
+                        strokeHex = if (isLight) "#CBD5E1" else "#334155"
                     )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
-                        Color.parseColor(if (isLight) "#0F172A" else "#06080D")
+                        Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0")
                     )
                     sheetBinding.btnSendAiQuestion.isEnabled = true
                     sheetBinding.btnSendAiQuestion.alpha = 1f
@@ -18336,8 +18345,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle_light)
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#F1F5F9", "#CBD5E1")
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                 updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
@@ -18377,8 +18386,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#161F30", "#26344D")
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 updateComposerSendButton()
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
                 sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
