@@ -8857,7 +8857,7 @@
                     if (normCat === activeCat && normReg === activeReg) {
                         renderNewsCards(parsed);
                     }
-                    if (normReg === activeReg && normCat === 'all') {
+                    if (normReg === activeReg && (normCat === 'all' || normCat === activeCat)) {
                         renderHomeTrendingArticles(parsed);
                     }
                 }
