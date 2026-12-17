@@ -22445,7 +22445,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     bottomMargin = (4 * density).toInt()
                                 }
                             } else {
-                                LinearLayout.LayoutParams(multiCardWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                LinearLayout.LayoutParams(multiCardWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
                                     marginEnd = (10 * density).toInt()
                                 }
                             }
@@ -22493,7 +22493,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             layoutParams = if (isSingleHero) {
                                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             } else {
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                             }
                         }
 
@@ -22605,6 +22605,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             setPadding(0, (4 * density).toInt(), 0, 0)
                         })
 
+                        if (!isSingleHero) {
+                            detailsCol.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
+                            })
+                        }
                         val footerBar = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
@@ -27219,19 +27224,26 @@ open class MediaHubActivity : AppCompatActivity() {
                 hasSeenHeadingOrCard = true
                 pendingSpecialSection = ""
                 val headers = parseTableRow(line)
+                val normHeaders = headers.map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
                 idx += 2
                 val rows = mutableListOf<List<String>>()
+                val seenNormRows = LinkedHashSet<List<String>>()
                 while (idx < lines.size) {
                     val rl = lines[idx]
                     if (!rl.contains("|") || rl.trim().isEmpty()) break
                     if (!sepRegex.matches(rl)) {
                         val parsed = parseTableRow(rl)
+                        val normRow = parsed.map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
+                        val isRepeatedHeader = normRow == normHeaders ||
+                            (normHeaders.size >= 2 && normRow.size >= 2 && normRow.take(2) == normHeaders.take(2))
                         val hasRealDataCells = if (parsed.size >= 2) {
                             parsed.drop(1).any { !placeholderCellRegex.matches(it) }
                         } else {
                             parsed.any { !placeholderCellRegex.matches(it) }
                         }
-                        if (hasRealDataCells) rows.add(parsed)
+                        if (!isRepeatedHeader && hasRealDataCells && seenNormRows.add(normRow)) {
+                            rows.add(parsed)
+                        }
                     }
                     idx++
                 }

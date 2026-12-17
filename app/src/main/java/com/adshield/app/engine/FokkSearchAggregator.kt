@@ -504,7 +504,7 @@ object FokkSearchAggregator {
             }
         }
         // 4. Live Sports Scoreboard (ESPNcricinfo RSS + ESPN Scoreboards — 0 API keys)
-        if (Regex("""\b(score|scores|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|t20|odi|test|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football|isl)\b""").containsMatchIn(qLower)) {
+        if (shouldFetchLiveSportsScoreboard(qLower)) {
             if (Regex("""\b(cricket|ipl|t20|odi|test|india|pakistan|australia|england|nz|new zealand|south africa|live sports|sports scores|match results)\b""").containsMatchIn(qLower)) {
                 runCatching {
                     val cricConn = (URL("https://www.espncricinfo.com/rss/livescores.xml").openConnection() as HttpURLConnection).apply {
@@ -2406,6 +2406,27 @@ object FokkSearchAggregator {
             "atptour.com", "wtatennis.com", "icc-cricket.com"
         )
         return sportsDomains.any { sd -> d == sd || d.endsWith(".$sd") }
+    }
+
+    /**
+     * Live sports scoreboards (ESPN / ESPNcricinfo) should only be injected when the user is
+     * asking for live scores, fixtures, schedules, standings, or match results — never for
+     * contract, wage, salary, transfer-fee, or general player-comparison queries.
+     */
+    fun shouldFetchLiveSportsScoreboard(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT)
+        val hasSportsEntity = Regex(
+            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|t20|odi|test|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football|soccer|isl|arsenal|chelsea|liverpool|man city|man united|tottenham|real madrid|barcelona|bayern|dortmund)\b"""
+        ).containsMatchIn(q)
+        if (!hasSportsEntity) return false
+
+        val asksScoreOrFixture = Regex(
+            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|playing|standings|points table|who won|did .* win|highlights|kickoff|kick-off)\b|\b(next|last|upcoming|recent)\b.{0,30}\b(game|games|match|matches|fixture|fixtures)\b"""
+        ).containsMatchIn(q)
+        val asksBusinessOrHistorical = Regex(
+            """\b(wage|wages|salary|salaries|weekly wage|weekly salary|contract|contracts|pay|paid|highest[- ]paid|earning|earnings|net worth|transfer fee|market value|release clause|agent|extension|deal worth|per week|a week|per year|all[- ]time|history|historical|trophy|trophies|more titles|career stats)\b"""
+        ).containsMatchIn(q)
+        return asksScoreOrFixture && !asksBusinessOrHistorical
     }
 
     /** True when the query has genuine sports/athletics/competition intent. */

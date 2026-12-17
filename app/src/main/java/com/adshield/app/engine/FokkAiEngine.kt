@@ -1258,17 +1258,104 @@ object FokkAiEngine {
             }
         }
 
-        // Prune orphaned Markdown table headers whose data rows were all dropped
+        // Prune orphaned Markdown table headers whose data rows were all dropped,
+        // strip duplicate header rows repeated mid-table, and verify that table rows
+        // carrying currency/measured figures actually ground their entity (and club/team)
+        // in retrieved evidence rather than pulling outdated or wrong-league rows from memory.
+        fun normForEntityMatch(raw: String): String {
+            val cleaned = raw.replace(Regex("""\[\d+\]"""), "")
+                .replace("**", "").replace("*", "").replace("`", "").trim()
+            val decomposed = java.text.Normalizer.normalize(cleaned, java.text.Normalizer.Form.NFD)
+                .replace(Regex("""\p{Mn}+"""), "")
+                .replace("ø", "o").replace("Ø", "o")
+                .lowercase(Locale.ROOT)
+            return decomposed.replace(Regex("""[^a-z0-9\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        }
+        fun expandTeamAliases(normCell: String): List<String> {
+            val variants = mutableListOf(normCell)
+            when (normCell) {
+                "man utd", "man united" -> variants.add("manchester united")
+                "man city" -> variants.add("manchester city")
+                "spurs" -> variants.add("tottenham")
+                "psg" -> variants.add("paris saint germain")
+            }
+            return variants.distinct()
+        }
+        val sourceNormBlobs = sources.map { s -> normForEntityMatch("${s.title} ${s.snippet}") } +
+            listOfNotNull(pageContext.takeIf { it.isNotBlank() }?.let { normForEntityMatch(it) })
+        val allEvidenceNorm = sourceNormBlobs.joinToString("\n")
+        val affiliationHeaderRx = Regex("""(?i)\b(club|team|league|company|brand|country|organization|org)\b""")
+
         val tablePrunedLines = mutableListOf<String>()
         var idx = 0
         while (idx < cleanedLines.size) {
             val cur = cleanedLines[idx].trim()
             val next = cleanedLines.getOrNull(idx + 1)?.trim().orEmpty()
             val afterNext = cleanedLines.getOrNull(idx + 2)?.trim().orEmpty()
-            if (cur.startsWith("|") && cur.endsWith("|") && tableSepRx.matches(next) &&
-                !(afterNext.startsWith("|") && afterNext.endsWith("|"))
-            ) {
+            if (cur.startsWith("|") && cur.endsWith("|") && tableSepRx.matches(next)) {
+                if (!(afterNext.startsWith("|") && afterNext.endsWith("|"))) {
+                    idx += 2
+                    continue
+                }
+                val normHeader = cur.trim('|').split("|")
+                    .map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
+                val hasAffiliationCol1 = normHeader.size >= 2 && affiliationHeaderRx.containsMatchIn(normHeader[1])
+                val headerLine = cleanedLines[idx]
+                val sepLine = cleanedLines[idx + 1]
+                val keptRows = mutableListOf<String>()
                 idx += 2
+                while (idx < cleanedLines.size) {
+                    val rowLine = cleanedLines[idx].trim()
+                    if (!rowLine.contains("|") || rowLine.isEmpty()) break
+                    if (!tableSepRx.matches(rowLine)) {
+                        val rawCells = rowLine.trim('|').split("|").map { it.trim() }
+                        val normRow = rawCells.map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
+                        val isDupHeader = normRow == normHeader ||
+                            (normHeader.size >= 2 && normRow.size >= 2 && normRow.take(2) == normHeader.take(2))
+                        var rowEntityUnsupported = false
+                        if (!isDupHeader && sources.isNotEmpty() && rawCells.size >= 2) {
+                            val rowMeasured = numericEvidenceTokens(rowLine, includeBareNumbers = false)
+                            val hasCurrencyOrMeasured = rowMeasured.any { tok ->
+                                tok.startsWith("inr:") || tok.startsWith("usd:") || tok.startsWith("eur:") || tok.startsWith("gbp:")
+                            }
+                            if (hasCurrencyOrMeasured) {
+                                val entityNorm = normForEntityMatch(rawCells[0])
+                                val entityTokens = entityNorm.split(" ").filter { it.length >= 4 }
+                                val primaryKey = entityTokens.lastOrNull() ?: entityNorm
+                                if (primaryKey.length >= 3) {
+                                    val entityInEvidence = allEvidenceNorm.contains(primaryKey)
+                                    if (!entityInEvidence) {
+                                        rowEntityUnsupported = true
+                                    } else if (hasAffiliationCol1) {
+                                        val affNorm = normForEntityMatch(rawCells[1])
+                                        if (affNorm.length >= 3) {
+                                            val affVariants = expandTeamAliases(affNorm)
+                                            val pairedInAnySource = sourceNormBlobs.any { blob ->
+                                                blob.contains(primaryKey) && affVariants.any { v ->
+                                                    Regex("""\b${Regex.escape(v)}\b""").containsMatchIn(blob)
+                                                }
+                                            }
+                                            if (!pairedInAnySource) {
+                                                rowEntityUnsupported = true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!isDupHeader && !rowEntityUnsupported) {
+                            keptRows.add(cleanedLines[idx])
+                        } else if (rowEntityUnsupported) {
+                            droppedNumericLine = true
+                        }
+                    }
+                    idx++
+                }
+                if (keptRows.isNotEmpty()) {
+                    tablePrunedLines.add(headerLine)
+                    tablePrunedLines.add(sepLine)
+                    tablePrunedLines.addAll(keptRows)
+                }
                 continue
             }
             tablePrunedLines.add(cleanedLines[idx])
@@ -2142,6 +2229,7 @@ object FokkAiEngine {
             append("2. ACCURACY & EPISTEMIC DISCIPLINE:\n")
             append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or Tier-1 reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
             append("   - EVIDENCE COVERAGE LOCK: Every factual extra—not only the headline answer—must be directly supported by a retrieved source. Copy figures, dates, units, cup counts, prices, rankings, and quotations exactly as written. NEVER perform arithmetic, currency/unit conversions, extrapolations, seat estimates, ranges, or 'roughly' calculations. Omit an unsupported detail instead of making a helpful-sounding inference.\n")
+            append("   - COMPARISON & SCOPE LOCK: When comparing entities within a specific league, category, region, or current season (e.g. Premier League midfielders), ONLY include entities explicitly named with their current club/role and figure in the retrieved sources. NEVER pad tables with outdated players/items from memory or entities from other leagues/categories, and NEVER claim a specific count or rank (e.g. 'top 12') unless that exact rank is explicitly stated in a retrieved source.\n")
             append("   - PREMISE CHECK: A date in the user's question is a claim to verify. Before answering a question about a speech, meeting, match, launch, vote, or policy on a stated date, verify that the exact event, subject, and date appear together in evidence. If not, say you cannot verify that event; never invent a quote or substitute a nearby event.\n")
             append("   - CONSISTENCY LOCK: Before finalizing, compare every repeated price, quantity, date, ranking, and unit within the answer. If sources disagree or a value is missing, do not choose, reconcile, or calculate a number—state the uncertainty briefly.\n")
             append("   - ENTITY & SCALE ACCURACY: Never conflate players, signings, or wage bills across different clubs when reading comparison snippets (e.g., verify whether a player actually plays for that club before naming them). Use exact numeric scale labels (€100M+ = nine-figure, €10M–99M = eight-figure — never call €150M 'six-figure') and clean English grammar ('an elite', not 'a elite').\n")
@@ -2263,12 +2351,10 @@ object FokkAiEngine {
             .trim()
         var implicitFollowUpRaw = ""
         if (followUpSplit.size == 1) {
-            // Catch LLMs that emit pipe-separated follow-up questions without the "SUGGESTED_FOLLOWUPS:" prefix
-            val pipeQuestionsRegex = Regex("""(?s)(?:\n+|\s+)([A-Z][^|\n]{10,140}\?\s*(?:\|\s*[^|\n]{10,140}\?\s*){1,4})$""")
-            val pm = pipeQuestionsRegex.find(rawBodyBeforeFollowup)
-            if (pm != null) {
-                implicitFollowUpRaw = pm.groupValues[1].trim()
-                rawBodyBeforeFollowup = rawBodyBeforeFollowup.substring(0, pm.range.first).trim()
+            val (strippedBody, extractedFollowUps) = extractImplicitFollowUps(rawBodyBeforeFollowup)
+            if (extractedFollowUps.isNotBlank()) {
+                rawBodyBeforeFollowup = strippedBody
+                implicitFollowUpRaw = extractedFollowUps
             }
         }
         val rawBodyTextClean = rawBodyBeforeFollowup
@@ -2352,6 +2438,65 @@ object FokkAiEngine {
         }
 
         Pair(evidenceGatedAnswer, followUps)
+    }
+
+    /**
+     * Extract implicit pipe-formatted follow-up questions emitted at the end of an answer
+     * without a `SUGGESTED_FOLLOWUPS:` header — including both single-line `Q1? | Q2?`
+     * and multi-line `| Q1? |\n| Q2? |?` variants — so they render as Related chips instead
+     * of leaking into the answer body.
+     */
+    internal fun extractImplicitFollowUps(rawBody: String): Pair<String, String> {
+        val trimmed = rawBody.trimEnd()
+        if (trimmed.isBlank()) return Pair(trimmed, "")
+
+        val lines = trimmed.split("\n")
+        val tableSepLineRx = Regex("""^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$""")
+        fun isPartOfMarkdownTable(lineIdx: Int): Boolean {
+            var k = lineIdx - 1
+            while (k >= 0) {
+                val prev = lines[k].trim()
+                if (prev.isBlank() || !prev.contains("|")) return false
+                if (tableSepLineRx.matches(prev)) return true
+                k--
+            }
+            return false
+        }
+        val trailingFollowUps = mutableListOf<String>()
+        var cutIndex = lines.size
+        val pipeWrappedQuestionRx = Regex("""^\s*\|\s*([A-Z][^|\n]{10,160}\?)\s*\|?\s*$""")
+        var scan = lines.size - 1
+        while (scan >= 0 && trailingFollowUps.size < 4) {
+            val l = lines[scan].trim()
+            if (l.isBlank()) {
+                scan--
+                continue
+            }
+            val m = pipeWrappedQuestionRx.matchEntire(l)
+            if (m != null && !isPartOfMarkdownTable(scan)) {
+                trailingFollowUps.add(0, m.groupValues[1].trim())
+                cutIndex = scan
+                scan--
+            } else {
+                break
+            }
+        }
+        if (trailingFollowUps.isNotEmpty()) {
+            val bodyWithout = lines.subList(0, cutIndex).joinToString("\n").trimEnd()
+            return Pair(bodyWithout, trailingFollowUps.joinToString(" | "))
+        }
+
+        val lastNonBlankIdx = lines.indexOfLast { it.isNotBlank() }
+        if (lastNonBlankIdx >= 0 && !isPartOfMarkdownTable(lastNonBlankIdx)) {
+            val pipeQuestionsRegex = Regex("""(?s)(?:\n+|\s+)\|?\s*([A-Z][^|\n]{10,140}\?\s*(?:\|\s*[^|\n]{10,140}\?\s*){1,4})\|?$""")
+            val pm = pipeQuestionsRegex.find(trimmed)
+            if (pm != null) {
+                val extracted = pm.groupValues[1].trim().trim('|').trim()
+                val bodyWithout = trimmed.substring(0, pm.range.first).trimEnd()
+                return Pair(bodyWithout, extracted)
+            }
+        }
+        return Pair(trimmed, "")
     }
 
     private fun buildContextualFollowUps(pageTitle: String, lastQuery: String): List<String> {
