@@ -435,6 +435,35 @@ class FokkAiQualityTest {
         assertFalse(priceResult.contains("$999"))
         assertFalse(priceResult.contains("$1,499"))
 
+        // Quotes must be substantiated by the source(s) cited on that line, not a different source
+        val quoteSource1 = CorroboratedSource(
+            title = "Canberra overview",
+            url = "https://example.org/canberra",
+            domain = "example.org",
+            snippet = "Canberra is the capital city of Australia.",
+            sourceType = "ENCYCLOPEDIA"
+        )
+        val quoteSource2 = CorroboratedSource(
+            title = "Energy policy briefing",
+            url = "https://example.gov/energy",
+            domain = "example.gov",
+            snippet = "The minister stated: \"We will expand clean energy funding this year.\"",
+            sourceType = "NEWS"
+        )
+        val misattributedQuote = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What did the minister say?",
+            answer = "The minister announced \"We will expand clean energy funding this year\"[1].\nCanberra is the capital of Australia[1].",
+            sources = listOf(quoteSource1, quoteSource2)
+        )
+        assertFalse(misattributedQuote.contains("expand clean energy funding"))
+        assertTrue(misattributedQuote.contains("Canberra"))
+        val correctlyCitedQuote = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What did the minister say?",
+            answer = "The minister announced \"We will expand clean energy funding this year\"[2].",
+            sources = listOf(quoteSource1, quoteSource2)
+        )
+        assertTrue(correctlyCitedQuote.contains("expand clean energy funding"))
+
         // Numbered lists and general-knowledge answers with no web sources must not be deleted
         val howToAnswer = "1. Open Settings.\n2. Tap Privacy.\n3. Enable DNS protection."
         assertEquals(

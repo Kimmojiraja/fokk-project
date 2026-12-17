@@ -1184,9 +1184,18 @@ object FokkAiEngine {
             // 2. Check remaining measured numbers and long direct quotes against retrieved evidence
             val remainingMeasured = numericEvidenceTokens(workingLine, includeBareNumbers = false)
             val unsupportedMeasured = remainingMeasured.filter { tok -> tok !in allMeasuredNumbers }
+            val citedIdxs = sourceIndexesCitedBy(workingLine, sources.size)
+            val quoteEvidence = if (citedIdxs.isNotEmpty()) {
+                citedIdxs.joinToString("\n") { idx ->
+                    val s = sources[idx]
+                    "${s.title}\n${s.snippet}\n${s.timestamp}"
+                }
+            } else {
+                allEvidence
+            }
             val hasUnverifiedQuote = quotePattern.findAll(workingLine).any { quote ->
                 val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
-                words.size >= 6 && !allEvidence.contains(quote.groupValues[1], ignoreCase = true)
+                words.size >= 6 && !quoteEvidence.contains(quote.groupValues[1], ignoreCase = true)
             }
 
             val hasUnsupportedPrice = unsupportedMeasured.any { tok ->
