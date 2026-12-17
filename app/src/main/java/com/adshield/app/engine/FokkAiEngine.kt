@@ -1281,9 +1281,12 @@ object FokkAiEngine {
         val consistentBody = applyNumericConsistencyGate(safeBody)
 
         if (consistentBody.length >= 24) return consistentBody
-        if (isActivePageOrVideoQuery) return applyNumericConsistencyGate(answer)
         return if (droppedNumericLine || strippedUnsupportedConversion) {
-            "I found relevant sources, but not enough direct evidence to repeat every number safely. I’ve omitted unsupported conversions or estimates rather than calculating them."
+            if (isActivePageOrVideoQuery) {
+                "The active page or video metadata doesn't contain enough directly verifiable text to confirm those specific figures or quotes. Open the full transcript or article text for a more detailed breakdown."
+            } else {
+                "I found relevant sources, but not enough direct evidence to repeat every number safely. I’ve omitted unsupported conversions or estimates rather than calculating them."
+            }
         } else {
             answer
         }
