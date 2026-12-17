@@ -433,10 +433,12 @@ html.theme-light .hero-watermark { color: rgba(15, 23, 42, 0.035); }
 
 .hero-grid {
     display: grid;
-    grid-template-columns: 1.08fr 0.92fr;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
     align-items: center;
     gap: 56px;
 }
+
+.hero-copy, .hero-visual { min-width: 0; }
 
 .hero-pill-badge {
     display: inline-flex;
@@ -659,7 +661,7 @@ html.theme-light .window-mock {
 /* Stats */
 .stats-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
     margin-top: 64px;
     padding: 24px;
@@ -1321,23 +1323,23 @@ html.theme-light .window-mock {
 @media (max-width: 1080px) {
     .features-grid { grid-template-columns: repeat(2, 1fr); }
     .suite-grid { grid-template-columns: repeat(3, 1fr); }
-    .pro-layout { grid-template-columns: 1fr; }
+    .pro-layout { grid-template-columns: minmax(0, 1fr); }
     .pro-price-card { position: static; }
-    .footer-grid { grid-template-columns: 1fr 1fr; }
+    .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 @media (max-width: 900px) {
     .nav-links, .nav-cta { display: none; }
     .mobile-menu-toggle { display: inline-flex; }
-    .hero-grid { grid-template-columns: 1fr; gap: 32px; }
+    .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
     .hero-visual { min-height: 340px; order: 2; }
     .window-mock { margin-top: 110px; }
     .hero-copy { text-align: left; }
-    .stats-grid { grid-template-columns: repeat(2, 1fr); margin-top: 40px; }
-    .platform-grid { grid-template-columns: 1fr; }
-    .privacy-grid { grid-template-columns: 1fr; gap: 28px; }
-    .pro-pillars { grid-template-columns: 1fr; }
-    .footer-grid { grid-template-columns: 1fr 1fr; }
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 40px; }
+    .platform-grid { grid-template-columns: minmax(0, 1fr); }
+    .privacy-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .pro-pillars { grid-template-columns: minmax(0, 1fr); }
+    .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
@@ -1345,16 +1347,16 @@ html.theme-light .window-mock {
     .nav-container { padding: 14px 18px; }
     .github-pill span { display: none; }
     .github-pill { padding: 9px; border-radius: 50%; }
-    .suite-grid { grid-template-columns: 1fr; }
-    .features-grid { grid-template-columns: 1fr; }
-    .stats-grid { grid-template-columns: 1fr 1fr; padding: 16px; gap: 8px; }
+    .suite-grid { grid-template-columns: minmax(0, 1fr); }
+    .features-grid { grid-template-columns: minmax(0, 1fr); }
+    .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 16px; gap: 8px; }
     .stat-number { font-size: 1.5rem; }
     .hero-cta-group { flex-direction: column; align-items: stretch; }
     .hero-cta-group .btn { width: 100%; }
     .hero-pill-badge { font-size: 0.74rem; }
     .pro-price-card { padding: 22px; }
     .platform-card { padding: 22px; }
-    .footer-grid { grid-template-columns: 1fr; gap: 26px; }
+    .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 26px; }
     .tools-strip { flex-direction: column; align-items: flex-start; gap: 12px; }
     .checksum-box { flex-direction: column; align-items: flex-start; }
     .privacy-row { font-size: 0.84rem; }
