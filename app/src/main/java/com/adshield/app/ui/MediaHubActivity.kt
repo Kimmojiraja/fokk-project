@@ -2142,7 +2142,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (i < list.size) {
                                 val item = list[i]
                                 val normKey = item.optString("title").lowercase(Locale.ROOT)
-                                    .replace(Regex("[^a-z0-9]"), "").take(35)
+                                    .replace(Regex("[^\\p{L}\\p{N}]"), "").take(35)
                                 if (normKey.isNotEmpty() && seenTitles.add(normKey)) {
                                     aggregatedItems.add(item)
                                 }
@@ -6804,6 +6804,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentUrl = urlOverride ?: activeWebView?.url
         val isHome = isHomePageUrl(currentUrl)
         if (isHome) {
+            binding.topBar.animate().cancel()
+            binding.topBar.alpha = 1f
+            binding.topBar.translationY = 0f
             binding.topBar.visibility = View.GONE
             browserChromeHidden = false
             refreshEdgeToEdgeLayout(currentUrl)
