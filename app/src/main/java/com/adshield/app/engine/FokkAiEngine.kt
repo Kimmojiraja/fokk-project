@@ -647,6 +647,8 @@ object FokkAiEngine {
         s = s.replace(Regex("""\[\s*]|【\s*】"""), "")
         // Strip trailing multi-line follow-up bullets ending in "|" if leaked outside SUGGESTED_FOLLOWUPS
         s = s.replace(Regex("""(?m)(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+$"""), "")
+        // Strip stray standalone pipe lines ("|") leaked from table or follow-up separators
+        s = s.replace(Regex("""(?m)^[ \t]*\|+[ \t]*$(?:\r?\n)?"""), "")
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
         s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")
