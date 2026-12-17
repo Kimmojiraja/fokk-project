@@ -1177,8 +1177,9 @@ object FokkSearchAggregator {
                     if (src.sourceType != "NEWS" && !isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
                 }
                 // Reject sports-only outlets (e.g. ESPN, Cricinfo, UEFA) on non-sports queries so
-                // passing location/country mentions (like Canberra in a cricket article) never leak.
-                if (!isSportsQuery && isSportsOnlyDomain(normDomain)) {
+                // passing location/country mentions (like Canberra in a cricket article) never leak,
+                // while preserving explicitly fetched structured FACT_DB scoreboards.
+                if (!isSportsQuery && src.sourceType != "FACT_DB" && isSportsOnlyDomain(normDomain)) {
                     return
                 }
                 if (isSportsSeasonRecordQuery) {
@@ -2373,7 +2374,7 @@ object FokkSearchAggregator {
     fun isSportsIntentQuery(query: String): Boolean {
         val q = query.lowercase(Locale.ROOT)
         return Regex(
-            """\b(?:football|soccer|cricket|basketball|baseball|hockey|tennis|golf|rugby|boxing|ufc|mma|f1|formula\s*1|olympics?|world\s+cup|premier\s+league|epl|champions\s+league|ucl|la\s+liga|serie\s+a|bundesliga|ligue\s+1|ipl|ashes|test\s+match|odi|t20|wicket|wickets|goal|goals|scored|assist|assists|striker|midfielder|defender|goalkeeper|captain|coach|manager|transfer|fixture|fixtures|standings|trophy|trophies|title|titles|ballon|championship|match|matches|player|players|club|clubs|team|teams|stadium|referee|var|offside|penalty|knockout|fight|fights|bout|bouts|athlete|arsenal|liverpool|chelsea|barcelona|madrid|bayern|manchester|tottenham|juventus|inter|milan|psg|csk|rcb|kkr|srh)\b"""
+            """\b(?:sports?|scores?|scoreboards?|playoffs?|nfl|nba|mlb|nhl|ncaa|football|soccer|cricket|basketball|baseball|hockey|tennis|golf|rugby|boxing|ufc|mma|f1|formula\s*1|olympics?|world\s+cup|premier\s+league|epl|champions\s+league|ucl|la\s+liga|serie\s+a|bundesliga|ligue\s+1|ipl|ashes|test\s+match|odi|t20|wicket|wickets|goal|goals|scored|assist|assists|striker|midfielder|defender|goalkeeper|captain|coach|manager|transfer|fixture|fixtures|standings|trophy|trophies|title|titles|ballon|championship|match|matches|player|players|club|clubs|team|teams|stadium|referee|var|offside|penalty|knockout|fight|fights|bout|bouts|athlete|arsenal|liverpool|chelsea|barcelona|madrid|bayern|manchester|tottenham|juventus|inter|milan|psg|csk|rcb|kkr|srh)\b"""
         ).containsMatchIn(q)
     }
 

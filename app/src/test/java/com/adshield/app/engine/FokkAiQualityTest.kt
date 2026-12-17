@@ -486,6 +486,7 @@ class FokkAiQualityTest {
         assertFalse(FokkSearchAggregator.isSportsOnlyDomain("bbc.com"))
         assertFalse(FokkSearchAggregator.isSportsIntentQuery("What is the capital of Australia?"))
         assertTrue(FokkSearchAggregator.isSportsIntentQuery("Who won the Premier League last season?"))
+        assertTrue(FokkSearchAggregator.isSportsIntentQuery("Live sports scores"))
 
         // Commons image relevance prevents metro/random photos on hydration/abstract queries
         assertFalse(FokkSearchAggregator.isCommonsImageTitleRelevant("water intake", "File:Delhi Metro Train.jpg"))
