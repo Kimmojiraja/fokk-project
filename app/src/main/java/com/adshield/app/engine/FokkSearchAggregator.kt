@@ -555,32 +555,51 @@ object FokkSearchAggregator {
             } else ""
 
             val feeds = mutableListOf<Triple<String, String, String>>()
-            if (Regex("""\b(premier league|epl|arsenal|chelsea|liverpool|man city|man united|tottenham|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Premier League", "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/eng.1"))
-            }
-            if (Regex("""\b(la liga|real madrid|barcelona|atletico|football|soccer|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("La Liga", "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/esp.1"))
-            }
-            if (Regex("""\b(bundesliga|bayern|dortmund|sports scores|live sports|match results)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("Bundesliga", "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/ger.1"))
-            }
-            if (Regex("""\b(champions league|ucl)\b""").containsMatchIn(qLower) ||
-                (wantsMatchWindow && Regex("""\b(arsenal|chelsea|liverpool|man city|man united|tottenham|real madrid|barcelona|bayern|dortmund|psg|inter)\b""").containsMatchIn(qLower))
-            ) {
-                feeds.add(Triple("Champions League", "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard$windowSuffix", "https://www.espn.com/soccer/scoreboard/_/league/uefa.champions"))
-            }
-            if (Regex("""\b(nba|basketball|lakers|celtics|warriors|sports scores|live sports)\b""").containsMatchIn(qLower)) {
-                feeds.add(Triple("NBA", "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard", "https://www.espn.com/nba/scoreboard"))
-            }
-            if (Regex("""\b(isl|indian super league|indian football)\b""").containsMatchIn(qLower) || qLower.contains("live sports") || qLower.contains("sports scores")) {
-                feeds.add(Triple("ISL", "https://site.api.espn.com/apis/site/v2/sports/soccer/ind.1/scoreboard", "https://www.espn.com/soccer/scoreboard/_/league/ind.1"))
+            val isGenericLiveSports = Regex("""\b(sports scores|live sports|match results|today'?s matches)\b""").containsMatchIn(qLower)
+            val espnLeagueCatalog = listOf(
+                Triple("Premier League", "soccer/eng.1", Regex("""\b(premier league|epl|english football)\b""")),
+                Triple("La Liga", "soccer/esp.1", Regex("""\b(la liga|spanish football)\b""")),
+                Triple("Bundesliga", "soccer/ger.1", Regex("""\b(bundesliga|german football)\b""")),
+                Triple("Serie A", "soccer/ita.1", Regex("""\b(serie a|italian football)\b""")),
+                Triple("Ligue 1", "soccer/fra.1", Regex("""\b(ligue 1|french football)\b""")),
+                Triple("Champions League", "soccer/uefa.champions", Regex("""\b(champions league|ucl|uefa)\b""")),
+                Triple("MLS", "soccer/usa.1", Regex("""\b(mls|major league soccer)\b""")),
+                Triple("ISL", "soccer/ind.1", Regex("""\b(isl|indian super league|indian football)\b""")),
+                Triple("NBA", "basketball/nba", Regex("""\b(nba|basketball)\b""")),
+                Triple("WNBA", "basketball/wnba", Regex("""\b(wnba)\b""")),
+                Triple("NFL", "football/nfl", Regex("""\b(nfl|super bowl|american football)\b""")),
+                Triple("MLB", "baseball/mlb", Regex("""\b(mlb|baseball|world series)\b""")),
+                Triple("NHL", "hockey/nhl", Regex("""\b(nhl|ice hockey|stanley cup)\b""")),
+                Triple("UFC", "mma/ufc", Regex("""\b(ufc|mma)\b""")),
+                Triple("F1", "racing/f1", Regex("""\b(f1|formula\s*1|grand prix)\b"""))
+            )
+            val isGenericFootball = Regex("""\b(football|soccer)\b""").containsMatchIn(qLower) && !Regex("""\b(nfl|american football)\b""").containsMatchIn(qLower)
+            espnLeagueCatalog.forEach { (leagueName, sportPath, pattern) ->
+                val includeGeneric = (isGenericLiveSports && leagueName in setOf("Premier League", "La Liga", "NBA", "NFL", "Champions League")) ||
+                    (isGenericFootball && leagueName in setOf("Premier League", "La Liga", "Champions League"))
+                if (pattern.containsMatchIn(qLower) || includeGeneric) {
+                    val useWindow = sportPath.startsWith("soccer/")
+                    val ep = "https://site.api.espn.com/apis/site/v2/sports/$sportPath/scoreboard${if (useWindow) windowSuffix else ""}"
+                    val webPath = if (sportPath.startsWith("soccer/")) "soccer/scoreboard/_/league/${sportPath.substringAfter("/")}" else "${sportPath.substringAfter("/")}/scoreboard"
+                    feeds.add(Triple(leagueName, ep, "https://www.espn.com/$webPath"))
+                }
             }
             val nowMs = System.currentTimeMillis()
             val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }
-            val queriedClubs = listOf("arsenal", "chelsea", "liverpool", "man city", "manchester city", "man united", "manchester united", "tottenham", "real madrid", "barcelona", "bayern", "dortmund", "psg", "inter")
-                .filter { qLower.contains(it) }
+            val scoreboardStopwords = setOf(
+                "score", "scores", "scoreboard", "match", "matches", "fixture", "fixtures",
+                "schedule", "result", "results", "live", "sports", "today", "tonight", "yesterday",
+                "next", "last", "recent", "latest", "upcoming", "game", "games", "playing",
+                "premier", "league", "champions", "football", "soccer", "basketball", "cricket",
+                "standings", "table", "when", "what", "who", "did", "win", "won", "the", "for", "show"
+            )
+            val queriedEntityTerms = Regex("""[a-z0-9]+""").findAll(qLower)
+                .map { it.value }
+                .filter { it.length >= 3 && it !in scoreboardStopwords }
+                .distinct()
+                .toList()
             feeds.take(6).forEach { (leagueName, ep, webUrl) ->
                 runCatching {
                     val conn = (URL(ep).openConnection() as HttpURLConnection).apply {
@@ -620,13 +639,13 @@ object FokkSearchAggregator {
                                     val line = if (statusDesc.isNotBlank()) "$datePrefix$scorePart ($statusDesc)" else "$datePrefix$scorePart"
                                     lines.add(line)
                                     val teamsLower = "${t0.lowercase(Locale.ROOT)} ${t1.lowercase(Locale.ROOT)}"
-                                    if (queriedClubs.isNotEmpty() && queriedClubs.any { teamsLower.contains(it) }) {
+                                    if (queriedEntityTerms.isNotEmpty() && queriedEntityTerms.any { teamsLower.contains(it) }) {
                                         clubMatchedLines.add(line)
                                     }
                                 }
                             }
                         }
-                        val finalLines = if (queriedClubs.isNotEmpty() && clubMatchedLines.isNotEmpty()) clubMatchedLines else lines
+                        val finalLines = if (queriedEntityTerms.isNotEmpty() && clubMatchedLines.isNotEmpty()) clubMatchedLines else lines
                         // Always emit a FACT_DB entry so AI is not left in silence:
                         val isUpcomingFixtureQuery = Regex("""\b(next|upcoming|schedule|scheduled|fixture|fixtures|when\s+(?:is|does|will))\b""").containsMatchIn(qLower)
                         if (finalLines.isNotEmpty() || !isUpcomingFixtureQuery) {
@@ -1029,9 +1048,8 @@ object FokkSearchAggregator {
             // individual match incidents.  Demand that retrieved reporting match the named
             // teams/entities, and never promote social posts into the evidence set for this
             // particularly hallucination-prone class of question.
-            val isSportsControversyQuery = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty|appeal|complaint|controvers(?:y|ial)|decision|foul|red card)\b""")
-                .containsMatchIn(qLower) && Regex("""\b(?:football|soccer|premier league|arsenal|city|united|chelsea|liverpool|tottenham|barcelona|madrid|bayern|dortmund|match)\b""")
-                .containsMatchIn(qLower)
+            val isSportsControversyQuery = Regex("""\b(?:var|drs|umpire|stewards|referee|refereeing|offside|handball|penalty|appeal|complaint|controvers(?:y|ial)|decision|foul|red card)\b""")
+                .containsMatchIn(qLower) && isSportsIntentQuery(qLower)
             val sportsEntityTerms = coreKeywords.filterNot {
                 it in setOf("specific", "incident", "incidents", "appeal", "complaint", "complaints", "decision", "decisions", "controversial", "controversy", "referee", "refereeing", "match", "matches", "prompted", "against", "across", "last", "night", "about", "what", "which", "city")
             }.take(4)
@@ -2415,10 +2433,10 @@ object FokkSearchAggregator {
      */
     fun shouldFetchLiveSportsScoreboard(query: String): Boolean {
         val q = query.lowercase(Locale.ROOT)
-        val hasSportsEntity = Regex(
-            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|result|results|live sports|cricket|ipl|t20|odi|test|premier league|epl|la liga|bundesliga|champions league|ucl|nba|football|soccer|isl|arsenal|chelsea|liverpool|man city|man united|tottenham|real madrid|barcelona|bayern|dortmund)\b"""
+        val hasSportsScope = isSportsIntentQuery(q) || Regex(
+            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|live sports|sports scores|match results)\b"""
         ).containsMatchIn(q)
-        if (!hasSportsEntity) return false
+        if (!hasSportsScope) return false
 
         val asksScoreOrFixture = Regex(
             """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|playing|standings|points table|who won|did .* win|highlights|kickoff|kick-off)\b|\b(next|last|upcoming|recent)\b.{0,30}\b(game|games|match|matches|fixture|fixtures)\b"""
@@ -2429,11 +2447,11 @@ object FokkSearchAggregator {
         return asksScoreOrFixture && !asksBusinessOrHistorical
     }
 
-    /** True when the query has genuine sports/athletics/competition intent. */
+    /** True when the query has genuine sports/athletics/competition intent (generic across sports & leagues, not hardcoded to specific clubs). */
     fun isSportsIntentQuery(query: String): Boolean {
         val q = query.lowercase(Locale.ROOT)
         return Regex(
-            """\b(?:sports?|scores?|scoreboards?|playoffs?|nfl|nba|mlb|nhl|ncaa|football|soccer|cricket|basketball|baseball|hockey|tennis|golf|rugby|boxing|ufc|mma|f1|formula\s*1|olympics?|world\s+cup|premier\s+league|epl|champions\s+league|ucl|la\s+liga|serie\s+a|bundesliga|ligue\s+1|ipl|ashes|test\s+match|odi|t20|wicket|wickets|goal|goals|scored|assist|assists|striker|midfielder|defender|goalkeeper|captain|coach|manager|transfer|fixture|fixtures|standings|trophy|trophies|title|titles|ballon|championship|match|matches|player|players|club|clubs|team|teams|stadium|referee|var|offside|penalty|knockout|fight|fights|bout|bouts|athlete|arsenal|liverpool|chelsea|barcelona|madrid|bayern|manchester|tottenham|juventus|inter|milan|psg|csk|rcb|kkr|srh)\b"""
+            """\b(?:sports?|scores?|scoreboards?|playoffs?|nfl|nba|wnba|mlb|nhl|ncaa|mls|isl|football|soccer|cricket|basketball|baseball|hockey|tennis|golf|rugby|boxing|ufc|mma|f1|formula\s*1|grand\s+prix|olympics?|world\s+cup|super\s+bowl|premier\s+league|epl|champions\s+league|ucl|la\s+liga|serie\s+a|bundesliga|ligue\s+1|ipl|ashes|test\s+match|odi|t20|wicket|wickets|goal|goals|scored|assist|assists|striker|midfielder|defender|goalkeeper|captain|coach|manager|transfer|fixture|fixtures|standings|trophy|trophies|title|titles|championship|match|matches|player|players|club|clubs|team|teams|stadium|referee|umpire|stewards|var|drs|offside|penalty|knockout|fight|fights|bout|bouts|athlete)\b"""
         ).containsMatchIn(q)
     }
 

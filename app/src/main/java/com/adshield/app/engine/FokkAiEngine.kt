@@ -851,9 +851,8 @@ object FokkAiEngine {
         sources: List<CorroboratedSource>
     ): String {
         val q = query.lowercase(Locale.ROOT)
-        val isSports = Regex("""\b(?:football|soccer|premier\s+league|champions\s+league|la\s+liga|bundesliga|serie\s+a|fa\s+cup|arsenal|man(?:chester)?\s+(?:city|united)|chelsea|liverpool|tottenham|barcelona|real\s+madrid|bayern|dortmund)\b""")
-            .containsMatchIn(q)
-        val isDispute = Regex("""\b(?:var|referee|refereeing|offside|handball|penalty\s+(?:kick|call|box|decision)|red\s+card|disallowed\s+goal|foul)\b""")
+        val isSports = FokkSearchAggregator.isSportsIntentQuery(q)
+        val isDispute = Regex("""\b(?:var|drs|umpire|stewards|referee|refereeing|offside|handball|penalty\s+(?:kick|call|box|decision)|red\s+card|disallowed\s+goal|foul|flagrant)\b""")
             .containsMatchIn(q)
         if (!isSports || !isDispute) return answer
 
@@ -862,14 +861,13 @@ object FokkAiEngine {
         val hasTrustedReport = sources.any { source ->
             (source.sourceType == "NEWS" || source.sourceType == "WEB") &&
                 (FokkSearchAggregator.isReputableDomain(source.domain) ||
-                    Regex("""(?:premierleague|pgmol|thefa|uefa|fifa|arsenal|mancity|bbc|skysports|espn|goal|sportbible)\.com$""")
-                        .containsMatchIn(source.domain.lowercase(Locale.ROOT)))
+                    FokkSearchAggregator.isSportsOnlyDomain(source.domain))
         } || sources.count { it.sourceType == "NEWS" } >= 2
         // "Decision" or "complaint" alone only establishes that a dispute exists. A source has
         // to name an actual type of incident before the answer may describe one.
-        val hasSpecificIncident = Regex("""\b(?:offside|handball|penalty|foul|red card|yellow card|disallowed goal|goal ruled out|var)\b""")
+        val hasSpecificIncident = Regex("""\b(?:offside|handball|penalty|foul|red card|yellow card|disallowed goal|goal ruled out|var|drs|umpire|stewards|flagrant)\b""")
             .containsMatchIn(evidenceLower)
-        val safeFallback = "No official statement or reliable match report currently identifies the specific incidents behind this VAR dispute, so individual fouls, handballs, scorelines, or player actions cannot be confirmed yet."
+        val safeFallback = "No official statement or reliable match report currently identifies the specific officiating incidents behind this dispute, so individual fouls, calls, scorelines, or player actions cannot be confirmed yet."
         if (sources.isEmpty() || (!hasTrustedReport && !hasSpecificIncident)) return safeFallback
 
         // Scores and timings are precise, high-risk claims. If they are absent from the evidence,
@@ -1271,15 +1269,47 @@ object FokkAiEngine {
                 .lowercase(Locale.ROOT)
             return decomposed.replace(Regex("""[^a-z0-9\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
         }
-        fun expandTeamAliases(normCell: String): List<String> {
-            val variants = mutableListOf(normCell)
-            when (normCell) {
-                "man utd", "man united" -> variants.add("manchester united")
-                "man city" -> variants.add("manchester city")
-                "spurs" -> variants.add("tottenham")
-                "psg" -> variants.add("paris saint germain")
+        fun isOrderedSubsequence(shortTok: String, fullTok: String): Boolean {
+            if (shortTok.isEmpty() || shortTok.length > fullTok.length) return false
+            if (shortTok[0] != fullTok[0]) return false
+            var j = 0
+            for (ch in fullTok) {
+                if (j < shortTok.length && ch == shortTok[j]) j++
             }
-            return variants.distinct()
+            return j == shortTok.length
+        }
+        fun matchesAffiliationInBlob(affNorm: String, blob: String): Boolean {
+            if (Regex("""\b${Regex.escape(affNorm)}\b""").containsMatchIn(blob)) return true
+            val blobWords = blob.split(" ").filter { it.isNotBlank() }
+            val affWords = affNorm.split(" ").filter { it.isNotBlank() }
+            if (affWords.size >= 2 && blobWords.size >= affWords.size) {
+                // Generic multi-word abbreviation match (e.g. "man utd" -> "manchester united", "la lakers" -> "los angeles lakers")
+                for (start in 0..(blobWords.size - affWords.size)) {
+                    var allMatch = true
+                    for (k in affWords.indices) {
+                        val aw = affWords[k]
+                        val bw = blobWords[start + k]
+                        if (!(bw.startsWith(aw) || (aw.length <= 4 && isOrderedSubsequence(aw, bw)))) {
+                            allMatch = false
+                            break
+                        }
+                    }
+                    if (allMatch) return true
+                }
+            } else if (affWords.size == 1 && affNorm.length in 2..5 && blobWords.size >= affNorm.length) {
+                // Generic acronym match (e.g. "psg" -> "paris saint germain", "csk" -> "chennai super kings")
+                for (start in 0..(blobWords.size - affNorm.length)) {
+                    var match = true
+                    for (k in affNorm.indices) {
+                        if (blobWords[start + k].firstOrNull() != affNorm[k]) {
+                            match = false
+                            break
+                        }
+                    }
+                    if (match) return true
+                }
+            }
+            return false
         }
         val sourceNormBlobs = sources.map { s -> normForEntityMatch("${s.title} ${s.snippet}") } +
             listOfNotNull(pageContext.takeIf { it.isNotBlank() }?.let { normForEntityMatch(it) })
@@ -1328,12 +1358,9 @@ object FokkAiEngine {
                                         rowEntityUnsupported = true
                                     } else if (hasAffiliationCol1) {
                                         val affNorm = normForEntityMatch(rawCells[1])
-                                        if (affNorm.length >= 3) {
-                                            val affVariants = expandTeamAliases(affNorm)
+                                        if (affNorm.length >= 2) {
                                             val pairedInAnySource = sourceNormBlobs.any { blob ->
-                                                blob.contains(primaryKey) && affVariants.any { v ->
-                                                    Regex("""\b${Regex.escape(v)}\b""").containsMatchIn(blob)
-                                                }
+                                                blob.contains(primaryKey) && matchesAffiliationInBlob(affNorm, blob)
                                             }
                                             if (!pairedInAnySource) {
                                                 rowEntityUnsupported = true

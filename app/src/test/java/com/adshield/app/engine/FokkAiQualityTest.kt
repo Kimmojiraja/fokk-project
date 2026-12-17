@@ -663,6 +663,11 @@ class FokkAiQualityTest {
                 "Show the weekly Premier League fixtures schedule"
             )
         )
+        assertTrue(
+            FokkSearchAggregator.shouldFetchLiveSportsScoreboard(
+                "NFL live scores today"
+            )
+        )
         assertFalse(
             FokkSearchAggregator.shouldFetchLiveSportsScoreboard(
                 "Arsenal vs Chelsea: which club has won more trophies?"
