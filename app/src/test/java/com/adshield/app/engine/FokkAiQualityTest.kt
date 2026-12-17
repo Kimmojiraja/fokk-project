@@ -405,6 +405,15 @@ class FokkAiQualityTest {
         assertFalse(derived.contains("13 cups"))
         assertFalse(derived.contains("0.3"))
 
+        // Wrong-unit conversion sharing the same bare numeral ("3.7 cups" vs "3.7 L") must be stripped
+        val wrongUnit = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What is the recommended daily water intake for an adult?",
+            answer = "**Men:** 3.7 L (3.7 cups) per day[1].",
+            sources = listOf(intakeSource)
+        )
+        assertTrue(wrongUnit.contains("3.7 L"))
+        assertFalse(wrongUnit.contains("3.7 cups"))
+
         // Numbered lists and general-knowledge answers with no web sources must not be deleted
         val howToAnswer = "1. Open Settings.\n2. Tap Privacy.\n3. Enable DNS protection."
         assertEquals(

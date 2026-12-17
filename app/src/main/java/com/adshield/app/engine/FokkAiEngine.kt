@@ -1074,15 +1074,26 @@ object FokkAiEngine {
     private fun stripLeadingListOrHeading(line: String): String =
         line.replace(Regex("""^\s*(?:#{1,4}\s+|\d+[.)]\s+|[-*•]\s+)"""), "")
 
-    private fun normalizeNumericToken(raw: String): String =
-        raw.lowercase(Locale.ROOT)
-            .replace(Regex("""[\s,]"""), "")
-            .replace(Regex("""^(?:inr|rs\.?|usd|eur|gbp|₹|\$|€|£)"""), "")
+    private fun normalizeNumericToken(raw: String): String {
+        val compact = raw.lowercase(Locale.ROOT).replace(Regex("""[\s,]"""), "")
+        val withCurrency = when {
+            compact.startsWith("₹") || compact.startsWith("inr") || compact.startsWith("rs.") || compact.startsWith("rs") ->
+                "inr:" + compact.replace(Regex("""^(?:₹|inr|rs\.?)"""), "")
+            compact.startsWith("$") || compact.startsWith("usd") ->
+                "usd:" + compact.replace(Regex("""^(?:\$|usd)"""), "")
+            compact.startsWith("€") || compact.startsWith("eur") ->
+                "eur:" + compact.replace(Regex("""^(?:€|eur)"""), "")
+            compact.startsWith("£") || compact.startsWith("gbp") ->
+                "gbp:" + compact.replace(Regex("""^(?:£|gbp)"""), "")
+            else -> compact
+        }
+        return withCurrency
             .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
             .replace("milliliters", "ml").replace("millilitres", "ml")
             .replace("cups", "cup").replace("titles", "title").replace("points", "point")
             .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
             .replace("mps", "mp")
+    }
 
     /**
      * Extracts measured/quantified numeric tokens (numbers with units, currency, percentages,
@@ -1102,9 +1113,6 @@ object FokkAiEngine {
             val norm = normalizeNumericToken(match.value)
             if (norm.any(Char::isDigit)) {
                 out.add(norm)
-                // Also record the bare numeric value so "3.7" in a source matches "3.7 L" when unit is separated
-                val bare = Regex("""\d+(?:\.\d+)?""").find(norm)?.value
-                if (!bare.isNullOrBlank()) out.add(bare)
             }
         }
         if (includeBareNumbers) {
@@ -1141,7 +1149,7 @@ object FokkAiEngine {
         }
 
         val allEvidence = sources.joinToString("\n") { "${it.title}\n${it.snippet}\n${it.timestamp}" }
-        val allNumbers = numericEvidenceTokens(allEvidence, includeBareNumbers = true)
+        val allMeasuredNumbers = numericEvidenceTokens(allEvidence, includeBareNumbers = false)
         val highRiskLine = Regex("""\b(?:roughly|approximately|about|equivalent|conversion|converted|estimate|estimated|calculated|adding|raises|would lift|around|approx\.?)\b""", RegexOption.IGNORE_CASE)
         val quotePattern = Regex("""[\"“]([^\"”\n]{24,220})[\"”]""")
         val parenConversionRx = Regex("""\s*\(([^()\n]{2,64})\)""")
@@ -1164,9 +1172,7 @@ object FokkAiEngine {
             workingLine = parenConversionRx.replace(workingLine) { m ->
                 val inner = m.groupValues[1]
                 val innerMeasured = numericEvidenceTokens(inner, includeBareNumbers = false)
-                val hasUnsupported = innerMeasured.any { tok ->
-                    tok !in allNumbers && Regex("""\d+(?:\.\d+)?""").find(tok)?.value !in allNumbers
-                }
+                val hasUnsupported = innerMeasured.any { tok -> tok !in allMeasuredNumbers }
                 if (innerMeasured.isNotEmpty() && hasUnsupported) {
                     strippedUnsupportedConversion = true
                     ""
@@ -1177,11 +1183,7 @@ object FokkAiEngine {
 
             // 2. Check remaining measured numbers and long direct quotes against retrieved evidence
             val remainingMeasured = numericEvidenceTokens(workingLine, includeBareNumbers = false)
-            val unsupportedMeasured = remainingMeasured.filter { tok ->
-                // Check full token or its bare numeric core against all retrieved evidence
-                val bare = Regex("""\d+(?:\.\d+)?""").find(tok)?.value
-                tok !in allNumbers && (bare == null || bare !in allNumbers)
-            }
+            val unsupportedMeasured = remainingMeasured.filter { tok -> tok !in allMeasuredNumbers }
             val hasUnverifiedQuote = quotePattern.findAll(workingLine).any { quote ->
                 val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
                 words.size >= 6 && !allEvidence.contains(quote.groupValues[1], ignoreCase = true)
