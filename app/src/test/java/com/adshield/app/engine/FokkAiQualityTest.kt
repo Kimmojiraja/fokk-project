@@ -348,4 +348,66 @@ class FokkAiQualityTest {
         assertTrue(FokkSearchAggregator.isBlockedDomain("kickscore.net"))
         assertFalse(FokkSearchAggregator.isBlockedDomain("bbc.com"))
     }
+
+    @Test
+    fun `hinglish price search, dated premise checks, and answer formats are safety-aware`() {
+        val queries = FokkSearchAggregator.extractSearchQueries("iphone ki latest price india mein kya hai")
+        assertTrue(queries.first().contains("iPhone latest price india", ignoreCase = true))
+        val seasonQueries = FokkSearchAggregator.extractSearchQueries("Who won the Premier League last season, and how many titles do they have?")
+        assertTrue(seasonQueries.any { it.contains("champion official total titles", ignoreCase = true) })
+
+        val verifiedTuesdaySource = CorroboratedSource(
+            title = "Prime Minister's Tuesday speech backs reservation bill",
+            url = "https://example.gov/speech",
+            domain = "example.gov",
+            snippet = "On Tuesday the Prime Minister discussed the reservation bill.",
+            sourceType = "FACT_DB",
+            timestamp = "2026-12-15"
+        )
+        val unrelatedTuesdaySource = verifiedTuesdaySource.copy(
+            title = "Prime Minister's Tuesday speech on delimitation bill",
+            snippet = "On Tuesday the Prime Minister discussed the delimitation bill."
+        )
+        val datedQuestion = "What did the Prime Minister of India say in their speech last Tuesday about a new reservation bill?"
+        assertTrue(FokkAiEngine.isDatedPremiseSupported(datedQuestion, listOf(verifiedTuesdaySource)))
+        assertFalse(FokkAiEngine.isDatedPremiseSupported(datedQuestion, listOf(unrelatedTuesdaySource)))
+
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT,
+            FokkAiEngine.classifyAnswerFormatMode("What is the USD to INR rate right now?")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.HEALTH_GUIDANCE,
+            FokkAiEngine.classifyAnswerFormatMode("What is the recommended daily water intake for an adult?")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.AMBIGUITY_CLARIFIER,
+            FokkAiEngine.classifyAnswerFormatMode("Tell me about Mercury")
+        )
+    }
+
+    @Test
+    fun `evidence gate rejects derived numbers and conflicting repeats`() {
+        val intakeSource = CorroboratedSource(
+            title = "National Academies adequate intake",
+            url = "https://example.gov/water",
+            domain = "example.gov",
+            snippet = "Men should consume 3.7 L of total water per day.",
+            sourceType = "FACT_DB"
+        )
+        val derived = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What is the recommended daily water intake for an adult?",
+            answer = "**Men:** 3.7 L (13 cups) per day[1].",
+            sources = listOf(intakeSource)
+        )
+        assertTrue(derived.contains("omitted unsupported conversions", ignoreCase = true))
+
+        val consistentSource = intakeSource.copy(snippet = "One source lists 3.7 L (13 cups); another lists 3.7 L (15.5 cups).")
+        val conflict = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What is the recommended daily water intake for an adult?",
+            answer = "- **Men:** 3.7 L (13 cups)[1].\n- **Men:** 3.7 L (15.5 cups)[1].",
+            sources = listOf(consistentSource)
+        )
+        assertTrue(conflict.contains("consistent", ignoreCase = true))
+    }
 }
