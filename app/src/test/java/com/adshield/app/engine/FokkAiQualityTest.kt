@@ -551,5 +551,19 @@ class FokkAiQualityTest {
         assertFalse(FokkSearchAggregator.isCommonsImageTitleRelevant("water intake", "File:Delhi Metro Train.jpg"))
         assertFalse(FokkSearchAggregator.isCommonsImageTitleRelevant("Canberra Australia", "File:London Underground Metro.jpg"))
         assertTrue(FokkSearchAggregator.isCommonsImageTitleRelevant("Sydney Opera House", "File:Sydney_Opera_House_Sails.jpg"))
+
+        // Structured source preview extracts clean takeaways instead of raw text/brackets/boilerplate
+        val previewPoints = FokkSearchAggregator.extractStructuredPreviewPoints(
+            "Canberra became Australia's capital in 1913[1]. It was designed by Walter Burley Griffin. Read more about tourism."
+        )
+        assertEquals(2, previewPoints.size)
+        assertFalse(previewPoints.any { it.contains("[1]") || it.contains("Read more", ignoreCase = true) })
+        assertTrue(previewPoints.first().contains("Canberra"))
+
+        // Image URL quality filter rejects logos/icons/placeholders/SVGs while allowing real photos
+        assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://example.com/assets/site-logo.png"))
+        assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://example.com/icon.svg"))
+        assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://www.google.com/s2/favicons?domain=bbc.com"))
+        assertTrue(FokkSearchAggregator.isReliableVisualImageUrl("https://upload.wikimedia.org/wikipedia/commons/thumb/a/a0/Sydney_Opera_House.jpg/800px-Sydney_Opera_House.jpg"))
     }
 }

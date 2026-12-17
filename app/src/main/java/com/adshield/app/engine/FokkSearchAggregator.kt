@@ -2419,6 +2419,55 @@ object FokkSearchAggregator {
         return hits >= requiredHits
     }
 
+    /**
+     * Converts a raw source snippet into clean, scannable key-point takeaways for structured
+     * source previews rather than dumping raw unformatted text.
+     */
+    fun extractStructuredPreviewPoints(rawSnippet: String, maxPoints: Int = 4): List<String> {
+        val cleaned = rawSnippet
+            .replace(Regex("""<[^>]+>"""), " ")
+            .replace(Regex("""\[\d+(?:\s*,\s*\d+)*]"""), "")
+            .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleaned.isBlank()) return emptyList()
+
+        val boilerplateRx = Regex("""(?i)^(?:read more|click here|subscribe|sign up|learn more|cookie|privacy policy|all rights reserved|advertisement|sponsored)\b""")
+        val rawSegments = cleaned
+            .split(Regex("""(?<=[.!?])\s+(?=[A-Z0-9"“])|\s*[•·|]\s+"""))
+            .map { it.trim().trimEnd('.', ';', ':', '-', '–', '—').trim() }
+            .filter { seg ->
+                seg.length >= 18 && !boilerplateRx.containsMatchIn(seg)
+            }
+
+        val out = mutableListOf<String>()
+        val seenNorm = mutableSetOf<String>()
+        for (seg in rawSegments) {
+            val capped = if (seg.length > 180) seg.take(177).substringBeforeLast(' ', seg.take(177)) + "…" else "$seg."
+            val norm = capped.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]"""), "").take(48)
+            if (norm.length >= 10 && seenNorm.add(norm)) {
+                out.add(capped)
+                if (out.size >= maxPoints) break
+            }
+        }
+        return if (out.isNotEmpty()) out else listOf(cleaned.take(220))
+    }
+
+    /**
+     * Filters out low-quality, logo, favicon, avatar, sprite, and placeholder image URLs so
+     * horizontal cards and visual strips render accurate, high-resolution photography.
+     */
+    fun isReliableVisualImageUrl(url: String): Boolean {
+        val u = url.trim().lowercase(Locale.ROOT)
+        if (!u.startsWith("http://") && !u.startsWith("https://")) return false
+        val pathOnly = u.substringBefore('?').substringBefore('#')
+        if (pathOnly.endsWith(".svg") || pathOnly.endsWith(".ico") || pathOnly.endsWith(".gif")) return false
+        val badTokenRx = Regex("""(?:^|[/_.\-])(?:logo|favicon|apple-touch-icon|avatar|profile[_-]?pic|placeholder|default[_-]?(?:og|image|thumb|banner)?|sprite|blank|spacer|pixel|1x1|watermark|badge|icon[_-]?\d+|social[_-]?share|og[_-]?default)(?:$|[/_.\-])""")
+        if (badTokenRx.containsMatchIn(pathOnly)) return false
+        if (u.contains("s2/favicons") || u.contains("gravatar.com/avatar") || u.contains("doubleclick.net")) return false
+        return true
+    }
+
     /** Source-level relevance aliases used by callers and tests. */
     fun isSourceRelevantToQuery(
         query: String,

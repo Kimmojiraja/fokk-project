@@ -20976,14 +20976,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                 for (vItem in visuals) {
                                     if (loadedCards.size >= 4) break
                                     val imgUrl = vItem.imageUrl
-                                    if (!imgUrl.startsWith("http") || !chatSession.shownImageUrls.add(imgUrl)) continue
+                                    if (!FokkSearchAggregator.isReliableVisualImageUrl(imgUrl) || !chatSession.shownImageUrls.add(imgUrl)) continue
                                     val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
                                         setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
                                         connectTimeout = 2500; readTimeout = 2500
                                     }
                                     val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                     ic.disconnect()
-                                    if (bmp != null && bmp.width >= 160 && bmp.height >= 120) {
+                                    val aspectOk = bmp != null && (maxOf(bmp.width, bmp.height).toFloat() / minOf(bmp.width, bmp.height).coerceAtLeast(1)) <= 3.2f
+                                    if (bmp != null && bmp.width >= 200 && bmp.height >= 130 && aspectOk) {
                                         val cleanEntityTitle = vItem.title
                                             .replace(Regex("""\s*\([^)]+\)\s*$"""), "")
                                             .trim()
@@ -21029,14 +21030,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val thumbUrl = info.optString("thumburl", info.optString("url", ""))
                                         val descUrl = info.optString("descriptionurl", thumbUrl)
                                         val isDiagramOrChart = Regex("""(?i)(diagram|chart|flowchart|schema|graph|reverse_auction|supplier|buyer)""").containsMatchIn(thumbUrl)
-                                        if (!isDiagramOrChart && thumbUrl.startsWith("http") && !chatSession.shownImageUrls.contains(thumbUrl)) {
+                                        if (!isDiagramOrChart && FokkSearchAggregator.isReliableVisualImageUrl(thumbUrl) && !chatSession.shownImageUrls.contains(thumbUrl)) {
                                             val ic = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
                                                 setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
                                                 connectTimeout = 2800; readTimeout = 2800
                                             }
                                             val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                             ic.disconnect()
-                                            if (bmp != null && bmp.width >= 200 && bmp.height >= 120) {
+                                            val aspectOk = bmp != null && (maxOf(bmp.width, bmp.height).toFloat() / minOf(bmp.width, bmp.height).coerceAtLeast(1)) <= 3.2f
+                                            if (bmp != null && bmp.width >= 220 && bmp.height >= 130 && aspectOk) {
                                                 chatSession.shownImageUrls.add(thumbUrl)
                                                 loadedCards.add(
                                                     VisualStripCard(bmp, "Wikimedia Commons", commonsQ, "commons.wikimedia.org", descUrl)
@@ -21412,8 +21414,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val citeDialog = android.app.Dialog(this@MediaHubActivity)
                     citeDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 16 * density
-                        cardElevation = 8 * density
+                        radius = 18 * density
+                        cardElevation = 10 * density
                         setCardBackgroundColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0F172A"))
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     }
@@ -21421,26 +21423,60 @@ open class MediaHubActivity : AppCompatActivity() {
                         orientation = LinearLayout.VERTICAL
                         setPadding((18 * density).toInt(), (16 * density).toInt(), (18 * density).toInt(), (16 * density).toInt())
                     }
+                    val cleanDomain = src.domain.ifBlank {
+                        runCatching { Uri.parse(src.url).host.orEmpty() }.getOrDefault("")
+                    }.removePrefix("www.")
+                    val pubName = FokkSearchAggregator.cleanPublisherName(cleanDomain.ifBlank { src.url })
+                    val typeLabel = when (src.sourceType.uppercase(Locale.ROOT)) {
+                        "ENCYCLOPEDIA" -> "Encyclopedia"
+                        "FACT_DB" -> "Official Data"
+                        "NEWS" -> "News"
+                        "VIDEO" -> "Video"
+                        else -> "Web Source"
+                    }
+
+                    // Header row: publisher favicon + publisher name + category chip + timestamp
                     val topRow = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
-                    val pubName = FokkSearchAggregator.cleanPublisherName(src.domain.ifBlank { src.url }.removePrefix("www."))
+                    if (cleanDomain.isNotBlank()) {
+                        topRow.addView(createEpochSourceLogoView(cleanDomain, 22).apply {
+                            layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
+                                marginEnd = (8 * density).toInt()
+                            }
+                        })
+                    }
                     val pubBadge = TextView(this@MediaHubActivity).apply {
                         text = pubName
-                        textSize = 11f
+                        textSize = 12f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                        setPadding((9 * density).toInt(), (3 * density).toInt(), (9 * density).toInt(), (3 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 999 * density
-                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#1E293B"))
+                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#162235"))
                         }
                     }
                     topRow.addView(pubBadge)
+                    topRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = typeLabel
+                        textSize = 10.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999 * density
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1E293B"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { marginStart = (6 * density).toInt() }
+                    })
                     if (src.timestamp.isNotBlank()) {
                         topRow.addView(TextView(this@MediaHubActivity).apply {
-                            text = " · ${src.timestamp}"
+                            text = " · ${formatShortSourceDate(src.timestamp).ifBlank { src.timestamp.take(16) }}"
                             textSize = 11f
                             setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                             maxLines = 1
@@ -21454,29 +21490,96 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     col.addView(topRow)
 
+                    // Headline title
                     col.addView(TextView(this@MediaHubActivity).apply {
                         text = src.title.ifBlank { pubName }
-                        textSize = 15f
-                        setTypeface(null, Typeface.BOLD)
+                        textSize = 15.5f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                        setPadding(0, (10 * density).toInt(), 0, (6 * density).toInt())
+                        setLineSpacing(2 * density, 1.08f)
+                        setPadding(0, (11 * density).toInt(), 0, (4 * density).toInt())
                     })
 
-                    val excerptText = src.snippet.trim().ifBlank { "Tap Open Full Page below to read this source directly." }
+                    // Verified URL path bar
+                    if (src.url.startsWith("http")) {
+                        val displayPath = runCatching {
+                            val u = Uri.parse(src.url)
+                            val host = u.host.orEmpty().removePrefix("www.")
+                            val path = u.path.orEmpty().trimEnd('/')
+                            if (path.isNotBlank()) "$host${path.take(42)}" else host
+                        }.getOrDefault(cleanDomain)
+                        col.addView(TextView(this@MediaHubActivity).apply {
+                            text = displayPath
+                            textSize = 11.5f
+                            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, 0, 0, (10 * density).toInt())
+                        })
+                    }
+
+                    // Structured Key Points card (replaces raw snippet dump)
+                    val previewPoints = FokkSearchAggregator.extractStructuredPreviewPoints(src.snippet, maxPoints = 4)
+                    val structuredBox = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 13 * density
+                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#111A2C"))
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                        }
+                        setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                    }
+                    structuredBox.addView(TextView(this@MediaHubActivity).apply {
+                        text = "STRUCTURED PREVIEW"
+                        textSize = 10f
+                        setTypeface(null, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        setPadding(0, 0, 0, (7 * density).toInt())
+                    })
+                    val pointsToRender = previewPoints.ifEmpty {
+                        listOf("Open the full source page below to inspect the complete article and primary figures.")
+                    }
+                    pointsToRender.forEachIndexed { ptIdx, point ->
+                        if (ptIdx > 0) {
+                            structuredBox.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                    topMargin = (6 * density).toInt()
+                                    bottomMargin = (6 * density).toInt()
+                                }
+                                setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            })
+                        }
+                        val ptRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.TOP
+                        }
+                        ptRow.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams((6 * density).toInt(), (6 * density).toInt()).apply {
+                                topMargin = (6 * density).toInt()
+                                marginEnd = (9 * density).toInt()
+                            }
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            }
+                        })
+                        ptRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = point
+                            textSize = 13f
+                            setLineSpacing(2.5f * density, 1.08f)
+                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        structuredBox.addView(ptRow)
+                    }
                     val excerptScroll = android.widget.ScrollView(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         )
                     }
-                    excerptScroll.addView(TextView(this@MediaHubActivity).apply {
-                        text = excerptText
-                        textSize = 13.5f
-                        setLineSpacing(3 * density, 1f)
-                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        maxLines = 10
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
+                    excerptScroll.addView(structuredBox)
                     col.addView(excerptScroll)
 
                     val btnRow = LinearLayout(this@MediaHubActivity).apply {
@@ -21565,32 +21668,37 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            val preText = ssb.subSequence(maxOf(0, start - 18), start).toString().lowercase(Locale.ROOT)
-                            val isExplicitSourceLabel = preText.contains("source:") || preText.contains("sources:") ||
-                                Regex("""\b(?:the|per|source)\s*$""").containsMatchIn(preText)
-                            if (citedSource != null && (urlSpan in firstCiteSpans || isExplicitSourceLabel)) {
+                            // Strictly show each publisher name pill AT MOST ONCE per answer (never repeat or leak [x])
+                            if (citedSource != null && urlSpan in firstCiteSpans) {
                                 val pubLabel = FokkSearchAggregator.cleanPublisherName(
                                     citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.")
                                 ).take(22)
                                 val pillDisplay = pubLabel
                                 ssb.replace(start, end, pillDisplay)
                                 val newEnd = start + pillDisplay.length
-                                val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#161C28")
-                                val pillFg = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
+                                val pillBg = Color.parseColor(if (isLight) "#EEF2FF" else "#162033")
+                                val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2A3954")
+                                val pillFg = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
-                                        return (p.measureText(t, s, e) + 12 * density).toInt()
+                                        return (p.measureText(t, s, e) + 14 * density).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
                                         val p = Paint(paint).apply { textSize = paint.textSize * 0.78f; isFakeBoldText = true }
                                         val textW = p.measureText(t, s, e)
-                                        val padX = 5.5f * density
+                                        val padX = 6.5f * density
                                         val rectTop = y + p.ascent() - 2 * density
                                         val rectBottom = y + p.descent() + 2 * density
                                         val rect = RectF(x + 1 * density, rectTop, x + 1 * density + textW + padX * 2, rectBottom)
                                         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
                                         canvas.drawRoundRect(rect, 999f, 999f, bgPaint)
+                                        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                            color = pillStroke
+                                            style = Paint.Style.STROKE
+                                            strokeWidth = 0.9f * density
+                                        }
+                                        canvas.drawRoundRect(rect, 999f, 999f, borderPaint)
                                         p.color = pillFg
                                         canvas.drawText(t, s, e, x + 1 * density + padX, y.toFloat(), p)
                                     }
@@ -21631,6 +21739,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             ssb.setSpan(clickableSpan, start, end, flags)
                         }
+                    }
+                    // Strip any leftover raw numeric bracket citations like [1] or [1, 2] so [x] never leaks into prose
+                    val strayNumericCites = Regex("""\[\d+(?:\s*,\s*\d+)*]""").findAll(ssb.toString()).toList()
+                    for (m in strayNumericCites.reversed()) {
+                        ssb.delete(m.range.first, m.range.last + 1)
                     }
                     // Final post-pill pass: normalize double horizontal spaces and remove ANY horizontal whitespace immediately before punctuation
                     fun isHorizSpace(c: Char): Boolean = c != '\n' && c != '\r' && (c.isWhitespace() || c == '\u200B' || c == '\uFEFF')
@@ -22632,6 +22745,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             !src.domain.contains("youtube.com", true) &&
                             !src.domain.contains("youtu.be", true) &&
                             src.title.length >= 12 &&
+                            (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(src.domain.lowercase(Locale.ROOT).removePrefix("www."))) &&
                             FokkSearchAggregator.isCandidateRelevantToQuery(discoveryRelevanceAnchor, src.title, src.snippet, src.sourceType)
                     }.distinctBy {
                         it.domain.lowercase(Locale.ROOT).removePrefix("www.")
@@ -22677,10 +22791,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     }
                                                 }
                                             }
-                                            val lowImg = imgUrl.lowercase(Locale.ROOT)
-                                            val badAsset = lowImg.contains("favicon") || lowImg.contains("logo") || lowImg.contains("avatar") ||
-                                                lowImg.contains("placeholder") || lowImg.endsWith(".svg")
-                                            if (imgUrl.startsWith("http") && !badAsset) {
+                                            if (FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)) {
                                                 aiResolvedImageUrlCache[src.url] = imgUrl
                                                 val fetched = runCatching {
                                                     val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
@@ -22691,7 +22802,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     ic.disconnect()
                                                     d
                                                 }.getOrNull()
-                                                if (fetched != null && fetched.width >= 200 && fetched.height >= 110) {
+                                                val aspectOk = fetched != null && (maxOf(fetched.width, fetched.height).toFloat() / minOf(fetched.width, fetched.height).coerceAtLeast(1)) <= 3.2f
+                                                if (fetched != null && fetched.width >= 220 && fetched.height >= 120 && aspectOk) {
                                                     aiInlineBitmapCache.put(src.url, fetched)
                                                     bmp = fetched
                                                 }
@@ -23567,32 +23679,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 for (s in displaySources.distinctBy {
                     FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
                 }.take(5)) {
-                    val pill = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                        )
-                        setPadding((10 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                    val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
+                    val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                    val shortDate = formatShortSourceDate(s.timestamp)
+                    val sourceCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 13 * density
+                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#101827"))
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                        }
+                        setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            (188 * density).toInt(),
                             ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (6 * density).toInt() }
+                        ).apply { marginEnd = (8 * density).toInt() }
                         isClickable = true
                         isFocusable = true
-                        setOnClickListener {
-                            pendingAiReturnState = AiSourceReturnState(
-                                originalTabIndex = activeTabIndex,
-                                openedNewTab = true,
-                                summaryJson = persistedSummaryJson,
-                                activeAiTab = 1,
-                                sessionKey = sessionKey
-                            )
-                            if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                            sheetDialog.dismiss()
-                            addNewTab(s.url, isPrivate = activeTab?.isPrivate == true)
-                        }
+                        setOnClickListener { showCitationPreviewDialog(s) }
+                    }
+                    val metaRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
                     }
                     val pillFavicon = ImageView(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt()).apply {
@@ -23601,7 +23709,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         setImageResource(R.drawable.ic_world)
                         setColorFilter(Color.parseColor(if (isLight) "#475569" else "#64748B"))
                     }
-                    val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
                     if (pillDomain.isNotBlank()) {
                         Thread {
                             try {
@@ -23623,17 +23730,28 @@ open class MediaHubActivity : AppCompatActivity() {
                             } catch (_: Exception) {}
                         }.start()
                     }
-                    val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
-                    val shortDate = formatShortSourceDate(s.timestamp)
-                    val pillTv = TextView(this@MediaHubActivity).apply {
+                    metaRow.addView(pillFavicon)
+                    metaRow.addView(TextView(this@MediaHubActivity).apply {
                         text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
-                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        textSize = 11.5f
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        textSize = 11f
                         setTypeface(null, Typeface.BOLD)
-                    }
-                    pill.addView(pillFavicon)
-                    pill.addView(pillTv)
-                    sourcesRow.addView(pill)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    sourceCard.addView(metaRow)
+                    sourceCard.addView(TextView(this@MediaHubActivity).apply {
+                        text = s.title.ifBlank { pubLabel }
+                        setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
+                        textSize = 12f
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setLineSpacing(1.5f * density, 1.05f)
+                        setPadding(0, (5 * density).toInt(), 0, 0)
+                    })
+                    sourcesRow.addView(sourceCard)
                 }
 
                 // 5. Clean Follow-Up Questions
@@ -26581,6 +26699,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\^(\d+)"""), "[$1]")
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
+            .replace(Regex("""\[(\d+)(?:\s*,\s*\d+)+\]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
             .replace(Regex("""\[(\d+)]"""), "<a href=\"fokkcite://$1\"><font color=\"$accentColor\">[$1]</font></a>")
             .replace("\n\n", "<br><br>")
             .replace("\n", "<br>")
@@ -26824,11 +26943,58 @@ open class MediaHubActivity : AppCompatActivity() {
                 return
             }
 
-            // Opening lead paragraph before any heading (clean refined prose without oversized text)
+            // Opening lead paragraph before any heading:
+            // When it contains a key ==insight== or concise headline takeaway, render a sleek Hero Lead Card;
+            // otherwise render refined editorial lead prose.
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
                 hasTextSinceLastVisual = true
                 pendingSpecialSection = ""
+                val isHeroTakeaway = blockText.contains("==") ||
+                    (blockText.length in 36..280 && Regex("""(?:\*\*[^*\n]{2,40}\*\*|\d+(?:\.\d+)?\s*(?:%|°|L\b|km|USD|INR|₹|\$|€|£))""").containsMatchIn(blockText))
+                if (isHeroTakeaway) {
+                    val heroCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                            intArrayOf(
+                                Color.parseColor(if (isLight) "#EEF2FF" else "#121C33"),
+                                Color.parseColor(if (isLight) "#F8FAFC" else "#0D1526")
+                            )
+                        ).apply {
+                            cornerRadius = 15 * density
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#C7D2FE" else "#233252"))
+                        }
+                        setPadding((12 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = (2 * density).toInt()
+                            bottomMargin = (12 * density).toInt()
+                        }
+                    }
+                    heroCard.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            (3.5f * density).toInt().coerceAtLeast(3),
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        ).apply { marginEnd = (11 * density).toInt() }
+                        background = android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                            intArrayOf(
+                                Color.parseColor(if (isLight) "#4F46E5" else "#818CF8"),
+                                Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                            )
+                        ).apply { cornerRadius = 3 * density }
+                    })
+                    heroCard.addView(makeStyledTv(renderSpanned(blockText), 14.5f).apply {
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
+                        setLineSpacing(2.6f * density, 1.15f)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    addToTarget(heroCard)
+                    return
+                }
                 val leadTv = makeStyledTv(renderSpanned(blockText), 14.5f).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
                     setLineSpacing(2.6f * density, 1.15f)
@@ -27205,46 +27371,73 @@ open class MediaHubActivity : AppCompatActivity() {
                 val rawHeadLow = rawHead.lowercase(Locale.ROOT)
                 pendingSpecialSection = when {
                     Regex("""\b(?:timeline|story\s+progression|scene[\s-]+by[\s-]+scene|chronology|evolution|sequence\s+of\s+events|step[\s-]+by[\s-]+step\s+story|milestones?)\b""").containsMatchIn(rawHeadLow) -> "TIMELINE"
+                    Regex("""\b(?:live\s+snapshot|at\s+a\s+glance|market\s+snapshot|price\s+summary|scoreboard|quick\s+facts|ratings?)\b""").containsMatchIn(rawHeadLow) -> "KPI_STRIP"
                     Regex("""\b(?:key\s+numbers|by\s+the\s+numbers|track\s+snapshot|career\s+snapshot|quick\s+specs|quick\s+stats|key\s+stats|statistics|stats\s+snapshot)\b""").containsMatchIn(rawHeadLow) -> "STAT_GRID"
+                    Regex("""\b(?:step[\s-]+by[\s-]+step|how\s+it\s+works|how\s+it\s+came\s+together|how\s+to|walkthrough|setup|installation|process|stages|workflow)\b""").containsMatchIn(rawHeadLow) -> "STEP_FLOW"
+                    Regex("""\b(?:pros\s+and\s+cons|pros\s*&\s*cons|strengths\s*(?:and|&|vs\.?)\s*trade[\s-]*offs|advantages\s*(?:and|&)\s*disadvantages|both\s+sides)\b""").containsMatchIn(rawHeadLow) -> "PROS_CONS"
+                    Regex("""\b(?:what\s+the\s+guidance\s+says|when\s+it\s+changes|best\s+practices|recommendations?|key\s+takeaways?|checklist|what\s+to\s+know|guidelines?|who\s+should\s+choose\s+it)\b""").containsMatchIn(rawHeadLow) -> "GUIDANCE_CARD"
+                    Regex("""^(?:which\s+.+\??|meanings?|different\s+meanings|options|alternatives)$""").containsMatchIn(rawHeadLow) -> "DISAMBIGUATION_CARDS"
                     else -> ""
                 }
-                // Section title: a short accent tick and bold text. No full-width rule, so the
-                // answer reads like a modern feed and not like a document.
-                val headRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
+                // High-craft editorial section heading with gradient accent bar and subtle H1/H2 underline
+                val headWrap = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = ((if (target.childCount == 0) 2 else 14) * density).toInt()
-                        bottomMargin = (5 * density).toInt()
+                        topMargin = ((if (target.childCount == 0) 2 else if (level <= 2) 18 else 15) * density).toInt()
+                        bottomMargin = ((if (level <= 2) 8 else 6) * density).toInt()
                     }
                 }
+                val headRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val barW = ((if (level <= 2) 3.5f else 2.8f) * density).toInt().coerceAtLeast(2)
+                val barH = ((if (level <= 2) 18f else 15f) * density).toInt()
                 headRow.addView(View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams((2.5f * density).toInt().coerceAtLeast(2), (14 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams(barW, barH).apply {
+                        marginEnd = (9 * density).toInt()
                     }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 2 * density
-                        setColor(accentCol)
-                    }
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(
+                            accentCol,
+                            Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+                        )
+                    ).apply { cornerRadius = 3 * density }
                 })
                 headRow.addView(TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
-                        1 -> 17.5f
-                        2 -> 16.0f
-                        else -> 15.0f
+                        1 -> 18.0f
+                        2 -> 16.5f
+                        else -> 15.2f
                     }
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(titleCol)
-                    letterSpacing = -0.01f
+                    letterSpacing = -0.015f
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                addToTarget(headRow)
+                headWrap.addView(headRow)
+                if (level <= 2) {
+                    headWrap.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1.2f * density).toInt().coerceAtLeast(1)).apply {
+                            topMargin = (5 * density).toInt()
+                        }
+                        background = android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                            intArrayOf(
+                                Color.parseColor(if (isLight) "#334F46E5" else "#44818CF8"),
+                                Color.TRANSPARENT
+                            )
+                        )
+                    })
+                }
+                addToTarget(headWrap)
                 idx++
                 continue
             }
@@ -27404,6 +27597,400 @@ open class MediaHubActivity : AppCompatActivity() {
                             sIdx += 2
                         }
                         addToTarget(gridHolder)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5c. Horizontal KPI Metric Dashboard Strip (Live Snapshot / At a Glance / Ratings / Scoreboard)
+                if (pendingSpecialSection == "KPI_STRIP") {
+                    val kpiPairs = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && kpiPairs.size < 6) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val lv = splitLabelValue(bm.groupValues[2].trim()) ?: break
+                        if (lv.second.length > 72) break
+                        kpiPairs.add(lv)
+                        look++
+                    }
+                    if (kpiPairs.size >= 2) {
+                        val kpiScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }.also { attachHorizontalTouchGuard(it) }
+                        val kpiRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                        }
+                        val kpiAccents = listOf(
+                            if (isLight) "#4F46E5" else "#818CF8",
+                            if (isLight) "#0284C7" else "#38BDF8",
+                            if (isLight) "#059669" else "#34D399",
+                            if (isLight) "#D97706" else "#FBBF24"
+                        )
+                        kpiPairs.forEachIndexed { kIdx, (lbl, valRaw) ->
+                            val kCard = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 14 * density
+                                    setColor(cardBgCol)
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                }
+                                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (11 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (142 * density).toInt(),
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (8 * density).toInt() }
+                            }
+                            kCard.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams((28 * density).toInt(), (3 * density).toInt()).apply {
+                                    bottomMargin = (7 * density).toInt()
+                                }
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 99f
+                                    setColor(Color.parseColor(kpiAccents[kIdx % kpiAccents.size]))
+                                }
+                            })
+                            kCard.addView(TextView(this@MediaHubActivity).apply {
+                                text = lbl.uppercase(Locale.ROOT)
+                                textSize = 10f
+                                setTypeface(null, Typeface.BOLD)
+                                letterSpacing = 0.04f
+                                setTextColor(mutedCol)
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (4 * density).toInt() }
+                            })
+                            kCard.addView(makeStyledTv(renderSpanned(valRaw), 14.2f, isBold = true).apply {
+                                setLineSpacing(1.5f * density, 1.06f)
+                                maxLines = 3
+                                ellipsize = TextUtils.TruncateAt.END
+                            })
+                            kpiRow.addView(kCard)
+                        }
+                        kpiScroll.addView(kpiRow)
+                        addToTarget(kpiScroll)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5d. Step-by-Step Connected Playbook Rail (How-To / Walkthrough / Process / Stages)
+                if (pendingSpecialSection == "STEP_FLOW") {
+                    val stepsRaw = mutableListOf<Pair<Int, String>>()
+                    var look = idx
+                    var stepNum = 1
+                    while (look < lines.size && stepsRaw.size < 10) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val n = bm.groupValues[1].toIntOrNull() ?: stepNum
+                        stepsRaw.add(n to bm.groupValues[2].trim())
+                        stepNum++
+                        look++
+                    }
+                    if (stepsRaw.size >= 2) {
+                        val flowCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 15 * density
+                                setColor(cardBgCol)
+                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                            }
+                            setPadding((14 * density).toInt(), (13 * density).toInt(), (14 * density).toInt(), (13 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        val railColor = Color.parseColor(if (isLight) "#C7D2FE" else "#263554")
+                        stepsRaw.forEachIndexed { sIdx, (sNum, bodyRaw) ->
+                            val stepRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                )
+                            }
+                            val railCol = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                gravity = Gravity.CENTER_HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (26 * density).toInt(),
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                ).apply { marginEnd = (11 * density).toInt() }
+                            }
+                            railCol.addView(TextView(this@MediaHubActivity).apply {
+                                text = sNum.toString()
+                                textSize = 11.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(accentCol)
+                                }
+                                layoutParams = LinearLayout.LayoutParams((23 * density).toInt(), (23 * density).toInt())
+                            })
+                            if (sIdx < stepsRaw.lastIndex) {
+                                railCol.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams((2 * density).toInt().coerceAtLeast(2), 0, 1f).apply {
+                                        topMargin = (3 * density).toInt()
+                                        bottomMargin = (3 * density).toInt()
+                                    }
+                                    setBackgroundColor(railColor)
+                                })
+                            }
+                            val stepContent = makeStyledTv(renderSpanned(bodyRaw), 13.8f).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    bottomMargin = if (sIdx == stepsRaw.lastIndex) 0 else (12 * density).toInt()
+                                }
+                            }
+                            stepRow.addView(railCol)
+                            stepRow.addView(stepContent)
+                            flowCard.addView(stepRow)
+                        }
+                        addToTarget(flowCard)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5e. Side-by-Side Split Pros & Cons / Strengths vs Trade-offs Card
+                var handledProsCons = false
+                run {
+                    val splitItems = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    val proRx = Regex("""^(?:pros|strengths|case\s+for|advantages|benefits|positives?)$""", RegexOption.IGNORE_CASE)
+                    val conRx = Regex("""^(?:cons|trade[\s-]*offs|case\s+against|disadvantages|drawbacks|limitations?|caveats?|the\s+catch|catch)$""", RegexOption.IGNORE_CASE)
+                    while (look < lines.size && splitItems.size < 6) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val lv = splitLabelValue(bm.groupValues[2].trim()) ?: break
+                        if (!proRx.matches(lv.first) && !conRx.matches(lv.first)) break
+                        splitItems.add(lv)
+                        look++
+                    }
+                    val pros = splitItems.filter { proRx.matches(it.first) }
+                    val cons = splitItems.filter { conRx.matches(it.first) }
+                    if (pros.isNotEmpty() && cons.isNotEmpty()) {
+                        val splitRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        fun buildSideCol(
+                            headerText: String,
+                            entries: List<Pair<String, String>>,
+                            bgHex: String,
+                            strokeHex: String,
+                            hdrHex: String,
+                            addEndMargin: Boolean
+                        ): LinearLayout {
+                            return LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 14 * density
+                                    setColor(Color.parseColor(bgHex))
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+                                }
+                                setPadding((11 * density).toInt(), (10 * density).toInt(), (11 * density).toInt(), (10 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                                    if (addEndMargin) marginEnd = (8 * density).toInt()
+                                }
+                                addView(TextView(this@MediaHubActivity).apply {
+                                    text = headerText.uppercase(Locale.ROOT)
+                                    textSize = 10.5f
+                                    setTypeface(null, Typeface.BOLD)
+                                    letterSpacing = 0.05f
+                                    setTextColor(Color.parseColor(hdrHex))
+                                    setPadding(0, 0, 0, (6 * density).toInt())
+                                })
+                                entries.forEachIndexed { eIdx, (_, body) ->
+                                    addView(makeStyledTv(renderSpanned(body), 13.0f).apply {
+                                        setLineSpacing(2.0f * density, 1.1f)
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        ).apply {
+                                            if (eIdx < entries.lastIndex) bottomMargin = (6 * density).toInt()
+                                        }
+                                    })
+                                }
+                            }
+                        }
+                        splitRow.addView(
+                            buildSideCol(
+                                headerText = "+ ${pros.first().first}",
+                                entries = pros,
+                                bgHex = if (isLight) "#ECFDF5" else "#0C211A",
+                                strokeHex = if (isLight) "#A7F3D0" else "#1E4D3B",
+                                hdrHex = if (isLight) "#059669" else "#34D399",
+                                addEndMargin = true
+                            )
+                        )
+                        splitRow.addView(
+                            buildSideCol(
+                                headerText = "! ${cons.first().first}",
+                                entries = cons,
+                                bgHex = if (isLight) "#FFFBEB" else "#231C0E",
+                                strokeHex = if (isLight) "#FDE68A" else "#54411C",
+                                hdrHex = if (isLight) "#D97706" else "#FBBF24",
+                                addEndMargin = false
+                            )
+                        )
+                        addToTarget(splitRow)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        handledProsCons = true
+                    }
+                }
+                if (handledProsCons) continue
+
+                // 5f. Structured Guidance & Action Checklist Card (Health Guidance / Recommendations / Key Takeaways)
+                if (pendingSpecialSection == "GUIDANCE_CARD") {
+                    val guideItems = mutableListOf<String>()
+                    var look = idx
+                    while (look < lines.size && guideItems.size < 6) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        guideItems.add(bm.groupValues[2].trim())
+                        look++
+                    }
+                    if (guideItems.size >= 2) {
+                        val guideCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 14 * density
+                                setColor(Color.parseColor(if (isLight) "#F0FDF4" else "#0B1D19"))
+                                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BBF7D0" else "#1C4338"))
+                            }
+                            setPadding((13 * density).toInt(), (11 * density).toInt(), (13 * density).toInt(), (11 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        val checkBg = Color.parseColor(if (isLight) "#059669" else "#34D399")
+                        guideItems.forEachIndexed { gIdx, gText ->
+                            if (gIdx > 0) {
+                                guideCard.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                        topMargin = (7 * density).toInt()
+                                        bottomMargin = (7 * density).toInt()
+                                    }
+                                    setBackgroundColor(Color.parseColor(if (isLight) "#DCFCE7" else "#17342B"))
+                                })
+                            }
+                            val gRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.TOP
+                            }
+                            gRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "✓"
+                                textSize = 10.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(checkBg)
+                                }
+                                layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                                    topMargin = (2 * density).toInt()
+                                    marginEnd = (10 * density).toInt()
+                                }
+                            })
+                            gRow.addView(makeStyledTv(renderSpanned(gText), 13.7f).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            })
+                            guideCard.addView(gRow)
+                        }
+                        addToTarget(guideCard)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5g. Disambiguation / Option Selector Cards (Which <Term>? / Meanings / Options)
+                if (pendingSpecialSection == "DISAMBIGUATION_CARDS") {
+                    val optItems = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && optItems.size < 6) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val lv = splitLabelValue(bm.groupValues[2].trim())
+                        if (lv != null) optItems.add(lv) else optItems.add("Option ${optItems.size + 1}" to bm.groupValues[2].trim())
+                        look++
+                    }
+                    if (optItems.size >= 2) {
+                        val optWrap = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (10 * density).toInt()
+                            }
+                        }
+                        optItems.forEach { (optTitle, optDesc) ->
+                            val optCard = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 13 * density
+                                    setColor(cardBgCol)
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                }
+                                setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (7 * density).toInt() }
+                            }
+                            optCard.addView(TextView(this@MediaHubActivity).apply {
+                                text = optTitle
+                                textSize = 12f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(accentCol)
+                                setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(Color.parseColor(if (isLight) "#EEF2FF" else "#162038"))
+                                }
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (5 * density).toInt() }
+                            })
+                            optCard.addView(makeStyledTv(renderSpanned(optDesc), 13.5f))
+                            optWrap.addView(optCard)
+                        }
+                        addToTarget(optWrap)
                         hasTextSinceLastVisual = false
                         pendingSpecialSection = ""
                         idx = look
