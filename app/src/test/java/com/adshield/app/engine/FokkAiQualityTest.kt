@@ -414,6 +414,27 @@ class FokkAiQualityTest {
         assertTrue(wrongUnit.contains("3.7 L"))
         assertFalse(wrongUnit.contains("3.7 cups"))
 
+        // Unsupported headline prices and table-row prices must be dropped even without estimate cues
+        val priceSource = CorroboratedSource(
+            title = "iPhone 16 official pricing",
+            url = "https://example.com/iphone",
+            domain = "example.com",
+            snippet = "The iPhone 16 starts at $799.",
+            sourceType = "FACT_DB"
+        )
+        val priceDraft = """
+            The iPhone 16 starts at $799[1].
+            The iPhone 16 Plus starts at $999[1].
+            | Model | Starting Price |
+            | --- | --- |
+            | iPhone 16 | $799 |
+            | iPhone 16 Pro | $1,499 |
+        """.trimIndent()
+        val priceResult = FokkAiEngine.applyEvidenceGroundingGate("iPhone 16 price", priceDraft, listOf(priceSource))
+        assertTrue(priceResult.contains("$799"))
+        assertFalse(priceResult.contains("$999"))
+        assertFalse(priceResult.contains("$1,499"))
+
         // Numbered lists and general-knowledge answers with no web sources must not be deleted
         val howToAnswer = "1. Open Settings.\n2. Tap Privacy.\n3. Enable DNS protection."
         assertEquals(

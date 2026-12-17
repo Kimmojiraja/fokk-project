@@ -1189,9 +1189,12 @@ object FokkAiEngine {
                 words.size >= 6 && !allEvidence.contains(quote.groupValues[1], ignoreCase = true)
             }
 
-            val isTableRow = workingLine.trim().startsWith("|") && workingLine.trim().endsWith("|")
+            val hasUnsupportedPrice = unsupportedMeasured.any { tok ->
+                tok.startsWith("inr:") || tok.startsWith("usd:") || tok.startsWith("eur:") || tok.startsWith("gbp:")
+            }
             val shouldDrop = hasUnverifiedQuote ||
-                (!isTableRow && unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
+                hasUnsupportedPrice ||
+                (unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
 
             if (shouldDrop) {
                 droppedNumericLine = true
@@ -1200,15 +1203,32 @@ object FokkAiEngine {
             }
         }
 
+        // Prune orphaned Markdown table headers whose data rows were all dropped
+        val tablePrunedLines = mutableListOf<String>()
+        var idx = 0
+        while (idx < cleanedLines.size) {
+            val cur = cleanedLines[idx].trim()
+            val next = cleanedLines.getOrNull(idx + 1)?.trim().orEmpty()
+            val afterNext = cleanedLines.getOrNull(idx + 2)?.trim().orEmpty()
+            if (cur.startsWith("|") && cur.endsWith("|") && tableSepRx.matches(next) &&
+                !(afterNext.startsWith("|") && afterNext.endsWith("|"))
+            ) {
+                idx += 2
+                continue
+            }
+            tablePrunedLines.add(cleanedLines[idx])
+            idx++
+        }
+
         // Remove any orphaned ### heading whose body lines were all dropped
         val prunedLines = mutableListOf<String>()
-        for (i in cleanedLines.indices) {
-            val cur = cleanedLines[i].trim()
+        for (i in tablePrunedLines.indices) {
+            val cur = tablePrunedLines[i].trim()
             if (cur.startsWith("#")) {
-                val nextContent = cleanedLines.drop(i + 1).firstOrNull { it.trim().isNotBlank() }?.trim().orEmpty()
+                val nextContent = tablePrunedLines.drop(i + 1).firstOrNull { it.trim().isNotBlank() }?.trim().orEmpty()
                 if (nextContent.isBlank() || nextContent.startsWith("#")) continue
             }
-            prunedLines.add(cleanedLines[i])
+            prunedLines.add(tablePrunedLines[i])
         }
 
         val safeBody = prunedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
