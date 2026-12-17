@@ -1016,10 +1016,12 @@ object FokkSearchAggregator {
             val isGuideOrListIntent = !isNewsIntent && !isComparisonQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?|restaurants?|how to|guide|vs|comparison|franchise|trilogy|parts)\b""")
                 .containsMatchIn(qLower)
             // A one-line evergreen lookup (for example a capital city or a first World Cup)
-            // should favour reference/official material. A passing sports article that merely
-            // names Canberra or India is not evidence for the requested fact.
+            // should strongly favour reference/official material over passing news mentions.
             val isReferenceFactQuery = Regex("""\b(?:capital(?:\s+of)?|first\s+(?:cricket\s+)?world\s+cup|what\s+year|when\s+did\s+.+\s+first|who\s+was\s+the\s+captain)\b""")
                 .containsMatchIn(qLower)
+            val isSportsQuery = isMatchupQuery || isSportsIntentQuery(qLower)
+            val isEntertainmentQuery = isSongOrAlbumQuery || isMovieCatalogQuery || isLyricsIntent || isVideoOrStoryExplainIntent ||
+                Regex("""\b(?:actor|actress|director|singer|celebrity|box\s+office|oscar|grammy|emmy|netflix|disney|hollywood|bollywood|tollywood|anime|manga|album|concert|billboard|cast)\b""").containsMatchIn(qLower)
             val isSportsSeasonRecordQuery = Regex("""\b(?:premier\s+league|epl)\b.*\b(?:last\s+season|champion|winner|won|titles?)\b|\b(?:last\s+season|champion|winner|won|titles?)\b.*\b(?:premier\s+league|epl)\b""")
                 .containsMatchIn(qLower)
 
@@ -1174,12 +1176,10 @@ object FokkSearchAggregator {
                     // claim. Keep established reporting, news outlets, and official competition statements.
                     if (src.sourceType != "NEWS" && !isReputableDomain(normDomain) && !isAuthoritativeSportsDomain(normDomain)) return
                 }
-                if (isReferenceFactQuery && src.sourceType !in setOf("ENCYCLOPEDIA", "FACT_DB") &&
-                    !normDomain.endsWith(".gov") && !normDomain.endsWith(".edu") && !normDomain.contains("britannica.com")
-                ) {
-                    // For stable direct facts, editorial coverage is a supplement, never the
-                    // answer's foundation.  This prevents irrelevant sources such as ESPN from
-                    // winning a "capital of Australia" search just because they mention Canberra.
+                // Reject sports-only outlets (e.g. ESPN, Cricinfo, UEFA) on non-sports queries so
+                // passing location/country mentions (like Canberra in a cricket article) never leak,
+                // while preserving explicitly fetched structured FACT_DB scoreboards.
+                if (!isSportsQuery && src.sourceType != "FACT_DB" && isSportsOnlyDomain(normDomain)) {
                     return
                 }
                 if (isSportsSeasonRecordQuery) {
@@ -1264,14 +1264,17 @@ object FokkSearchAggregator {
                     }
                 }
                 val isCurrentStatusOrRelationship = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|current status|still together)\b""").containsMatchIn(qLower)
-                val isPrimaryOrWire = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
+                val isGeneralPrimaryOrWire = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
                     normDomain in setOf(
-                        "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "uefa.com",
-                        "premierleague.com", "espn.com", "espncricinfo.com", "theguardian.com",
+                        "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "theguardian.com",
                         "nytimes.com", "washingtonpost.com", "nature.com", "who.int", "nasa.gov",
-                        "people.com", "variety.com", "hollywoodreporter.com", "billboard.com",
-                        "rottentomatoes.com"
+                        "britannica.com"
                     )
+                val isSportsPrimary = isSportsQuery && isSportsOnlyDomain(normDomain)
+                val isEntertainmentPrimary = isEntertainmentQuery && normDomain in setOf(
+                    "people.com", "variety.com", "hollywoodreporter.com", "billboard.com", "rottentomatoes.com"
+                )
+                val isPrimaryOrWire = isGeneralPrimaryOrWire || isSportsPrimary || isEntertainmentPrimary
                 val isCrowdsourcedRef = normDomain in setOf("en.wikipedia.org", "wikipedia.org", "imdb.com", "wikidata.org")
                 val isTabloidOrSpeculation = normDomain in setOf(
                     "tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk",
@@ -1282,6 +1285,11 @@ object FokkSearchAggregator {
                     isCrowdsourcedRef -> score += if (isCurrentStatusOrRelationship || isNewsIntent || isLiveTodayIntent) -15 else 45
                     isTabloidOrSpeculation -> score -= if (isCurrentStatusOrRelationship || isNewsIntent) 25 else 5
                     isReputableDomain(normDomain) -> score += 35
+                }
+                if (isReferenceFactQuery) {
+                    val isOfficialOrRef = src.sourceType in setOf("ENCYCLOPEDIA", "FACT_DB") ||
+                        normDomain.endsWith(".gov") || normDomain.endsWith(".edu") || normDomain.contains("britannica.com")
+                    if (isOfficialOrRef) score += 55 else if (src.sourceType == "NEWS") score -= 30
                 }
                 if (isCurrentStatusOrRelationship && Regex("""\b(rumou?r(?:ed|s)?|speculat(?:ion|ed)|allegedly|sparked dating|spotted together|gossip|unconfirmed|blind item)\b""").containsMatchIn(haystack)) {
                     score -= 15
@@ -2346,6 +2354,69 @@ object FokkSearchAggregator {
             Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(hay) || (tok.length >= 5 && hay.contains(tok))
         }
         return hits >= minRequired
+    }
+
+    /** True when the domain is a dedicated sports outlet that should not leak onto non-sports queries. */
+    fun isSportsOnlyDomain(domain: String): Boolean {
+        val d = domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        val sportsDomains = setOf(
+            "espn.com", "espn.co.uk", "espn.in", "espncricinfo.com", "uefa.com",
+            "premierleague.com", "skysports.com", "fifa.com", "theathletic.com",
+            "cricbuzz.com", "goal.com", "bleacherreport.com", "cbssports.com",
+            "nbcsports.com", "foxsports.com", "eurosport.com", "ufc.com",
+            "nba.com", "nfl.com", "mlb.com", "nhl.com", "formula1.com",
+            "atptour.com", "wtatennis.com", "icc-cricket.com"
+        )
+        return sportsDomains.any { sd -> d == sd || d.endsWith(".$sd") }
+    }
+
+    /** True when the query has genuine sports/athletics/competition intent. */
+    fun isSportsIntentQuery(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT)
+        return Regex(
+            """\b(?:sports?|scores?|scoreboards?|playoffs?|nfl|nba|mlb|nhl|ncaa|football|soccer|cricket|basketball|baseball|hockey|tennis|golf|rugby|boxing|ufc|mma|f1|formula\s*1|olympics?|world\s+cup|premier\s+league|epl|champions\s+league|ucl|la\s+liga|serie\s+a|bundesliga|ligue\s+1|ipl|ashes|test\s+match|odi|t20|wicket|wickets|goal|goals|scored|assist|assists|striker|midfielder|defender|goalkeeper|captain|coach|manager|transfer|fixture|fixtures|standings|trophy|trophies|title|titles|ballon|championship|match|matches|player|players|club|clubs|team|teams|stadium|referee|var|offside|penalty|knockout|fight|fights|bout|bouts|athlete|arsenal|liverpool|chelsea|barcelona|madrid|bayern|manchester|tottenham|juventus|inter|milan|psg|csk|rcb|kkr|srh)\b"""
+        ).containsMatchIn(q)
+    }
+
+    /**
+     * Validates a Wikimedia Commons File title against the image search query so unrelated
+     * stock/transit photos (e.g. a metro train photo on a hydration query) cannot leak into
+     * the visual strip.
+     */
+    fun isCommonsImageTitleRelevant(query: String, fileTitle: String): Boolean {
+        val qLow = query.lowercase(Locale.ROOT).trim()
+        if (qLow.length < 3) return false
+        val abstractConcepts = setOf(
+            "water", "water intake", "daily water intake", "hydration", "health", "wellness",
+            "physical activity", "exercise", "finance", "financial", "currency", "exchange rate",
+            "price", "prices", "latest price", "recommended intake", "adult", "adults",
+            "facts", "information", "overview", "comparison", "news", "breaking news", "rate", "rates"
+        )
+        if (abstractConcepts.any { c -> qLow == c || (c.length >= 6 && qLow.contains(c)) }) {
+            return false
+        }
+        val cleanFile = fileTitle
+            .replace(Regex("""^File:""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\.[a-z0-9]{2,5}$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[_\-]+"""), " ")
+            .lowercase(Locale.ROOT)
+            .trim()
+        if (cleanFile.isBlank()) return false
+        if (Regex("""\b(?:diagram|chart|flowchart|schema|graph|logo|icon|flag of|map of|coat of arms|screenshot|signage|metro|subway|train station)\b""").containsMatchIn(cleanFile) &&
+            !Regex("""\b(?:diagram|chart|logo|flag|map|metro|subway|train|station)\b""").containsMatchIn(qLow)
+        ) {
+            return false
+        }
+        val queryTokens = qLow.split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 4 && !isFunctionalStopWord(it) }
+            .distinct()
+        if (queryTokens.isEmpty()) return false
+        val requiredHits = if (queryTokens.size >= 2) 2 else 1
+        val hits = queryTokens.count { tok ->
+            Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(cleanFile) ||
+                (tok.length >= 5 && cleanFile.contains(tok))
+        }
+        return hits >= requiredHits
     }
 
     /** Source-level relevance aliases used by callers and tests. */

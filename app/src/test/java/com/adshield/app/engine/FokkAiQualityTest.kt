@@ -387,7 +387,7 @@ class FokkAiQualityTest {
     }
 
     @Test
-    fun `evidence gate rejects derived numbers and conflicting repeats`() {
+    fun `evidence gate strips unsupported conversions, preserves lists, and reconciles conflicts`() {
         val intakeSource = CorroboratedSource(
             title = "National Academies adequate intake",
             url = "https://example.gov/water",
@@ -395,19 +395,161 @@ class FokkAiQualityTest {
             snippet = "Men should consume 3.7 L of total water per day.",
             sourceType = "FACT_DB"
         )
+        // Surgical stripping: preserves the sourced headline "3.7 L" while removing unsupported "(13 cups)"
         val derived = FokkAiEngine.applyEvidenceGroundingGate(
             query = "What is the recommended daily water intake for an adult?",
-            answer = "**Men:** 3.7 L (13 cups) per day[1].",
+            answer = "**Men:** 3.7 L (13 cups) per day[1].\nAdding roughly 0.3–0.5 L per hour of exercise is typical.",
             sources = listOf(intakeSource)
         )
-        assertTrue(derived.contains("omitted unsupported conversions", ignoreCase = true))
+        assertTrue(derived.contains("3.7 L"))
+        assertFalse(derived.contains("13 cups"))
+        assertFalse(derived.contains("0.3"))
 
+        // Wrong-unit conversion sharing the same bare numeral ("3.7 cups" vs "3.7 L") must be stripped
+        val wrongUnit = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What is the recommended daily water intake for an adult?",
+            answer = "**Men:** 3.7 L (3.7 cups) per day[1].",
+            sources = listOf(intakeSource)
+        )
+        assertTrue(wrongUnit.contains("3.7 L"))
+        assertFalse(wrongUnit.contains("3.7 cups"))
+
+        // Unsupported headline prices and table-row prices must be dropped even without estimate cues
+        val priceSource = CorroboratedSource(
+            title = "iPhone 16 official pricing",
+            url = "https://example.com/iphone",
+            domain = "example.com",
+            snippet = "The iPhone 16 starts at $799.",
+            sourceType = "FACT_DB"
+        )
+        val priceDraft = """
+            The iPhone 16 starts at $799[1].
+            The iPhone 16 Plus starts at $999[1].
+            | Model | Starting Price |
+            | --- | --- |
+            | iPhone 16 | $799 |
+            | iPhone 16 Pro | $1,499 |
+        """.trimIndent()
+        val priceResult = FokkAiEngine.applyEvidenceGroundingGate("iPhone 16 price", priceDraft, listOf(priceSource))
+        assertTrue(priceResult.contains("$799"))
+        assertFalse(priceResult.contains("$999"))
+        assertFalse(priceResult.contains("$1,499"))
+
+        // Quotes must be substantiated by the source(s) cited on that line, not a different source
+        val quoteSource1 = CorroboratedSource(
+            title = "Canberra overview",
+            url = "https://example.org/canberra",
+            domain = "example.org",
+            snippet = "Canberra is the capital city of Australia.",
+            sourceType = "ENCYCLOPEDIA"
+        )
+        val quoteSource2 = CorroboratedSource(
+            title = "Energy policy briefing",
+            url = "https://example.gov/energy",
+            domain = "example.gov",
+            snippet = "The minister stated: \"We will expand clean energy funding this year.\"",
+            sourceType = "NEWS"
+        )
+        val misattributedQuote = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What did the minister say?",
+            answer = "The minister announced \"We will expand clean energy funding this year\"[1].\nCanberra is the capital of Australia[1].",
+            sources = listOf(quoteSource1, quoteSource2)
+        )
+        assertFalse(misattributedQuote.contains("expand clean energy funding"))
+        assertTrue(misattributedQuote.contains("Canberra"))
+        val correctlyCitedQuote = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What did the minister say?",
+            answer = "The minister announced \"We will expand clean energy funding this year\"[2].",
+            sources = listOf(quoteSource1, quoteSource2)
+        )
+        assertTrue(correctlyCitedQuote.contains("expand clean energy funding"))
+
+        // Numbered lists and general-knowledge answers with no web sources must not be deleted
+        val howToAnswer = "1. Open Settings.\n2. Tap Privacy.\n3. Enable DNS protection."
+        assertEquals(
+            howToAnswer,
+            FokkAiEngine.applyEvidenceGroundingGate("How to enable DNS protection?", howToAnswer, emptyList())
+        )
+
+        // Same-section conflicting cup counts are reconciled cleanly
         val consistentSource = intakeSource.copy(snippet = "One source lists 3.7 L (13 cups); another lists 3.7 L (15.5 cups).")
         val conflict = FokkAiEngine.applyEvidenceGroundingGate(
             query = "What is the recommended daily water intake for an adult?",
             answer = "- **Men:** 3.7 L (13 cups)[1].\n- **Men:** 3.7 L (15.5 cups)[1].",
             sources = listOf(consistentSource)
         )
+        assertFalse(conflict.contains("15.5 cups"))
         assertTrue(conflict.contains("consistent", ignoreCase = true))
+
+        // Different ### product sections with the same bold label ("Starting Price") must NOT conflict
+        val multiProduct = """
+            ### iPhone 16
+            - **Starting Price:** ₹79,900
+
+            ### iPhone 16 Pro
+            - **Starting Price:** ₹1,19,900
+        """.trimIndent()
+        val reconciledMulti = FokkAiEngine.applyNumericConsistencyGate(multiProduct)
+        assertTrue(reconciledMulti.contains("79,900"))
+        assertTrue(reconciledMulti.contains("1,19,900"))
+        assertFalse(reconciledMulti.contains("differing figures", ignoreCase = true))
+    }
+
+    @Test
+    fun `dated premise, rumour gate, disambiguation, sports domain, and commons image checks prevent regressions`() {
+        // Explicit date mismatch must be rejected even when topic matches
+        val dec10Source = CorroboratedSource(
+            title = "Parliament debates reservation bill",
+            url = "https://example.gov/bill",
+            domain = "example.gov",
+            snippet = "On 10 December 2026 Parliament discussed the reservation bill.",
+            sourceType = "FACT_DB",
+            timestamp = "2026-12-10"
+        )
+        assertFalse(
+            FokkAiEngine.isDatedPremiseSupported(
+                "What did the Prime Minister say on 15 December 2026 about the reservation bill?",
+                listOf(dec10Source)
+            )
+        )
+        assertTrue(
+            FokkAiEngine.isDatedPremiseSupported(
+                "What did the Prime Minister say on 10 December 2026 about the reservation bill?",
+                listOf(dec10Source)
+            )
+        )
+        // Open historical & weather queries should not be falsely blocked
+        assertTrue(FokkAiEngine.isDatedPremiseSupported("What happened on 15 August 1947?", emptyList()))
+        assertTrue(FokkAiEngine.isDatedPremiseSupported("What is the weather on 20 December 2026?", emptyList()))
+
+        // Rumour gate must not hijack non-rumour queries like UPI transfers or moving countries
+        val upiAnswer = "Open your UPI app and enter the recipient's UPI ID to transfer money."
+        assertEquals(
+            upiAnswer,
+            FokkAiEngine.applyRumourStatusGate("How to transfer money via UPI?", upiAnswer, emptyList())
+        )
+        val canadaAnswer = "Moving to Canada requires choosing an immigration pathway such as Express Entry."
+        assertEquals(
+            canadaAnswer,
+            FokkAiEngine.applyRumourStatusGate("Tips for moving to Canada", canadaAnswer, emptyList())
+        )
+
+        // Disambiguation blueprint must reflect the queried term, not hardcoded Mercury
+        val jaguarBp = FokkAiEngine.buildQueryFormatBlueprint("Tell me about Jaguar")
+        assertTrue(jaguarBp.contains("Which Jaguar?"))
+        assertFalse(jaguarBp.contains("Which Mercury?"))
+
+        // Sports-only domains vs non-sports queries (prevents ESPN leaking on Canberra)
+        assertTrue(FokkSearchAggregator.isSportsOnlyDomain("www.espn.com"))
+        assertTrue(FokkSearchAggregator.isSportsOnlyDomain("espncricinfo.com"))
+        assertFalse(FokkSearchAggregator.isSportsOnlyDomain("bbc.com"))
+        assertFalse(FokkSearchAggregator.isSportsIntentQuery("What is the capital of Australia?"))
+        assertTrue(FokkSearchAggregator.isSportsIntentQuery("Who won the Premier League last season?"))
+        assertTrue(FokkSearchAggregator.isSportsIntentQuery("Live sports scores"))
+
+        // Commons image relevance prevents metro/random photos on hydration/abstract queries
+        assertFalse(FokkSearchAggregator.isCommonsImageTitleRelevant("water intake", "File:Delhi Metro Train.jpg"))
+        assertFalse(FokkSearchAggregator.isCommonsImageTitleRelevant("Canberra Australia", "File:London Underground Metro.jpg"))
+        assertTrue(FokkSearchAggregator.isCommonsImageTitleRelevant("Sydney Opera House", "File:Sydney_Opera_House_Sails.jpg"))
     }
 }
