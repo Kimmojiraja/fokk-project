@@ -1244,16 +1244,16 @@ object FokkSearchAggregator {
                 if (isLiveTodayIntent) {
                     val ts = src.timestamp.trim()
                     val tsLower = ts.lowercase(Locale.ROOT)
-                    val parsedMs = runCatching {
-                        java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(ts)?.time
-                            ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(ts.take(10))?.time
-                    }.getOrNull()
+                    val parsedMs = parseSourceTimestampMs(ts)
                     if (parsedMs != null) {
-                        val ageDays = ((System.currentTimeMillis() - parsedMs) / 86_400_000L).coerceAtLeast(0L)
-                        when {
-                            ageDays <= 1L -> score += 40
-                            ageDays <= 3L -> score += 20
-                            ageDays >= 8L -> score -= 45
+                        val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
+                        if (ageHours >= -6L) {
+                            val ageDays = (ageHours.coerceAtLeast(0L)) / 24L
+                            when {
+                                ageDays <= 1L -> score += 40
+                                ageDays <= 3L -> score += 20
+                                ageDays >= 8L -> score -= 45
+                            }
                         }
                     } else {
                         when {
@@ -1327,21 +1327,16 @@ object FokkSearchAggregator {
                     } else if (Regex("""\b([12]\s*days?\s*ago|yesterday)\b""").containsMatchIn(tsLower)) {
                         recencyBoost = 75
                     } else if (src.timestamp.isNotBlank()) {
-                        val parsedMs = runCatching {
-                            java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US).parse(src.timestamp)?.time
-                                ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss z", Locale.US).parse(src.timestamp)?.time
-                                ?: java.text.SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).parse(src.timestamp.take(16).trim())?.time
-                                ?: java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(src.timestamp.take(19))?.time
-                                ?: java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(src.timestamp.take(10))?.time
-                        }.getOrNull()
+                        val parsedMs = parseSourceTimestampMs(src.timestamp)
                         if (parsedMs != null) {
                             val ageHours = (System.currentTimeMillis() - parsedMs) / 3_600_000L
                             recencyBoost = when {
-                                ageHours in 0..24 -> 110   // BUG FIX: was -6..24, negative hours (future-dated articles) are not "fresh"
-                                ageHours <= 72 -> 75
-                                ageHours <= 24 * 7 -> 35
-                                (isNewsIntent || isLiveTodayIntent) && ageHours > 24 * 180 -> -180
-                                isNewsIntent && ageHours > 24 * 21 -> -60
+                                ageHours < -6L -> 0
+                                ageHours in -6L..24L -> 110
+                                ageHours in 25L..72L -> 75
+                                ageHours in 73L..(24L * 7L) -> 35
+                                (isNewsIntent || isLiveTodayIntent) && ageHours > 24L * 180L -> -180
+                                isNewsIntent && ageHours > 24L * 21L -> -60
                                 else -> 0
                             }
                         }
@@ -1851,7 +1846,11 @@ object FokkSearchAggregator {
             val apiKey = keys[idx]
             var conn: HttpURLConnection? = null
             try {
-                val urlStr = "https://gnews.io/api/v4/search?q=${Uri.encode(query)}&lang=en&max=$max&apikey=$apiKey"
+                val urlStr = if (isBroadBreakingNewsQuery(query)) {
+                    "https://gnews.io/api/v4/top-headlines?lang=en&max=$max&apikey=$apiKey"
+                } else {
+                    "https://gnews.io/api/v4/search?q=${Uri.encode(query)}&lang=en&max=$max&apikey=$apiKey"
+                }
                 conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", USER_AGENT)
                     connectTimeout = CONNECT_TIMEOUT_MS
@@ -1894,7 +1893,12 @@ object FokkSearchAggregator {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
-            val urlStr = "https://newsapi.org/v2/everything?q=${Uri.encode(query)}&language=en&sortBy=relevancy&pageSize=$max&apiKey=$apiKey"
+            val urlStr = if (isBroadBreakingNewsQuery(query)) {
+                "https://newsapi.org/v2/top-headlines?language=en&pageSize=$max&apiKey=$apiKey"
+            } else {
+                val sortBy = if (Regex("""\b(?:today|latest|breaking|live|recent|now)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)) "publishedAt" else "relevancy"
+                "https://newsapi.org/v2/everything?q=${Uri.encode(query)}&language=en&sortBy=$sortBy&pageSize=$max&apiKey=$apiKey"
+            }
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", USER_AGENT)
                 connectTimeout = CONNECT_TIMEOUT_MS
@@ -2357,6 +2361,40 @@ object FokkSearchAggregator {
     }
 
     /** True when the domain is a dedicated sports outlet that should not leak onto non-sports queries. */
+    internal fun parseSourceTimestampMs(timestamp: String): Long? {
+        val ts = timestamp.trim()
+        if (ts.isBlank()) return null
+        val patterns = listOf(
+            "EEE, dd MMM yyyy HH:mm:ss Z" to ts,
+            "EEE, dd MMM yyyy HH:mm:ss z" to ts,
+            "EEE, dd MMM yyyy" to ts.take(16).trim(),
+            "yyyy-MM-dd'T'HH:mm:ss" to ts.take(19),
+            "yyyy-MM-dd" to ts.take(10),
+            "dd MMM yyyy" to ts,
+            "MMM dd, yyyy" to ts
+        )
+        for ((pattern, candidate) in patterns) {
+            if (candidate.length < 8) continue
+            val parsed = runCatching {
+                java.text.SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }.parse(candidate)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    internal fun isBroadBreakingNewsQuery(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9\s]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        val hasNewsCue = Regex("""\b(?:breaking\s+news|top\s+headlines|latest\s+news|world\s+news|global\s+headlines|biggest\s+news|news\s+today|headlines\s+today)\b""").containsMatchIn(q)
+        if (!hasNewsCue) return false
+        val genericWords = setOf(
+            "what", "is", "are", "the", "biggest", "top", "latest", "breaking", "news", "headlines",
+            "stories", "world", "global", "today", "now", "right", "current", "happening", "major", "in"
+        )
+        val specificTerms = q.split(" ").filter { it.length >= 3 && it !in genericWords }
+        return specificTerms.isEmpty()
+    }
+
     fun isSportsOnlyDomain(domain: String): Boolean {
         val d = domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
         val sportsDomains = setOf(

@@ -619,5 +619,14 @@ class FokkAiQualityTest {
             FokkAiEngine.applyEvidenceGroundingGate("Latest tech news", newsLine, listOf(truncatedNewsSrc))
                 .contains("Jensen Huang")
         )
+        // 4. Timestamp parser handles ISO, RFC-2822, and short display dates without swallowing fallback formats
+        assertTrue(FokkSearchAggregator.parseSourceTimestampMs("2026-12-17") != null)
+        assertTrue(FokkSearchAggregator.parseSourceTimestampMs("2026-12-17T10:30:00Z") != null)
+        assertTrue(FokkSearchAggregator.parseSourceTimestampMs("Thu, 17 Dec 2026 10:30:00 GMT") != null)
+        assertTrue(FokkSearchAggregator.parseSourceTimestampMs("05 Dec 2026") != null)
+        assertTrue(FokkSearchAggregator.parseSourceTimestampMs("not-a-date") == null)
+        // 5. Broad breaking-news queries route to top-headlines instead of relevancy search
+        assertTrue(FokkSearchAggregator.isBroadBreakingNewsQuery("What is the biggest breaking news today?"))
+        assertFalse(FokkSearchAggregator.isBroadBreakingNewsQuery("Latest news on Nvidia GPU prices"))
     }
 }
