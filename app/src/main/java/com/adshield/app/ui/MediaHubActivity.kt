@@ -18282,6 +18282,13 @@ open class MediaHubActivity : AppCompatActivity() {
             val isLight = isAppInLightMode()
             val density = resources.displayMetrics.density
 
+            fun makeMutedCircleBg(fillHex: String, strokeHex: String): android.graphics.drawable.GradientDrawable =
+                android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.parseColor(fillHex))
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+                }
+
             fun updateComposerSendButton() {
                 if (isAiGenerating) {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
@@ -18289,8 +18296,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.isEnabled = false
                     sheetBinding.btnSendAiQuestion.alpha = 0.45f
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
-                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
+                        fillHex = if (isLight) "#F1F5F9" else "#121A29",
+                        strokeHex = if (isLight) "#CBD5E1" else "#1F2B40"
                     )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
                         Color.parseColor(if (isLight) "#94A3B8" else "#64748B")
@@ -18299,11 +18307,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
                     sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
-                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
+                        fillHex = if (isLight) "#E2E8F0" else "#1E293B",
+                        strokeHex = if (isLight) "#CBD5E1" else "#334155"
                     )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
-                        Color.parseColor(if (isLight) "#0F172A" else "#06080D")
+                        Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0")
                     )
                     sheetBinding.btnSendAiQuestion.isEnabled = true
                     sheetBinding.btnSendAiQuestion.alpha = 1f
@@ -18336,8 +18345,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle_light)
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#F1F5F9", "#CBD5E1")
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                 updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
@@ -18377,8 +18386,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.setBackgroundResource(R.drawable.bg_voice_circle)
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#06080D"))
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#161F30", "#26344D")
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 updateComposerSendButton()
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
                 sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#253247"))
@@ -24305,26 +24314,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 statusPill.addView(statusDot)
                 statusPill.addView(thinkingTv)
 
-                val stopThinkingPill = TextView(this@MediaHubActivity).apply {
-                    text = "Stop"
-                    textSize = 11.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
-                    setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
-                        setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D"))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginStart = (8 * density).toInt() }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { onStopCurrentGeneration?.invoke() }
-                }
-
                 val pulseAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
                     thinkingLogo,
                     android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.84f),
@@ -24422,7 +24411,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 thinkingRow.addView(thinkingLogo)
                 thinkingRow.addView(statusPill)
-                thinkingRow.addView(stopThinkingPill)
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
 
@@ -26950,69 +26938,39 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             // Opening lead paragraph before any heading:
-            // When it contains a key ==insight== or concise headline takeaway, render a sleek Hero Lead Card;
-            // otherwise render refined editorial lead prose.
+            // Render clean, elevated editorial lead typography (no boxed left-bar card) with a subtle fade rule beneath.
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
                 hasTextSinceLastVisual = true
                 pendingSpecialSection = ""
-                val isHeroTakeaway = blockText.contains("==") ||
-                    (blockText.length in 36..280 && Regex("""(?:\*\*[^*\n]{2,40}\*\*|\d+(?:\.\d+)?\s*(?:%|°|L\b|km|USD|INR|₹|\$|€|£))""").containsMatchIn(blockText))
-                if (isHeroTakeaway) {
-                    val heroCard = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        background = android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                            intArrayOf(
-                                Color.parseColor(if (isLight) "#EEF2FF" else "#121C33"),
-                                Color.parseColor(if (isLight) "#F8FAFC" else "#0D1526")
-                            )
-                        ).apply {
-                            cornerRadius = 15 * density
-                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#C7D2FE" else "#233252"))
-                        }
-                        setPadding((12 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            topMargin = (2 * density).toInt()
-                            bottomMargin = (12 * density).toInt()
-                        }
-                    }
-                    heroCard.addView(View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            (3.5f * density).toInt().coerceAtLeast(3),
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        ).apply { marginEnd = (11 * density).toInt() }
-                        background = android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            intArrayOf(
-                                Color.parseColor(if (isLight) "#4F46E5" else "#818CF8"),
-                                Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
-                            )
-                        ).apply { cornerRadius = 3 * density }
-                    })
-                    heroCard.addView(makeStyledTv(renderSpanned(blockText), 14.5f).apply {
-                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
-                        setLineSpacing(2.6f * density, 1.15f)
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    })
-                    addToTarget(heroCard)
-                    return
-                }
-                val leadTv = makeStyledTv(renderSpanned(blockText), 14.5f).apply {
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
-                    setLineSpacing(2.6f * density, 1.15f)
+                val leadTv = makeStyledTv(renderSpanned(blockText), 15.1f).apply {
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                    setLineSpacing(3.0f * density, 1.16f)
+                    letterSpacing = 0.004f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (2 * density).toInt()
-                        bottomMargin = (10 * density).toInt()
+                        bottomMargin = (9 * density).toInt()
                     }
                 }
                 addToTarget(leadTv)
+                if (lines.size > 3) {
+                    addToTarget(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (1 * density).toInt().coerceAtLeast(1)
+                        ).apply { bottomMargin = (10 * density).toInt() }
+                        background = android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                            intArrayOf(
+                                Color.parseColor(if (isLight) "#CBD5E1" else "#23304A"),
+                                Color.TRANSPARENT
+                            )
+                        )
+                    })
+                }
                 return
             }
 
@@ -27031,6 +26989,11 @@ open class MediaHubActivity : AppCompatActivity() {
         while (idx < lines.size) {
             val line = lines[idx]
             val trimmed = line.trim()
+            // Skip stray orphan pipe lines (e.g. lone "|") leaked from table/follow-up separators
+            if (Regex("""^[|\s]+$""").matches(trimmed) && trimmed.contains("|")) {
+                idx++
+                continue
+            }
 
             // 1. Blank line flushes prose paragraph
             if (trimmed.isEmpty()) {
