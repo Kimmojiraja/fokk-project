@@ -1258,17 +1258,44 @@ object FokkAiEngine {
             }
         }
 
-        // Prune orphaned Markdown table headers whose data rows were all dropped
+        // Prune orphaned Markdown table headers whose data rows were all dropped,
+        // and strip any duplicate header rows repeated mid-table by the LLM.
         val tablePrunedLines = mutableListOf<String>()
         var idx = 0
         while (idx < cleanedLines.size) {
             val cur = cleanedLines[idx].trim()
             val next = cleanedLines.getOrNull(idx + 1)?.trim().orEmpty()
             val afterNext = cleanedLines.getOrNull(idx + 2)?.trim().orEmpty()
-            if (cur.startsWith("|") && cur.endsWith("|") && tableSepRx.matches(next) &&
-                !(afterNext.startsWith("|") && afterNext.endsWith("|"))
-            ) {
+            if (cur.startsWith("|") && cur.endsWith("|") && tableSepRx.matches(next)) {
+                if (!(afterNext.startsWith("|") && afterNext.endsWith("|"))) {
+                    idx += 2
+                    continue
+                }
+                val normHeader = cur.trim('|').split("|")
+                    .map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
+                val headerLine = cleanedLines[idx]
+                val sepLine = cleanedLines[idx + 1]
+                val keptRows = mutableListOf<String>()
                 idx += 2
+                while (idx < cleanedLines.size) {
+                    val rowLine = cleanedLines[idx].trim()
+                    if (!rowLine.contains("|") || rowLine.isEmpty()) break
+                    if (!tableSepRx.matches(rowLine)) {
+                        val normRow = rowLine.trim('|').split("|")
+                            .map { it.replace("**", "").trim().lowercase(Locale.ROOT) }
+                        val isDupHeader = normRow == normHeader ||
+                            (normHeader.size >= 2 && normRow.size >= 2 && normRow.take(2) == normHeader.take(2))
+                        if (!isDupHeader) {
+                            keptRows.add(cleanedLines[idx])
+                        }
+                    }
+                    idx++
+                }
+                if (keptRows.isNotEmpty()) {
+                    tablePrunedLines.add(headerLine)
+                    tablePrunedLines.add(sepLine)
+                    tablePrunedLines.addAll(keptRows)
+                }
                 continue
             }
             tablePrunedLines.add(cleanedLines[idx])
@@ -2263,12 +2290,10 @@ object FokkAiEngine {
             .trim()
         var implicitFollowUpRaw = ""
         if (followUpSplit.size == 1) {
-            // Catch LLMs that emit pipe-separated follow-up questions without the "SUGGESTED_FOLLOWUPS:" prefix
-            val pipeQuestionsRegex = Regex("""(?s)(?:\n+|\s+)([A-Z][^|\n]{10,140}\?\s*(?:\|\s*[^|\n]{10,140}\?\s*){1,4})$""")
-            val pm = pipeQuestionsRegex.find(rawBodyBeforeFollowup)
-            if (pm != null) {
-                implicitFollowUpRaw = pm.groupValues[1].trim()
-                rawBodyBeforeFollowup = rawBodyBeforeFollowup.substring(0, pm.range.first).trim()
+            val (strippedBody, extractedFollowUps) = extractImplicitFollowUps(rawBodyBeforeFollowup)
+            if (extractedFollowUps.isNotBlank()) {
+                rawBodyBeforeFollowup = strippedBody
+                implicitFollowUpRaw = extractedFollowUps
             }
         }
         val rawBodyTextClean = rawBodyBeforeFollowup
@@ -2352,6 +2377,51 @@ object FokkAiEngine {
         }
 
         Pair(evidenceGatedAnswer, followUps)
+    }
+
+    /**
+     * Extract implicit pipe-formatted follow-up questions emitted at the end of an answer
+     * without a `SUGGESTED_FOLLOWUPS:` header — including both single-line `Q1? | Q2?`
+     * and multi-line `| Q1? |\n| Q2? |?` variants — so they render as Related chips instead
+     * of leaking into the answer body.
+     */
+    internal fun extractImplicitFollowUps(rawBody: String): Pair<String, String> {
+        val trimmed = rawBody.trimEnd()
+        if (trimmed.isBlank()) return Pair(trimmed, "")
+
+        val lines = trimmed.split("\n")
+        val trailingFollowUps = mutableListOf<String>()
+        var cutIndex = lines.size
+        val pipeWrappedQuestionRx = Regex("""^\s*\|\s*([A-Z][^|\n]{10,160}\?)\s*\|?\s*$""")
+        var scan = lines.size - 1
+        while (scan >= 0 && trailingFollowUps.size < 4) {
+            val l = lines[scan].trim()
+            if (l.isBlank()) {
+                scan--
+                continue
+            }
+            val m = pipeWrappedQuestionRx.matchEntire(l)
+            if (m != null) {
+                trailingFollowUps.add(0, m.groupValues[1].trim())
+                cutIndex = scan
+                scan--
+            } else {
+                break
+            }
+        }
+        if (trailingFollowUps.isNotEmpty()) {
+            val bodyWithout = lines.subList(0, cutIndex).joinToString("\n").trimEnd()
+            return Pair(bodyWithout, trailingFollowUps.joinToString(" | "))
+        }
+
+        val pipeQuestionsRegex = Regex("""(?s)(?:\n+|\s+)\|?\s*([A-Z][^|\n]{10,140}\?\s*(?:\|\s*[^|\n]{10,140}\?\s*){1,4})\|?$""")
+        val pm = pipeQuestionsRegex.find(trimmed)
+        if (pm != null) {
+            val extracted = pm.groupValues[1].trim().trim('|').trim()
+            val bodyWithout = trimmed.substring(0, pm.range.first).trimEnd()
+            return Pair(bodyWithout, extracted)
+        }
+        return Pair(trimmed, "")
     }
 
     private fun buildContextualFollowUps(pageTitle: String, lastQuery: String): List<String> {
