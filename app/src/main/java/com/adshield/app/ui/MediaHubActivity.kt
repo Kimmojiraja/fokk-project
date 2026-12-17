@@ -18284,18 +18284,16 @@ open class MediaHubActivity : AppCompatActivity() {
 
             fun updateComposerSendButton() {
                 if (isAiGenerating) {
-                    sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_stop_fill)
-                    sheetBinding.btnSendAiQuestion.contentDescription = "Stop Generating"
-                    sheetBinding.btnSendAiQuestion.background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2A151B"))
-                        setStroke(
-                            (1 * density).toInt().coerceAtLeast(1),
-                            Color.parseColor(if (isLight) "#FCA5A5" else "#7F1D1D")
-                        )
-                    }
+                    sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
+                    sheetBinding.btnSendAiQuestion.contentDescription = "Generating Answer"
+                    sheetBinding.btnSendAiQuestion.isEnabled = false
+                    sheetBinding.btnSendAiQuestion.alpha = 0.45f
+                    sheetBinding.btnSendAiQuestion.backgroundTintList = null
+                    sheetBinding.btnSendAiQuestion.setBackgroundResource(
+                        if (isLight) R.drawable.bg_voice_circle_light else R.drawable.bg_voice_circle
+                    )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
-                        Color.parseColor(if (isLight) "#DC2626" else "#F87171")
+                        Color.parseColor(if (isLight) "#94A3B8" else "#64748B")
                     )
                 } else {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
@@ -18307,6 +18305,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
                         Color.parseColor(if (isLight) "#0F172A" else "#06080D")
                     )
+                    sheetBinding.btnSendAiQuestion.isEnabled = true
+                    sheetBinding.btnSendAiQuestion.alpha = 1f
                 }
             }
 
@@ -20454,6 +20454,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 val answerFormatMode = FokkAiEngine.classifyAnswerFormatMode(cleanIntentQuestion, pageSourceHost)
                 // Only show a status badge for genuine verification / fact-check queries (subtle neutral monochrome/semantic)
                 val modePillSpec: Pair<String, String>? = when {
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT -> "Live source data" to "#0284C7"
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.HEALTH_GUIDANCE -> "General guidance" to "#0F766E"
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.AMBIGUITY_CLARIFIER -> "Choose a meaning" to "#7C3AED"
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.RUMOUR_STATUS -> "Reported · unconfirmed" to "#B45309"
                     Regex("""\b(fact[\s-]?check|verify|is it true|real or fake|confirmed\?)\b""").containsMatchIn(qModeLower) -> {
                         when {
                             ansHeadLower.contains("haven't provided") || ansHeadLower.contains("cannot verify") || ansHeadLower.contains("can't fact-check") || ansHeadLower.contains("unable to verify") -> "Needs Context" to "#64748B"
@@ -20585,6 +20589,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     isShortYesNoOrOriginQuestion ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.LYRICS_SHEET ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT ||
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT ||
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.HEALTH_GUIDANCE ||
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.AMBIGUITY_CLARIFIER ||
+                    answerFormatMode == FokkAiEngine.AnswerFormatMode.RUMOUR_STATUS ||
                     answerLower.contains("could you clarify") ||
                     answerLower.startsWith("there are no verified") ||
                     Regex("""\b(lyrics?|calculate|solve|equation|code|python|kotlin|java|sql|json|meaning|define|definition|translate|grammar|summarize|summary|takeaways?|tldr|tl;dr|fixture|fixtures|schedule|score|scores|odds|price|prices|rate|rates)\b""").containsMatchIn(qModeLower)
@@ -22506,7 +22514,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 suspend fun fetchPlatformDiscoveryItems(): Triple<String, List<MediaRowItem>, String> {
                     if (isComparisonDisplay || answerIsClarification || isNonVisualOrUnverifiedQuery || isPhysicalPartsQ ||
                         answerFormatMode == FokkAiEngine.AnswerFormatMode.LYRICS_SHEET ||
-                        answerFormatMode == FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT
+                        answerFormatMode == FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT ||
+                        answerFormatMode == FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT ||
+                        answerFormatMode == FokkAiEngine.AnswerFormatMode.HEALTH_GUIDANCE ||
+                        answerFormatMode == FokkAiEngine.AnswerFormatMode.AMBIGUITY_CLARIFIER ||
+                        answerFormatMode == FokkAiEngine.AnswerFormatMode.RUMOUR_STATUS
                     ) {
                         return Triple("", emptyList(), "media")
                     }
@@ -24230,7 +24242,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     start()
                 }
 
-                val statusStages = listOf("Thinking...", "Checking live sources...", "Verifying details...", "Drafting answer...")
+                val queryLow = cleanQuery.lowercase(Locale.ROOT)
+                val statusStages = when {
+                    Regex("""\b(?:football|soccer|player|nominee|ballon|fifa|goal|match)\b""").containsMatchIn(queryLow) ->
+                        listOf("Finding sports sources...", "Checking players...", "Ranking nominees...", "Drafting answer...")
+                    Regex("""\b(?:price|rate|currency|exchange|stock|market)\b""").containsMatchIn(queryLow) ->
+                        listOf("Fetching live rates...", "Comparing sources...", "Verifying values...", "Drafting answer...")
+                    Regex("""\b(?:water|intake|health|medical|hydration)\b""").containsMatchIn(queryLow) ->
+                        listOf("Finding health sources...", "Checking guidelines...", "Verifying amounts...", "Drafting answer...")
+                    Regex("""\b(?:capital|country|planet|mercury|history|timeline)\b""").containsMatchIn(queryLow) ->
+                        listOf("Finding facts...", "Checking sources...", "Verifying details...", "Drafting answer...")
+                    else ->
+                        listOf("Thinking...", "Checking live sources...", "Verifying details...", "Drafting answer...")
+                }
                 var stageIdx = 0
                 val stageHandler = Handler(Looper.getMainLooper())
                 var stageRunnable: Runnable? = null

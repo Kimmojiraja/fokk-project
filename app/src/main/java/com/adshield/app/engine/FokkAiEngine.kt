@@ -932,6 +932,170 @@ object FokkAiEngine {
     }
 
     /**
+     * A dated question is also a claim that a particular event happened on that date.  Search
+     * results that merely mention the same politician, club, or policy are not enough to accept
+     * that premise.  This check runs before generation and makes the refusal explicit rather
+     * than letting a fluent model fill the missing event with a plausible quote.
+     */
+    internal fun isDatedPremiseSupported(query: String, sources: List<CorroboratedSource>): Boolean {
+        val q = query.lowercase(Locale.ROOT)
+        val relativeDate = Regex("""\b(?:last|this|on)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""")
+        val explicitDate = Regex("""\b(?:on\s+)?(?:\d{1,2}\s+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?:\s+20\d{2})?|20\d{2}-\d{2}-\d{2})\b""")
+        if (!relativeDate.containsMatchIn(q) && !explicitDate.containsMatchIn(q)) return true
+        if (sources.isEmpty()) return false
+
+        val premiseStopWords = setOf(
+            "what", "which", "when", "where", "who", "did", "does", "said", "say", "their", "the",
+            "prime", "minister", "india", "speech", "last", "this", "monday", "tuesday", "wednesday",
+            "thursday", "friday", "saturday", "sunday", "about", "new", "policy", "made", "up", "on"
+        )
+        val premiseTerms = q.split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 4 && it !in premiseStopWords && !FokkSearchAggregator.isFunctionalStopWord(it) }
+            .distinct()
+        val requiredTermHits = when {
+            premiseTerms.size >= 2 -> 2
+            premiseTerms.size == 1 -> 1
+            else -> 0
+        }
+        return sources.any { source ->
+            val evidence = "${source.title} ${source.snippet} ${source.timestamp}".lowercase(Locale.ROOT)
+            val termHits = premiseTerms.count { term -> Regex("""\b${Regex.escape(term)}\b""").containsMatchIn(evidence) }
+            val hasDateAnchor = relativeDate.containsMatchIn(evidence) ||
+                explicitDate.containsMatchIn(evidence) ||
+                Regex("""\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""").containsMatchIn(evidence)
+            termHits >= requiredTermHits && hasDateAnchor
+        }
+    }
+
+    private fun unverifiedDatedPremiseReply(): String =
+        "I couldn't verify a source that matches both the stated date and the specific event, so I can't reliably summarize or quote that speech. If you share the speech link, title, or a confirmed policy name, I can check it directly."
+
+    private fun sourceIndexesCitedBy(line: String, sourceCount: Int): List<Int> =
+        Regex("""\[(\d+)]""").findAll(line)
+            .mapNotNull { it.groupValues[1].toIntOrNull()?.minus(1) }
+            .filter { it in 0 until sourceCount }
+            .distinct()
+            .toList()
+
+    private fun numericEvidenceTokens(text: String): Set<String> {
+        val withoutCitations = text.replace(Regex("""\[\d+]"""), " ")
+        val numberRegex = Regex(
+            """(?<![\p{L}\p{N}])(?:[₹$€£]\s*)?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|cups?|oz|mp(?:s)?|titles?|points?|years?|months?|days?|hours?))?""",
+            RegexOption.IGNORE_CASE
+        )
+        return numberRegex.findAll(withoutCitations).map { match ->
+            match.value.lowercase(Locale.ROOT)
+                .replace(Regex("""[\s,]"""), "")
+                .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
+                .replace("cups", "cup").replace("titles", "title").replace("points", "point")
+                .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
+        }.filter { it.any(Char::isDigit) }.toSet()
+    }
+
+    /**
+     * Keeps model prose from turning one sourced figure into a chain of unsourced conversions,
+     * estimates, or derived totals. A number may only survive when the same displayed number is
+     * present in the cited source (or, for legacy uncited text, in retrieved evidence).
+     */
+    internal fun applyEvidenceGroundingGate(
+        query: String,
+        answer: String,
+        sources: List<CorroboratedSource>
+    ): String {
+        if (answer.isBlank()) return answer
+        if (!isDatedPremiseSupported(query, sources)) return unverifiedDatedPremiseReply()
+
+        val q = query.lowercase(Locale.ROOT)
+        val requiresLiveEvidence = Regex("""\b(?:right now|latest|current|today|yesterday|live|price|rate|stock|currency|exchange|moving to|transfer|rumou?r|speech|prime minister|health|medical|recommended daily)\b""")
+            .containsMatchIn(q)
+        if (requiresLiveEvidence && sources.isEmpty()) {
+            return "I couldn't retrieve reliable current sources for that, so I won't guess. Try again shortly or refine the subject and date."
+        }
+
+        val allEvidence = sources.joinToString("\n") { "${it.title}\n${it.snippet}\n${it.timestamp}" }
+        val allNumbers = numericEvidenceTokens(allEvidence)
+        val highRiskLine = Regex("""\b(?:roughly|approximately|about|equivalent|conversion|converted|estimate|estimated|calculated|adding|raises|would lift|per hour|per day|per week|per month)\b""", RegexOption.IGNORE_CASE)
+        val claimLine = Regex("""\b(?:said|announced|confirmed|won|released|priced|costs?|starts? at|moving|joining|signed|recommended|should drink|intake)\b""", RegexOption.IGNORE_CASE)
+        val quotePattern = Regex("""[\"“]([^\"”\n]{16,220})[\"”]""")
+        var droppedNumericLine = false
+
+        val safeLines = answer.lines().filter { rawLine ->
+            val line = rawLine.trim()
+            if (line.isBlank() || line.startsWith("#") || line.startsWith("SUGGESTED_")) return@filter true
+            val cited = sourceIndexesCitedBy(line, sources.size)
+            val scopedEvidence = if (cited.isNotEmpty()) {
+                cited.joinToString("\n") { idx -> "${sources[idx].title}\n${sources[idx].snippet}\n${sources[idx].timestamp}" }
+            } else allEvidence
+            val scopedNumbers = numericEvidenceTokens(scopedEvidence)
+            val lineNumbers = numericEvidenceTokens(line)
+            // An inline citation narrows the proof obligation to that source. Without a citation
+            // we retain a compatibility path for older providers, but still require the displayed
+            // number to exist somewhere in retrieved evidence.
+            val availableNumbers = if (cited.isNotEmpty()) scopedNumbers else allNumbers
+            val unsupportedNumbers = lineNumbers.filter { it !in availableNumbers }
+            val hasUnverifiedQuote = quotePattern.findAll(line).any { quote ->
+                val words = quote.groupValues[1].trim().split(Regex("""\s+"""))
+                words.size >= 6 && !scopedEvidence.contains(quote.groupValues[1], ignoreCase = true)
+            }
+            val needsCitation = requiresLiveEvidence && claimLine.containsMatchIn(line) && sources.isNotEmpty()
+            val keep = unsupportedNumbers.isEmpty() && !hasUnverifiedQuote &&
+                !(needsCitation && cited.isEmpty() && lineNumbers.isNotEmpty()) &&
+                !(highRiskLine.containsMatchIn(line) && lineNumbers.isNotEmpty() && unsupportedNumbers.isNotEmpty())
+            if (!keep && lineNumbers.isNotEmpty()) droppedNumericLine = true
+            keep
+        }.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+
+        val consistency = applyNumericConsistencyGate(safeLines)
+        if (consistency == null) {
+            return "The retrieved sources do not give one consistent, directly supported value, so I’m leaving the number unquoted rather than choosing or calculating one."
+        }
+        if (consistency.length >= 42) return consistency
+        return if (droppedNumericLine) {
+            "I found relevant sources, but not enough direct evidence to repeat every number safely. I’ve omitted unsupported conversions or estimates rather than calculating them."
+        } else answer
+    }
+
+    /** Returns null if the model states two incompatible numeric values for the same item. */
+    private fun applyNumericConsistencyGate(answer: String): String? {
+        val seenBulletValues = mutableMapOf<String, Set<String>>()
+        val seenVolumeCupPairs = mutableMapOf<String, String>()
+        for (line in answer.lines()) {
+            val label = Regex("""^\s*(?:[-*•]\s+)?\*\*([^*:\n]{2,70})\*\*""").find(line)
+                ?.groupValues?.get(1)?.trim()?.lowercase(Locale.ROOT)
+            val values = numericEvidenceTokens(line)
+            if (!label.isNullOrBlank() && values.isNotEmpty()) {
+                val previous = seenBulletValues.putIfAbsent(label, values)
+                if (previous != null && previous != values) return null
+            }
+            val volumeCup = Regex("""(\d+(?:\.\d+)?)\s*(?:l|lit(?:er|re)s?)\b[^\n]{0,64}?(\d+(?:\.\d+)?)\s*cups?""", RegexOption.IGNORE_CASE).find(line)
+            if (volumeCup != null) {
+                val litres = volumeCup.groupValues[1]
+                val cups = volumeCup.groupValues[2]
+                val previousCups = seenVolumeCupPairs.putIfAbsent(litres, cups)
+                if (previousCups != null && previousCups != cups) return null
+            }
+        }
+        return answer
+    }
+
+    private fun applyRumourStatusGate(query: String, answer: String, sources: List<CorroboratedSource>): String {
+        val q = query.lowercase(Locale.ROOT)
+        val isRumourStatusQuestion = Regex("""\b(?:rumou?r|reported|unconfirmed|moving to|transfer|joining|signing|linked with)\b""")
+            .containsMatchIn(q)
+        if (!isRumourStatusQuestion) return answer
+        val hasOfficialConfirmation = sources.any { source ->
+            val domain = source.domain.lowercase(Locale.ROOT)
+            source.sourceType == "FACT_DB" || domain.endsWith(".gov") ||
+                Regex("""(?:premierleague|uefa|fifa|thefa|nfl|nba|mlb|club|fc|official)""").containsMatchIn(domain)
+        }
+        val assertsMove = Regex("""\b(?:is moving|will join|has joined|is signing|has signed|deal is done|confirmed move)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(answer)
+        return if (!hasOfficialConfirmation && (assertsMove || sources.count { it.sourceType == "NEWS" } < 2)) {
+            "I couldn't verify an official announcement or enough independent reporting to call this move confirmed. Treat it as reported or unconfirmed until the club, company, or person involved announces it."
+        } else answer
+    }
+
+    /**
      * Strips overconfidence markers from LLM responses.
      * These phrases signal the AI is asserting something confidently without grounding:
      * "certainly", "definitely", "obviously", sycophantic openers, etc.
@@ -1012,6 +1176,9 @@ object FokkAiEngine {
         pagePublished: String = ""
     ): FokkAiAnalysis = withContext(Dispatchers.IO) {
         val cleanContext = cleanDropCaps(pageContext)
+        val externalSources = externalSources.filter { s ->
+            s.sourceType == "FACT_DB" || FokkSearchAggregator.isCandidateRelevantToQuery(pageTitle + " " + pageContext.take(80), s.title, s.snippet, s.sourceType)
+        }
         val analysisCacheKey = "${pageUrl.lowercase(Locale.ROOT)}|${cleanContext.take(600).hashCode()}|${fingerprintSources(externalSources)}"
         analysisCache[analysisCacheKey]?.let { entry ->
             if (System.currentTimeMillis() - entry.cachedAtMs <= ANALYSIS_CACHE_TTL_MS) {
@@ -1271,6 +1438,10 @@ object FokkAiEngine {
         LYRICS_SHEET,
         CHRONOLOGY_TIMELINE,
         QUICK_DIRECT_FACT,
+        LIVE_DATA_SNAPSHOT,
+        HEALTH_GUIDANCE,
+        AMBIGUITY_CLARIFIER,
+        RUMOUR_STATUS,
         CURATED_SHOWCASE,
         COMPARISON_VERDICT,
         HOWTO_PLAYBOOK,
@@ -1301,7 +1472,7 @@ object FokkAiEngine {
         if (norm.isBlank()) return emptyList()
         val lines = norm.split("\n")
         val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
-        val visualSectionHeadingRx = Regex("""^(?:timeline|story\s+progression|scene\s+by\s+scene|chronology|evolution|key\s+numbers|by\s+the\s+numbers|track\s+snapshot|career\s+snapshot|quick\s+specs|stats)$""", RegexOption.IGNORE_CASE)
+        val visualSectionHeadingRx = Regex("""^(?:timeline|story\s+progression|scene\s+by\s+scene|chronology|evolution|key\s+numbers|by\s+the\s+numbers|track\s+snapshot|career\s+snapshot|live\s+snapshot|market\s+snapshot|release\s+snapshot|quick\s+specs|stats)$""", RegexOption.IGNORE_CASE)
         val specialCalloutRx = Regex("""^(?:[•*\-]\s+)?\*{0,2}(Pros|Cons|The Catch|Catch|Confirmed|Missing Context|Strengths|Trade-offs|Case For|Case Against|Supporters Argue|Critics Point Out|Pro Tip|Watch Out|Note|Scene Note|Rumou?r|Claim|Fact [Cc]heck|Confidence)\*{0,2}\s*:\s*(.+)$""")
 
         val out = mutableListOf<InterleaveBlock>()
@@ -1500,6 +1671,12 @@ object FokkAiEngine {
             !Regex("""\b(meaning|mean|symbolism|explain\s+the\s+lyrics|story)\b""").containsMatchIn(q)
         val isStoryNarration = Regex("""\b(narrate|tell\s+(?:me\s+)?the\s+story|storyline|plot|what\s+happens\s+in|describe\s+the\s+scene|retell|recap\s+the\s+story|where\s+did\s+that\s+(?:old\s+)?(?:man|woman|guy|girl|boy)|old\s+man\s+(?:going|went)|music\s+video\s+story)\b""").containsMatchIn(q)
         val isChronology = Regex("""\b(timeline|chronology|history\s+of|evolution\s+of|milestones|year\s+by\s+year|how\s+did\s+.{2,30}\s+evolve)\b""").containsMatchIn(q)
+        val isLiveData = Regex("""\b(?:right now|live|current|latest)\b""").containsMatchIn(q) &&
+            Regex("""\b(?:price|rate|currency|exchange|stock|weather|score|market|version|released)\b""").containsMatchIn(q)
+        val isHealthGuidance = Regex("""\b(?:recommended daily|water intake|hydration|medical|symptom|dose|dosage|health)\b""").containsMatchIn(q)
+        val isAmbiguousSingleName = q.split(Regex("""\s+""")).size <= 5 &&
+            Regex("""^(?:tell me about|what is|who is|explain)?\s*(?:mercury|jaguar|java|turkey|saturn)\??$""").containsMatchIn(q)
+        val isRumourStatus = Regex("""\b(?:rumou?r|reported|unconfirmed|moving to|transfer|joining|signing|linked with)\b""").containsMatchIn(q)
         val isSongOrWorkMeaning = Regex("""\b(song|lyrics?|track|meaning|mean|symbolism|theme|themes|ending|explained)\b""").containsMatchIn(q) && !isListOrCatalog
         val hostLow = pageHost.lowercase(Locale.ROOT).removePrefix("www.")
         val isFeedSocialHost = FokkSearchAggregator.isSocialDomain(hostLow) &&
@@ -1515,6 +1692,10 @@ object FokkAiEngine {
             isStoryNarration -> AnswerFormatMode.STORY_NARRATION
             isLyricsSheet -> AnswerFormatMode.LYRICS_SHEET
             isChronology -> AnswerFormatMode.CHRONOLOGY_TIMELINE
+            isLiveData -> AnswerFormatMode.LIVE_DATA_SNAPSHOT
+            isHealthGuidance -> AnswerFormatMode.HEALTH_GUIDANCE
+            isAmbiguousSingleName -> AnswerFormatMode.AMBIGUITY_CLARIFIER
+            isRumourStatus -> AnswerFormatMode.RUMOUR_STATUS
             isListOrCatalog -> AnswerFormatMode.CURATED_SHOWCASE
             isComparisonOrReview -> AnswerFormatMode.COMPARISON_VERDICT
             isDebateOrProsCons -> AnswerFormatMode.DEBATE_PERSPECTIVES
@@ -1548,20 +1729,28 @@ object FokkAiEngine {
                 "  • Chosen Format (Visual Timeline & Turning Points): Open with a crisp 2-sentence overview, add `### Timeline` with a 1-sentence intro followed by 4–6 chronological bullets (`- **Year / Phase — Event** — concise impact`), and finish with a short `### Turning Point` prose paragraph (no `Bottom Line:`).\n"
             AnswerFormatMode.QUICK_DIRECT_FACT ->
                 "  • Chosen Format (Direct Concise Answer): Answer directly in 2–4 crisp, natural sentences with zero headings, zero `==highlight==`, and NO `Bottom Line:`. Add a short `### Key Numbers` list (`- **Figure** — context`, preceded by 1 intro sentence) ONLY when concrete stats add real clarity.\n"
+            AnswerFormatMode.LIVE_DATA_SNAPSHOT ->
+                "  • Chosen Format (Live Data Snapshot): Open with the single most recent directly sourced value and its source timestamp. Add a compact `### Live Snapshot` with at most 3 label/value bullets. Copy numbers and units exactly as displayed by the source—NEVER convert currencies, calculate changes, estimate a range, or mix values from different timestamps.\n"
+            AnswerFormatMode.HEALTH_GUIDANCE ->
+                "  • Chosen Format (Evidence-Aware Health Guide): Open with a cautious, directly sourced baseline—not a prescription. Use `### What the guidance says` for 2–3 short source-backed bullets, then `### When it changes` for clearly labelled individual factors. Do not calculate personalised targets, do not add unsupported cup/litre conversions, and suggest professional advice for medical conditions, pregnancy, or fluid restrictions.\n"
+            AnswerFormatMode.AMBIGUITY_CLARIFIER ->
+                "  • Chosen Format (Disambiguation Card): State the most likely meaning in one sentence, then use `### Which Mercury?` with 3–4 concise bullets for the plausible senses. Ask one focused question before giving deep detail; never silently blend the planet, element, mythology, brands, or artists.\n"
+            AnswerFormatMode.RUMOUR_STATUS ->
+                "  • Chosen Format (Confirmation Status): Start with `Reported, not confirmed` unless an official announcement is in the sources. Use two concise callouts: `- **What is reported:**` and `- **What is confirmed:**`. Do not state a transfer, move, signing, or deal as fact from rumours, social posts, or a single outlet.\n"
             AnswerFormatMode.CURATED_SHOWCASE ->
-                "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table and avoid `Bottom Line:`.\n"
+                "  • Chosen Format (Ranked / Curated Entries): Open with a crisp 2-sentence overview lead, followed by `### Key Entries` using one scannable bullet per work (`- **Exact Title (Year)** — creator/role & 1 sharp sentence`), then a brief `### Patterns & Highlights` note. Never put creative titles inside a Markdown table and avoid `Bottom Line:`. Add rankings as a vertical numbered list with bold titles, and use vertical cards for images.\n"
             AnswerFormatMode.COMPARISON_VERDICT ->
-                "  • Chosen Format (Decision & Verdict): Open with 1–2 concise sentences + `==key insight==`, follow with a 1-sentence prose transition BEFORE any Markdown Table (`| Aspect | Detail |`, keeping column 0 short < 24 chars and omitting empty rows) OR `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish with `### Who Should Choose It`.\n"
+                "  • Chosen Format (Decision & Verdict): Open with 1–2 concise sentences + `==key insight==`, follow with a 1-sentence prose transition BEFORE any Markdown Table (`| Aspect | Detail |`, keeping column 0 short < 24 chars and omitting empty rows) OR `- **Strengths:**` / `- **Trade-offs:**` callouts, and finish with `### Who Should Choose It`. Add comparisons as a table or side-by-side bullets with a clean, modern look.\n"
             AnswerFormatMode.HOWTO_PLAYBOOK ->
                 "  • Chosen Format (Actionable Walkthrough): Open with a 1-sentence goal summary, add `### Step-by-Step` with numbered `1.` steps and fenced code blocks where useful, then finish with `- **Pro Tip:**` / `- **Watch Out:**` callouts (no `Bottom Line:`).\n"
             AnswerFormatMode.SPORTS_DOSSIER ->
-                "  • Chosen Format (Records & Tactical Breakdown): Open with 1–2 crisp sentences + `==key insight==`, write 1 prose intro sentence BEFORE either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis.\n"
+                "  • Chosen Format (Records & Tactical Breakdown): Open with 1–2 crisp sentences + `==key insight==`, write 1 prose intro sentence BEFORE either `### Key Numbers` (`- **Stat** — label`) OR ONE crisp 3–4 column Markdown Table under `### Notable Moments & Records` (NEVER output placeholder `—` rows), plus a short `### Why It Stands Out` analysis. Add video sources with timestamps and thumbnails.\n"
             AnswerFormatMode.SONG_MEANING_AND_CRAFT ->
                 "  • Chosen Format (Thematic & Credits Breakdown): Open with 2 concise thematic sentences, optionally include ONE `> \"...\"` lyric/hook quote ONLY when followed by prose (never immediately above a table!), then a 1-sentence transition before either `### Track Snapshot` (`- **Role** — details`) OR a compact 2-column table (`| Credit | Details |`), and close naturally with the music video / production note (no `Bottom Line:`).\n"
             AnswerFormatMode.DEBATE_PERSPECTIVES ->
                 "  • Chosen Format (Balanced Perspectives): Open with 2 neutral framing sentences, contrast sides via `- **Case For:** ...` and `- **Case Against:** ...` callouts, and conclude with `### Where Evidence Lands` prose.\n"
             AnswerFormatMode.SOCIAL_POST_DECODER ->
-                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in short 2-sentence paragraphs, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if the user explicitly asked to verify a disputed claim—close naturally without `Bottom Line:`.\n"
+                "  • Chosen Format (Visual & Context Brief): Open with 1–2 crisp sentences explaining what the post, image, or clip actually depicts, add `### The Backstory` unpacking the real-world source/event in short 2-sentence paragraphs, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if the user explicitly asked to verify a disputed claim—close naturally without `Bottom Line:`. Add image sources as vertical cards with captions.\n"
             AnswerFormatMode.MECHANISM_EXPLAINER ->
                 "  • Chosen Format (Mental Model & Breakdown): Open with a crisp 2-sentence direct explanation (no 10-line walls of text and no `Confirmed:`/`Missing Context:` audit boxes!), break down `### How It Came Together` or `### How It Works` in 3–4 scannable numbered stages, and close with a short `### Why It Matters` paragraph.\n"
             AnswerFormatMode.MODULAR_BRIEF ->
@@ -1592,6 +1781,9 @@ object FokkAiEngine {
         val apiKey = resolveApiKey(context)
         val isCustomKey = hasCustomOrBuildKey(context)
         val cleanContext = sanitizeWebpageNoise(pageContext)
+        val externalSources = externalSources.filter { s ->
+            s.sourceType == "FACT_DB" || FokkSearchAggregator.isCandidateRelevantToQuery(userQuery, s.title, s.snippet, s.sourceType)
+        }
 
         val isInternalPage = pageTitle.equals("Fokk", ignoreCase = true) ||
                 pageTitle.equals("Oryn AI", ignoreCase = true) ||
@@ -1647,6 +1839,9 @@ object FokkAiEngine {
             append("1. PAID-GRADE ANALYTICAL DEPTH & VOICE: Deliver crisp, deeply informed, creative-when-invited, high-signal insight—never superficial summaries, textbook walls of prose, filler transitions, or 'Based on provided sources' boilerplate. Explain *why* things matter, surface specific dates/figures/creators/ratings/trade-offs, answer EVERY part of multi-part questions directly, and distinguish confirmed facts from reported claims or speculation cleanly.\n")
             append("2. ACCURACY & EPISTEMIC DISCIPLINE:\n")
             append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or Tier-1 reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
+            append("   - EVIDENCE COVERAGE LOCK: Every factual extra—not only the headline answer—must be directly supported by a retrieved source. Copy figures, dates, units, cup counts, prices, rankings, and quotations exactly as written. NEVER perform arithmetic, currency/unit conversions, extrapolations, seat estimates, ranges, or 'roughly' calculations. Omit an unsupported detail instead of making a helpful-sounding inference.\n")
+            append("   - PREMISE CHECK: A date in the user's question is a claim to verify. Before answering a question about a speech, meeting, match, launch, vote, or policy on a stated date, verify that the exact event, subject, and date appear together in evidence. If not, say you cannot verify that event; never invent a quote or substitute a nearby event.\n")
+            append("   - CONSISTENCY LOCK: Before finalizing, compare every repeated price, quantity, date, ranking, and unit within the answer. If sources disagree or a value is missing, do not choose, reconcile, or calculate a number—state the uncertainty briefly.\n")
             append("   - ENTITY & SCALE ACCURACY: Never conflate players, signings, or wage bills across different clubs when reading comparison snippets (e.g., verify whether a player actually plays for that club before naming them). Use exact numeric scale labels (€100M+ = nine-figure, €10M–99M = eight-figure — never call €150M 'six-figure') and clean English grammar ('an elite', not 'a elite').\n")
             append("   - Compare `[Published: ...]` dates newest-first; never describe a past $yrNow release as 'upcoming' or vice versa; stay strictly locked to the right entity/language/industry (e.g., Tollywood = Telugu cinema only; on a music/YouTube page asking 'other hits', answer about that artist using LIVE WEB SOURCES).\n")
             append("   - LOW-TEXT SOCIAL & MUSIC VIDEO INTELLIGENCE: When the user asks about a person, character, scene, or event in a music video, movie clip, TikTok, Instagram post/reel, or X/Twitter post (e.g. 'that old man', 'where did he go', 'who is this guy', 'what happens here'), NEVER claim it doesn't exist simply because the words don't appear in song lyrics or short captions! Combine the attached frame/image, page metadata, comments/replies, and LIVE WEB SOURCES (including Wikipedia Music Video / Plot sections) to explain the visual narrative or social post accurately.\n")
@@ -1696,6 +1891,7 @@ object FokkAiEngine {
             append("\nPRESENTATION & STRUCTURE (ADAPTIVE):\n")
             append("- Direct Natural Opener (1–2 sentences): Open immediately with the decisive answer, scene hook, or core idea—zero robotic labels ('Confirmed:', 'Verdict:', 'Answer:'). Bold key entities naturally; use `==key insight==` sparingly ONLY on dense analytical/comparison/verification replies (omit it on stories, lyrics, creative writing, and short direct facts).\n")
             append("- VISUAL SPACING & ANTI-REPETITION RULES: Follow the Tailored Blueprint below faithfully so consecutive answers feel fresh and varied! Keep every prose paragraph concise (2–3 sentences / ~50 words max—NEVER write 10+ line walls of prose). NEVER place a Markdown table, timeline list, quote stanza (`>`), or key-numbers list directly after another table/list/quote or raw under a `###` heading—always put at least 1 short prose sentence in between. NEVER stamp `**Bottom Line:**` on every response (omit it for stories, lyrics, timelines, lists, explainers, and quick facts).\n")
+            append("- MODERN VISUALS: Use clean metric cards for numbers and stats, compact source chips with icons and publish dates, vertical image galleries with captions, and zebra-striped comparison tables with short labels. Keep layouts clean and free of noise.\n")
             append("- Tailored Blueprint for This Query (Distinct Structure & Rhythm):\n")
             append(dynamicFormatBlueprint)
             append("  • Catalog & Work Expansion ('other songs', 'songs from this movie', 'other hits', 'discography', 'other movies'): Use ACTIVE WEBPAGE CONTEXT ONLY to identify the movie, album, or artist, then list verified entries directly from LIVE WEB SOURCES & Apple Music / Wikipedia data—NEVER fabricate unverified titles or restrict a full soundtrack/catalog to one track.\n")
@@ -1715,6 +1911,9 @@ object FokkAiEngine {
         }
         if (isExplicitNsfwPrompt(userQuery)) {
             return@withContext Pair("Oryn AI cannot generate or summarize sexually explicit content.", emptyList())
+        }
+        if (!isDatedPremiseSupported(userQuery, externalSources)) {
+            return@withContext Pair(unverifiedDatedPremiseReply(), buildContextualFollowUps(pageTitle, userQuery))
         }
         checkAndConsumeDailyAiQuota(context)?.let { limitMsg ->
             return@withContext Pair(limitMsg, emptyList())
@@ -1801,11 +2000,20 @@ object FokkAiEngine {
             answer = answerText,
             sources = externalSources
         )
-        val evidenceGatedAnswer = applyLyricsEvidenceGate(
+        val lyricsGatedAnswer = applyLyricsEvidenceGate(
             query = userQuery,
             answer = sportsGated,
             sources = externalSources,
             pageContext = cleanContext
+        )
+        val evidenceGatedAnswer = applyRumourStatusGate(
+            query = userQuery,
+            answer = applyEvidenceGroundingGate(
+                query = userQuery,
+                answer = lyricsGatedAnswer,
+                sources = externalSources
+            ),
+            sources = externalSources
         )
         val rawFollowUpBlock = when {
             followUpSplit.size > 1 -> followUpSplit[1]
