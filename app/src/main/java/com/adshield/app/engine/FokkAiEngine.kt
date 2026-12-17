@@ -1022,8 +1022,8 @@ object FokkAiEngine {
         val assertsSpecificPremise = Regex("""\b(?:speech|bill|policy|said|say|announced|statement|remarks|meeting|launch|deal|vote|signed|resigned|fired|died|quote|quoted)\b""").containsMatchIn(q)
         val isOpenDateDiscovery = !assertsSpecificPremise && (
             Regex("""^\s*what\s+happened\s+on\b""").containsMatchIn(q) ||
-                Regex("""^\s*(?:what|which|list|show)\s+(?:major\s+|top\s+|big\s+|key\s+|notable\s+|upcoming\s+|all\s+)?(?:sports?\s+|news\s+|global\s+|world\s+)?(?:events?|matches?|games?|fixtures?|schedules?|releases?|news|stories|headlines)\b""").containsMatchIn(q) ||
-                Regex("""\b(?:scheduled|happening|taking\s+place|airing|playing)\s+(?:on|for)\b""").containsMatchIn(q)
+                Regex("""^\s*(?:what|which|list|show)\s+(?:major\s+|top\s+|big\s+|key\s+|notable\s+|upcoming\s+|all\s+)?(?:sports?\s+|football\s+|cricket\s+|nba\s+|nfl\s+|news\s+|global\s+|world\s+)?(?:events?|matches?|games?|fixtures?|schedules?|releases?|news|stories|headlines)\b""").containsMatchIn(q) ||
+                Regex("""^\s*(?:what|which|list|show)\s+(?:is|are|was|were)\s+(?:scheduled|happening|taking\s+place|playing)\s+(?:on|for)\b""").containsMatchIn(q)
             )
         if (isOpenDateDiscovery) return true
 

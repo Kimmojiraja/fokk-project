@@ -569,6 +569,16 @@ class FokkAiQualityTest {
         // Open schedule / discovery queries on a date should NOT be blocked as false event premises
         assertTrue(FokkAiEngine.isDatedPremiseSupported("What major sports events were scheduled for 17 Dec 2026?", emptyList()))
         assertTrue(FokkAiEngine.isDatedPremiseSupported("Which football matches are playing on 20 December 2026?", emptyList()))
+        // Named broadcasts/events on a specific date still require corroborating evidence
+        assertFalse(FokkAiEngine.isDatedPremiseSupported("Why was the Dune special airing on 17 Dec 2026 cancelled?", emptyList()))
+        // Dated page summaries corroborated by active pageContext are allowed
+        assertTrue(
+            FokkAiEngine.isDatedPremiseSupported(
+                "Summarize this video from 17 Dec 2026",
+                emptyList(),
+                pageContext = "Dune 3 Movie Review uploaded 17 Dec 2026 covering cinematography and pacing."
+            )
+        )
 
         // Active YouTube/page video summary uses pageContext as evidence and is never wiped to the numeric fallback
         val videoSummary = "1. The reviewer praises the cinematography and visual scale.\n2. Pacing slows down in the middle 40 minutes.\n3. Verdict is a 4/5 rating for sci-fi fans."
