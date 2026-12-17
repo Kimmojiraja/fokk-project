@@ -1,60 +1,55 @@
-# FOKKNOX Browser
+<div align="center">
 
-> **A fast, private Android browser that blocks ads, plays media in the background, and fact-checks what you read.**
+<img src="assets/ondwave_orb_dark.png" width="96" alt="ondwave logo" />
 
-<p align="center">
-  <img width="800" alt="FOKKNOX Browser" src="https://github.com/user-attachments/assets/70e9a0ca-0f16-46ad-ae70-c9cf176e186e" />
-</p>
+# ondwave
 
-<p align="center">
-  <a href="https://github.com/fokk-labs/fokknox/releases"><img src="https://img.shields.io/github/v/release/fokk-labs/fokknox?label=Latest%20Release&color=00c853&style=flat-square" alt="Release"></a>
-  <img src="https://img.shields.io/badge/Platform-Android-blue?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/Adblock-On--Device-crimson?style=flat-square" alt="Adblock">
-  <img src="https://img.shields.io/badge/Tracking-Zero-darkgreen?style=flat-square" alt="Privacy">
-  <img src="https://img.shields.io/badge/License-Apache%202.0%20%2F%20MIT-blueviolet?style=flat-square" alt="License">
-</p>
+A fast, private browser for Android. No ads. No telemetry. No account.
 
-Most browsers today track what you open, slow down pages with heavy scripts, and bury you in ads and pop-ups. **FOKKNOX** is built to stay out of your way: no analytics, no background tracking, and no account required. Filtering and privacy protections run right on your phone.
+[![Latest Release](https://img.shields.io/github/v/release/fokk-labs/fokknox?style=flat-square&color=38BDF8&label=Release)](https://github.com/fokk-labs/fokknox/releases/latest)
 
-> **Note:** Android is our main release. Desktop versions (Windows, Linux, and macOS) are still in **early development / Alpha** and aren't ready for everyday use yet.
+[Website](https://ondwave.com) · [Download](https://github.com/fokk-labs/fokknox/releases/latest) · [Features](FEATURES.md) · [Privacy](https://github.com/fokk-labs/fokknox/blob/main/PRIVACY.md) · [License](LICENSE)
 
----
-
-## What It Does
-
-- **Clean Ad & Tracker Blocking (AdShield):** Uses Brave's `adblock-rust` engine plus smart cosmetic cleanup to cut out most ads, trackers, pop-ups, and banners—while keeping video players smooth at normal `1.0x` playback.
-- **Background Audio & Media Hub:** Keep audio and video playing when you switch apps or lock your screen, with lockscreen/notification controls and built-in WebTorrent streaming for magnet links.
-- **Smart-Cloak (Free Anti-DPI):** Bypass ISP DNS blocks and throttling using encrypted DNS-over-HTTPS (DoH) and local TLS SNI splitting—no proxy slowdown.
-- **Fokk Mesh (Optional Pro):** Multi-hop oblivious gateways across the Americas, Europe, and Asia-Pacific, plus **Home-Base** (pair your desktop as a personal relay).
-- **Fokk AI Fact-Checker & Summarizer:** Quickly summarize long articles or check claims on news and social feeds without your queries being logged or used for ads.
-- **Isolated Private Tabs:** Private mode runs in its own sandboxed profile (`fokk_private`) and wipes cookies, cache, and history when you close it.
+</div>
 
 ---
 
 ## Download
 
-Grab the latest Android APK from the [Releases page](https://github.com/fokk-labs/fokknox/releases):
+| Platform | Status | Download |
+| :--- | :--- | :--- |
+| **Android** | Main release | [Latest APK](https://github.com/fokk-labs/fokknox/releases/latest) |
+| **Windows** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
+| **Linux** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
+| **macOS** | Alpha build | [Releases](https://github.com/fokk-labs/fokknox/releases) |
 
-- **Latest Android Release:** [Download FOKKNOX v3.2.8](https://github.com/fokk-labs/fokknox/releases/tag/v3.2.8)
-
----
-
-## Project Layout
-
-```text
-fokknox/
-├── app/        # Android browser (Kotlin, WebView, AdShield, Media Hub, Smart-Cloak)
-├── desktop/    # Desktop app (in early Alpha / development)
-├── edge/       # Oblivious HTTP edge relay
-├── scripts/    # Node scanner and helper scripts
-└── docs/       # Documentation
-```
+Android is the main release. Desktop builds are in early Alpha. They are not ready for daily use, but you can download them from the releases page to try them.
 
 ---
 
-## Build From Source (Android)
+## Features
 
-You'll need **JDK 17**, **Android SDK 34**, and **Gradle 8+**.
+* **AdShield:** Blocks ads, trackers, and pop-ups on your device.
+* **Smart-Cloak:** Free private DNS and TLS protection at full speed.
+* **ondwave Veil:** Private routes, dual-hop, site rules, and Home-Base desktop relay.
+* **Oryn AI:** An advanced browser AI. Summarize pages and videos, compare tabs, extract data, check facts, and ask about saved pages.
+* **ondwave Epoch:** Offline page snapshots, page monitors, and memory for Oryn AI.
+* **ondwave Halo:** Live screen glow for video and music with beat reaction.
+* **Privacy Vault, private tabs, WebTorrent, dual split screen, and more.**
+
+See [FEATURES.md](FEATURES.md) for the full list.
+
+---
+
+## Free and Pro
+
+Every feature works free with limits. **ondwave Pro** is optional at $4.99 per month or $39.99 per year. It raises the limits and supports the project. One key works on up to 2 devices. No account is needed.
+
+---
+
+## Build From Source
+
+You need JDK 17, Android SDK 34, and Gradle 8+.
 
 ```bash
 git clone https://github.com/fokk-labs/fokknox.git
@@ -62,22 +57,15 @@ cd fokknox
 ./gradlew assembleDebug
 ```
 
-The APK will be in `app/build/outputs/apk/debug/app-debug.apk`.
-
 ---
 
-## Support the Project
+## Support
 
-FOKKNOX is built independently without ads or investor tracking. All core browsing, ad-blocking, background playback, and Smart-Cloak features are free.
-
-- **GitHub Sponsors:** [Sponsor @Kimmojiraja](https://github.com/sponsors/Kimmojiraja)
-- **Crypto:**
-  - **BTC:** `bc1qwxnv6uphj0ke8q50gdx6ew8j3lgvwhk6k2kaet`
-  - **ETH / BNB:** `0x54BB111a33Cae41F63Bad6E9D1Eb65341f561525`
-  - **SOL:** `DqgAgDj4PjvR4K1wtYfpaZuYNeNZgj2fQoKnXApWKuTj`
+* [GitHub Sponsors](https://github.com/sponsors/Kimmojiraja)
+* Buy ondwave Pro inside the app: Menu → ondwave Pro
 
 ---
 
 ## License
 
-Licensed under **Apache 2.0** (Android) and **MIT** (Desktop). See [LICENSE](LICENSE) for details.
+Apache 2.0 for Android and MIT for Desktop. See [LICENSE](LICENSE).
