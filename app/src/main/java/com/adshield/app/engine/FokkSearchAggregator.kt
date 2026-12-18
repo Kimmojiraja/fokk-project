@@ -337,6 +337,19 @@ object FokkSearchAggregator {
             d.contains("themoviedb.org") -> "TMDB"
             d.contains("letterboxd.com") -> "Letterboxd"
             d.contains("goodreads.com") -> "Goodreads"
+            d.contains("justwatch.com") -> "JustWatch"
+            d.contains("netflix.com") -> "Netflix"
+            d.contains("primevideo.com") || d.contains("amazon.") -> "Prime Video"
+            d.contains("max.com") || d.contains("hbomax.com") -> "Max"
+            d.contains("disneyplus.com") -> "Disney+"
+            d.contains("hotstar.com") -> "JioHotstar"
+            d.contains("tv.apple.com") -> "Apple TV+"
+            d.contains("hulu.com") -> "Hulu"
+            d.contains("peacocktv.com") -> "Peacock"
+            d.contains("paramountplus.com") -> "Paramount+"
+            d.contains("crunchyroll.com") -> "Crunchyroll"
+            d.contains("spotify.com") -> "Spotify"
+            d.contains("steampowered.com") -> "Steam"
             d.contains("yahoo.com") -> "Yahoo News"
             else -> {
                 val parts = d.split(".")
@@ -878,9 +891,69 @@ object FokkSearchAggregator {
                     if (!variants.contains(strippedTitle)) variants.add(strippedTitle)
                 }
             }
+            // 9. Screen media (movies, series, anime) ratings & streaming availability expansion
+            val isScreenMediaInquiry = Regex("""\b(movies?|films?|series|shows?|sitcoms?|kdramas?|anime|documentar(?:y|ies)|stream(?:ing)?|where\s+to\s+watch|ott|watch\s+order)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(q)
+            if (isScreenMediaInquiry && keywords.size >= 2) {
+                val ratingsWatchQuery = "$distilled IMDb Rotten Tomatoes where to watch streaming"
+                if (!variants.contains(ratingsWatchQuery)) {
+                    variants.add(ratingsWatchQuery)
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
+    }
+
+    /**
+     * Maps any well-known organization, rating authority, streaming platform, or publisher name
+     * to its canonical domain for real favicon/brand-logo lookup (fallback infers <slug>.com).
+     */
+    fun resolveOrgDomain(nameOrDomain: String): String {
+        val raw = nameOrDomain.trim()
+        if (raw.isBlank()) return ""
+        val lower = raw.lowercase(Locale.ROOT)
+        if (Regex("""^[a-z0-9.-]+\.[a-z]{2,}$""").matches(lower.removePrefix("www."))) {
+            return lower.removePrefix("www.")
+        }
+        return when {
+            lower == "imdb" -> "imdb.com"
+            lower == "rt" || lower.contains("rotten") || lower.contains("tomato") -> "rottentomatoes.com"
+            lower == "mc" || lower.contains("metacritic") || lower.contains("metascore") -> "metacritic.com"
+            lower.contains("letterboxd") -> "letterboxd.com"
+            lower.contains("tmdb") || lower.contains("themoviedb") -> "themoviedb.org"
+            lower.contains("justwatch") -> "justwatch.com"
+            lower.contains("goodreads") -> "goodreads.com"
+            lower.contains("myanimelist") || lower == "mal" -> "myanimelist.net"
+            lower.contains("netflix") -> "netflix.com"
+            lower == "max" || lower.contains("hbo") -> "max.com"
+            lower.contains("prime video") || lower == "prime" || lower.contains("amazon prime") -> "primevideo.com"
+            lower.contains("disney") -> "disneyplus.com"
+            lower.contains("hotstar") -> "hotstar.com"
+            lower.contains("apple tv") -> "tv.apple.com"
+            lower.contains("apple music") -> "music.apple.com"
+            lower.contains("hulu") -> "hulu.com"
+            lower.contains("peacock") -> "peacocktv.com"
+            lower.contains("paramount") -> "paramountplus.com"
+            lower.contains("crunchyroll") -> "crunchyroll.com"
+            lower.contains("sonyliv") -> "sonyliv.com"
+            lower.contains("zee5") -> "zee5.com"
+            lower.contains("jiocinema") -> "jiocinema.com"
+            lower.contains("mubi") -> "mubi.com"
+            lower.contains("tubi") -> "tubi.tv"
+            lower.contains("youtube") -> "youtube.com"
+            lower.contains("spotify") -> "spotify.com"
+            lower.contains("steam") -> "steampowered.com"
+            lower.contains("google play") || lower.contains("play store") -> "play.google.com"
+            lower.contains("app store") -> "apps.apple.com"
+            lower.contains("amazon") -> "amazon.com"
+            lower.contains("wikipedia") -> "wikipedia.org"
+            lower.contains("ign") -> "ign.com"
+            else -> {
+                val slug = lower.replace(Regex("""[^a-z0-9]+"""), "")
+                if (slug.length >= 2) "$slug.com" else ""
+            }
+        }
     }
 
     /**

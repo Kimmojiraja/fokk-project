@@ -16057,14 +16057,65 @@ open class MediaHubActivity : AppCompatActivity() {
             .show()
     }
 
-    private val epochLogoCache = object : android.util.LruCache<String, Bitmap>(64) {}
+    private val epochLogoCache = object : android.util.LruCache<String, Bitmap>(128) {}
+    private val satoshiRegularCache: Typeface? by lazy {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.satoshi_regular) }.getOrNull()
+    }
+    private val satoshiMediumCache: Typeface? by lazy {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.satoshi_medium) }.getOrNull()
+    }
+    private val satoshiBoldCache: Typeface? by lazy {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(this, R.font.satoshi_bold) }.getOrNull()
+    }
 
-    private fun createEpochSourceLogoView(domain: String, sizeDp: Int = 22): ImageView {
+    private fun orynTypeface(bold: Boolean = false, medium: Boolean = false): Typeface {
+        return when {
+            bold -> satoshiBoldCache ?: Typeface.DEFAULT_BOLD
+            medium -> satoshiMediumCache ?: satoshiRegularCache ?: Typeface.DEFAULT
+            else -> satoshiRegularCache ?: Typeface.DEFAULT
+        }
+    }
+
+    private fun fetchOrgFaviconBitmap(cleanDomain: String): Bitmap? {
+        if (cleanDomain.isBlank() || cleanDomain == "web") return null
+        epochLogoCache.get(cleanDomain)?.takeIf { !it.isRecycled }?.let { return it }
+        val urls = listOf(
+            "https://www.google.com/s2/favicons?domain=${Uri.encode(cleanDomain)}&sz=64",
+            "https://icons.duckduckgo.com/ip3/${Uri.encode(cleanDomain)}.ico"
+        )
+        for (iconUrl in urls) {
+            val decoded = runCatching {
+                val conn = (java.net.URL(iconUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 2200
+                    readTimeout = 2200
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                }
+                val bmp = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+                conn.disconnect()
+                bmp
+            }.getOrNull()
+            if (decoded != null && !decoded.isRecycled && decoded.width >= 16 && decoded.height >= 16) {
+                epochLogoCache.put(cleanDomain, decoded)
+                return decoded
+            }
+        }
+        return null
+    }
+
+    private fun createOrgLogoView(nameOrDomain: String, sizeDp: Int = 15, marginEndDp: Int = 5): ImageView? {
+        val cleanDomain = FokkSearchAggregator.resolveOrgDomain(nameOrDomain).ifBlank {
+            nameOrDomain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+        }
+        if (cleanDomain.isBlank() || !cleanDomain.contains(".")) return null
+        return createEpochSourceLogoView(cleanDomain, sizeDp = sizeDp, marginEndDp = marginEndDp)
+    }
+
+    private fun createEpochSourceLogoView(domain: String, sizeDp: Int = 22, marginEndDp: Int = 8): ImageView {
         val d = resources.displayMetrics.density
         val px = (sizeDp * d).toInt()
         val iv = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(px, px).apply {
-                marginEnd = (8 * d).toInt()
+                marginEnd = (marginEndDp * d).toInt()
             }
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = android.graphics.drawable.GradientDrawable().apply {
@@ -16086,19 +16137,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         if (cleanDomain.isNotBlank() && cleanDomain != "web") {
             lifecycleScope.launch(Dispatchers.IO) {
-                val bmp = runCatching {
-                    val iconUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(cleanDomain)}&sz=64"
-                    val conn = (java.net.URL(iconUrl).openConnection() as java.net.HttpURLConnection).apply {
-                        connectTimeout = 2500
-                        readTimeout = 2500
-                        setRequestProperty("User-Agent", "FokkBrowser/3.2")
-                    }
-                    val decoded = conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
-                    conn.disconnect()
-                    decoded
-                }.getOrNull()
+                val bmp = fetchOrgFaviconBitmap(cleanDomain)
                 if (bmp != null && !bmp.isRecycled) {
-                    epochLogoCache.put(cleanDomain, bmp)
                     withContext(Dispatchers.Main) {
                         if (!isFinishing && !isDestroyed) iv.setImageBitmap(bmp)
                     }
@@ -20466,9 +20506,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val aTv = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#DCE4F0"))
-                    textSize = 13.9f
-                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                    setLineSpacing(2.4f * density, 1.14f)
+                    textSize = 15.0f
+                    typeface = orynTypeface()
+                    setLineSpacing(3.6f * density, 1.32f)
+                    letterSpacing = 0.002f
                     isFocusable = false
                     isFocusableInTouchMode = false
                     movementMethod = LinkMovementMethod.getInstance()
@@ -20476,7 +20517,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
+                    ).apply { bottomMargin = (10 * density).toInt() }
                 }
                 val blocksTopContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -20488,9 +20529,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val aTvBottom = TextView(this@MediaHubActivity).apply {
                     setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#DCE4F0"))
-                    textSize = 13.9f
-                    typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                    setLineSpacing(2.4f * density, 1.14f)
+                    textSize = 15.0f
+                    typeface = orynTypeface()
+                    setLineSpacing(3.6f * density, 1.32f)
+                    letterSpacing = 0.002f
                     isFocusable = false
                     isFocusableInTouchMode = false
                     movementMethod = LinkMovementMethod.getInstance()
@@ -20499,7 +20541,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
+                    ).apply { bottomMargin = (10 * density).toInt() }
                 }
                 val blocksBottomContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -20711,6 +20753,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 var hasMediaRowsReady = false
                 var isVideoPreferredMiddle = false
                 var shouldHideCollageStrip = false
+                var isComparisonStripActive = false
 
                 fun attachExclusiveSlot(slot: LinearLayout, childView: View?) {
                     for (i in slot.childCount - 1 downTo 0) {
@@ -20734,30 +20777,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     val videoView = videoCardViewRef
                     val stripView = imgStripScrollRef?.takeIf { !shouldHideCollageStrip && it.childCount > 0 }
 
+                    // Referential images & video anchor the MIDDLE of the answer (Google AI / Perplexity style);
+                    // suggestive discovery strips ("You may like", "Explore Next", "Top Picks") live at the BOTTOM.
+                    val isInlineVsBanner = isComparisonStripActive && mediaView != null && stripView == null && videoView == null
                     val middleCandidate: View? = when {
-                        mediaView != null -> mediaView
                         videoView != null && isVideoPreferredMiddle -> videoView
                         stripView != null -> stripView
                         videoView != null -> videoView
+                        isInlineVsBanner -> mediaView
                         else -> null
                     }
-                    val bottomCandidate: View? = when (middleCandidate) {
-                        null -> null
-                        mediaView -> when {
-                            videoView != null && isVideoPreferredMiddle -> videoView
-                            stripView != null -> stripView
-                            videoView != null -> videoView
-                            else -> null
-                        }
-                        videoView -> stripView
-                        stripView -> videoView
+                    val bottomCandidate: View? = when {
+                        mediaView != null && mediaView !== middleCandidate -> mediaView
+                        middleCandidate === videoView -> stripView
+                        middleCandidate === stripView -> videoView
                         else -> null
                     }
 
                     val plan = FokkAiEngine.planVisualInterleaving(
                         markdown = cleanAnswerText,
                         wantMiddleVisual = middleCandidate != null,
-                        wantBottomVisual = bottomCandidate != null
+                        wantBottomVisual = bottomCandidate != null,
+                        preferBottomWhenSingle = (middleCandidate == null && bottomCandidate != null)
                     )
 
                     if (plan.showMiddleVisual && plan.bottomMarkdown.isNotBlank()) {
@@ -20765,6 +20806,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         splitBotMarkdown = plan.bottomMarkdown
                         attachExclusiveSlot(middleVisualSlot, middleCandidate)
                         attachExclusiveSlot(bottomVisualSlot, if (plan.showBottomVisual) bottomCandidate else null)
+                    } else if (plan.showBottomVisual && plan.bottomMarkdown.isBlank()) {
+                        splitTopMarkdown = null
+                        splitBotMarkdown = null
+                        attachExclusiveSlot(middleVisualSlot, null)
+                        attachExclusiveSlot(bottomVisualSlot, bottomCandidate)
                     } else if (plan.showMiddleVisual) {
                         splitTopMarkdown = null
                         splitBotMarkdown = null
@@ -20817,8 +20863,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             val sourceDomain: String,
                             val targetUrl: String
                         )
+                        val isListEntityStripPreferred = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+\*\*[^*\n]{2,68}\*\*""").findAll(cleanAnswerText).count() >= 2 &&
+                            isExplicitVisualStripQuery && !isNonVisualOrUnverifiedQuery
+                        val articleImgTargets = if (isListEntityStripPreferred) emptyList() else imgCandidates
                         val loadedCards = coroutineScope {
-                            imgCandidates.map { src ->
+                            articleImgTargets.map { src ->
                                 async {
                                     runCatching {
                                         if (!chatSession.shownImageUrls.add(src.url)) return@async null
@@ -20988,10 +21037,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                         .trim()
                                 }
                                 // Extract ONLY proper-noun / capitalized emphasis spans (never common lowercase phrases like "romantic duet")
-                                val markedNames = Regex("""(?:\*\*([^*\n]{3,42}?)\*\*|\*([^*\n]{3,42}?)\*)""")
-                                    .findAll(cleanAnswerText.take(500))
+                                val markedNames = Regex("""(?:\*\*([^*\n]{3,52}?)\*\*|\*([^*\n]{3,52}?)\*)""")
+                                    .findAll(cleanAnswerText.take(1800))
                                     .mapNotNull { m ->
                                         val cand = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
+                                            .replace(Regex("""\s*\(\d{4}(?:[–-]\d{4})?\)\s*$"""), "").trim()
                                         val candLow = cand.lowercase(Locale.ROOT)
                                         val firstAlpha = cand.firstOrNull { it.isLetterOrDigit() }
                                         val startsProper = firstAlpha != null && (firstAlpha.isUpperCase() || firstAlpha.isDigit())
@@ -21144,15 +21194,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                     return@withContext
                                 }
 
-                                // 1. Visually deduplicate verified photo cards via perceptual aHash
+                                // 1. Visually deduplicate verified photo cards via perceptual aHash + entity label dedup
                                 val seenStripHashes = mutableListOf<Long>()
                                 val seenStripVisuals = HashSet<String>()
+                                val seenStripLabels = HashSet<String>()
                                 val uniqueVisualCards = loadedCards.filter { item ->
+                                    val labelKey = item.pillLabel.lowercase(Locale.ROOT)
+                                        .replace(Regex("""^(?:the|a|an)\s+"""), "")
+                                        .replace(Regex("""[^a-z0-9]+"""), "")
+                                    if (labelKey.length >= 4 && !seenStripLabels.add(labelKey)) return@filter false
                                     val bmp = item.bmp
                                     val bmpSig = "${bmp.width}x${bmp.height}_${bmp.getPixel(bmp.width / 2, bmp.height / 2)}_${bmp.getPixel(bmp.width / 3, bmp.height / 3)}"
                                     if (!seenStripVisuals.add(bmpSig)) return@filter false
                                     val aHash = computeBitmapAHash(bmp)
-                                    if (aHash != 0L && seenStripHashes.any { prev -> java.lang.Long.bitCount(aHash xor prev) <= 10 }) return@filter false
+                                    if (aHash != 0L && seenStripHashes.any { prev -> java.lang.Long.bitCount(aHash xor prev) <= 15 }) return@filter false
                                     if (aHash != 0L) seenStripHashes.add(aHash)
                                     true
                                 }
@@ -22124,6 +22179,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (displayRows.isEmpty()) {
                         hasMediaRowsReady = false
                         shouldHideCollageStrip = false
+                        isComparisonStripActive = false
                         mediaRowsContainer.removeAllViews()
                         mediaRowsContainer.visibility = View.GONE
                         rebalanceVisualSlots()
@@ -22131,6 +22187,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     mediaRowsContainer.removeAllViews()
                     hasMediaRowsReady = true
+                    isComparisonStripActive = isComparisonCards
                     shouldHideCollageStrip = hideCollageIfCovered || isComparisonCards
 
                     fun openMediaLink(url: String) {
@@ -22255,7 +22312,167 @@ open class MediaHubActivity : AppCompatActivity() {
                             compRow.addView(inner)
                         }
                         mediaRowsContainer.addView(compRow)
+                        rebalanceVisualSlots()
                         return
+                    }
+
+                    val screenW = resources.displayMetrics.widthPixels
+
+                    fun stripCardMarkup(raw: String): String = raw
+                        .replace(Regex("""\[\d+]"""), "")
+                        .replace(Regex("""[*_`#>]"""), "")
+                        .replace(Regex("""(?m)^\s*(?:[-–—•▸‣]+|\d+[.)])\s*"""), "")
+                        .replace(Regex("""\s{2,}"""), " ")
+                        .trim()
+
+                    fun openStreamPlatformSearch(itemTitle: String, yearTag: String, platform: String) {
+                        val q = listOf(itemTitle, yearTag, "watch on", platform).filter { it.isNotBlank() }.joinToString(" ")
+                        openMediaLink(currentSearchEngine.searchUrl + Uri.encode(q))
+                    }
+
+                    fun buildOpenDetailOpener(item: MediaRowItem): () -> Unit = {
+                        val bmp = item.bmp
+                        val dom = runCatching { Uri.parse(item.openUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("")
+                        val contextualAskPrompt = when {
+                            modalKind == "music" || item.previewUrl.isNotBlank() ->
+                                "Tell me about ${item.title}${if (item.metaLine.isNotBlank()) " by ${item.metaLine}" else ""} and suggest similar tracks"
+                            modalKind == "news" || modalKind == "social" || modalKind == "web" ->
+                                "Summarize the key takeaways, credibility, and context behind: ${item.title}"
+                            modalKind == "video" ->
+                                "What are the key takeaways and context of the video \"${item.title}\"?"
+                            else ->
+                                "Give full cast, ratings, and streaming details for ${item.title}"
+                        }
+                        if (bmp != null || item.premise.isNotBlank()) {
+                            val detailModal = android.app.Dialog(this@MediaHubActivity)
+                            detailModal.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                            val dCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                radius = 20 * density
+                                cardElevation = 10 * density
+                                setCardBackgroundColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0C1220"))
+                            }
+                            val dCol = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding((18 * density).toInt(), (18 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
+                            }
+                            val topSplit = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                            }
+                            if (bmp != null) {
+                                val pWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                    radius = 12 * density
+                                    cardElevation = 0f
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ((if (isSquareArt) 96 else if (modalKind in setOf("video", "news", "social", "web")) 118 else 90) * density).toInt(),
+                                        ((if (isSquareArt) 96 else if (modalKind in setOf("video", "news", "social", "web")) 82 else 130) * density).toInt()
+                                    ).apply { marginEnd = (14 * density).toInt() }
+                                }
+                                pWrap.addView(ImageView(this@MediaHubActivity).apply {
+                                    setImageBitmap(bmp)
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                })
+                                topSplit.addView(pWrap)
+                            }
+                            val infoSide = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            infoSide.addView(TextView(this@MediaHubActivity).apply {
+                                text = stripCardMarkup(item.title)
+                                textSize = 16.5f
+                                typeface = orynTypeface(bold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF"))
+                            })
+                            val combinedMeta = listOf(stripOrynRatingMeta(item.subtitle), stripOrynRatingMeta(item.metaLine))
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .joinToString(" · ")
+                            if (combinedMeta.isNotBlank()) {
+                                infoSide.addView(TextView(this@MediaHubActivity).apply {
+                                    text = stripCardMarkup(combinedMeta)
+                                    textSize = 12.2f
+                                    typeface = orynTypeface(medium = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                                    setPadding(0, (4 * density).toInt(), 0, 0)
+                                })
+                            }
+                            val modalChips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
+                            buildOrynChipRow(modalChips, isLight) { plat ->
+                                detailModal.dismiss()
+                                openStreamPlatformSearch(stripCardMarkup(item.title), item.yearTag, plat)
+                            }?.let { chipRow ->
+                                chipRow.setPadding(0, (7 * density).toInt(), 0, 0)
+                                infoSide.addView(chipRow)
+                            }
+                            val cleanModalPremise = stripCardMarkup(stripOrynRatingMeta(item.premise))
+                            if (cleanModalPremise.isNotBlank()) {
+                                infoSide.addView(TextView(this@MediaHubActivity).apply {
+                                    text = cleanModalPremise
+                                    textSize = 13.4f
+                                    typeface = orynTypeface()
+                                    setLineSpacing(3.2f * density, 1.24f)
+                                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                                    maxLines = 4
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setPadding(0, (7 * density).toInt(), 0, 0)
+                                })
+                            }
+                            topSplit.addView(infoSide)
+                            dCol.addView(topSplit)
+
+                            val modalActions = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.END
+                                setPadding(0, (14 * density).toInt(), 0, 0)
+                            }
+                            modalActions.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Ask Oryn AI"
+                                textSize = 12.5f
+                                typeface = orynTypeface(bold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
+                                setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                                }
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener {
+                                    detailModal.dismiss()
+                                    askAiQuestionFunc?.invoke(contextualAskPrompt)
+                                }
+                            })
+                            modalActions.addView(TextView(this@MediaHubActivity).apply {
+                                text = "${dom.ifBlank { "Open" }} ↗"
+                                textSize = 12.5f
+                                typeface = orynTypeface(bold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                                setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161C28"))
+                                }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                    marginStart = (8 * density).toInt()
+                                }
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener {
+                                    detailModal.dismiss()
+                                    openMediaLink(item.openUrl)
+                                }
+                            })
+                            dCol.addView(modalActions)
+                            dCard.addView(dCol)
+                            detailModal.setContentView(dCard)
+                            detailModal.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+                            detailModal.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+                            detailModal.show()
+                        } else {
+                            openMediaLink(item.openUrl)
+                        }
                     }
 
                     val isSingleHero = displayRows.size == 1 && (modalKind == "media" || modalKind == "movie")
@@ -22267,450 +22484,513 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (2 * density).toInt()
-                                bottomMargin = (8 * density).toInt()
+                                topMargin = (6 * density).toInt()
+                                bottomMargin = (10 * density).toInt()
                             }
                         }
                         stageHeader.addView(TextView(this@MediaHubActivity).apply {
                             text = stageTitle
-                            textSize = 12f
-                            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                            textSize = 13.5f
+                            typeface = orynTypeface(bold = true)
+                            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         })
                         mediaRowsContainer.addView(stageHeader)
                     }
 
-                    val targetRowHolder: LinearLayout = if (isSingleHero) {
-                        mediaRowsContainer
-                    } else {
-                        val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                            isHorizontalScrollBarEnabled = false
-                            overScrollMode = View.OVER_SCROLL_NEVER
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            )
-                        }.also { attachHorizontalTouchGuard(it) }
-                        val hRow = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                        }
-                        hScroll.addView(hRow)
-                        mediaRowsContainer.addView(hScroll)
-                        hRow
-                    }
-
-                    val screenW = resources.displayMetrics.widthPixels
-                    val multiCardWidth = minOf((238 * density).toInt(), (screenW * 0.72f).toInt()).coerceAtLeast((196 * density).toInt())
-
-                    displayRows.forEachIndexed { idx, item ->
-                        val openSpotlightDetail = {
-                            val bmp = item.bmp
-                            val dom = runCatching { Uri.parse(item.openUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("")
-                            val contextualAskPrompt = when {
-                                modalKind == "music" || item.previewUrl.isNotBlank() ->
-                                    "Tell me about ${item.title}${if (item.metaLine.isNotBlank()) " by ${item.metaLine}" else ""} and suggest similar tracks"
-                                modalKind == "news" || modalKind == "social" || modalKind == "web" ->
-                                    "Summarize the key takeaways, credibility, and context behind: ${item.title}"
-                                modalKind == "video" ->
-                                    "What are the key takeaways and context of the video \"${item.title}\"?"
-                                else ->
-                                    "Give full cast, reception, and streaming details for ${item.title}"
-                            }
-                            if (bmp != null || item.premise.isNotBlank()) {
-                                val detailModal = android.app.Dialog(this@MediaHubActivity)
-                                detailModal.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-                                val dCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                    radius = 18 * density
-                                    cardElevation = 10 * density
-                                    setCardBackgroundColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0E1525"))
-                                }
-                                val dCol = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.VERTICAL
-                                    setPadding((16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt(), (16 * density).toInt())
-                                }
-                                val topSplit = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.CENTER_VERTICAL
-                                }
-                                if (bmp != null) {
-                                    val pWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                        radius = 12 * density
-                                        cardElevation = 0f
-                                        layoutParams = LinearLayout.LayoutParams(
-                                            ((if (isSquareArt) 98 else if (modalKind in setOf("video", "news", "social", "web")) 118 else 92) * density).toInt(),
-                                            ((if (isSquareArt) 98 else if (modalKind in setOf("video", "news", "social", "web")) 82 else 132) * density).toInt()
-                                        ).apply { marginEnd = (14 * density).toInt() }
-                                    }
-                                    pWrap.addView(ImageView(this@MediaHubActivity).apply {
-                                        setImageBitmap(bmp)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                    })
-                                    topSplit.addView(pWrap)
-                                }
-                                val infoSide = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.VERTICAL
-                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                }
-                                infoSide.addView(TextView(this@MediaHubActivity).apply {
-                                    text = item.title
-                                    textSize = 16f
-                                    setTypeface(null, Typeface.BOLD)
-                                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF"))
-                                })
-                                val combinedMeta = listOf(item.subtitle, item.metaLine)
-                                    .filter { it.isNotBlank() }
-                                    .distinct()
-                                    .joinToString(" · ")
-                                if (combinedMeta.isNotBlank()) {
-                                    infoSide.addView(TextView(this@MediaHubActivity).apply {
-                                        text = combinedMeta
-                                        textSize = 12f
-                                        setTypeface(null, Typeface.BOLD)
-                                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                                        setPadding(0, (4 * density).toInt(), 0, 0)
-                                    })
-                                }
-                                if (item.premise.isNotBlank()) {
-                                    infoSide.addView(TextView(this@MediaHubActivity).apply {
-                                        text = item.premise
-                                        textSize = 12.8f
-                                        setLineSpacing(3 * density, 1.08f)
-                                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
-                                        maxLines = 4
-                                        ellipsize = TextUtils.TruncateAt.END
-                                        setPadding(0, (6 * density).toInt(), 0, 0)
-                                    })
-                                }
-                                topSplit.addView(infoSide)
-                                dCol.addView(topSplit)
-
-                                val modalActions = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.END
-                                    setPadding(0, (14 * density).toInt(), 0, 0)
-                                }
-                                modalActions.addView(TextView(this@MediaHubActivity).apply {
-                                    text = "Ask Oryn AI"
-                                    textSize = 12.5f
-                                    setTypeface(null, Typeface.BOLD)
-                                    setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
-                                    setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
-                                    background = android.graphics.drawable.GradientDrawable().apply {
-                                        cornerRadius = 999f
-                                        setColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                                    }
-                                    isClickable = true
-                                    isFocusable = true
-                                    setOnClickListener {
-                                        detailModal.dismiss()
-                                        askAiQuestionFunc?.invoke(contextualAskPrompt)
-                                    }
-                                })
-                                modalActions.addView(TextView(this@MediaHubActivity).apply {
-                                    text = "${dom.ifBlank { "Open" }} ↗"
-                                    textSize = 12.5f
-                                    setTypeface(null, Typeface.BOLD)
-                                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                                    setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
-                                    background = android.graphics.drawable.GradientDrawable().apply {
-                                        cornerRadius = 999f
-                                        setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161C28"))
-                                    }
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                        marginStart = (8 * density).toInt()
-                                    }
-                                    isClickable = true
-                                    isFocusable = true
-                                    setOnClickListener {
-                                        detailModal.dismiss()
-                                        openMediaLink(item.openUrl)
-                                    }
-                                })
-                                dCol.addView(modalActions)
-                                dCard.addView(dCol)
-                                detailModal.setContentView(dCard)
-                                detailModal.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-                                detailModal.window?.setLayout((resources.displayMetrics.widthPixels * 0.90f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
-                                detailModal.show()
-                            } else {
-                                openMediaLink(item.openUrl)
-                            }
-                        }
-
-                        val cardFrame = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = if (isSingleHero) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-                            gravity = if (isSingleHero) Gravity.CENTER_VERTICAL else Gravity.TOP
-                            setPadding(0, 0, 0, 0)
-                            clipToOutline = true
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 20 * density
-                                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#111A29"))
-                                setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#202A3C"))
-                            }
-                            layoutParams = if (isSingleHero) {
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    bottomMargin = (4 * density).toInt()
-                                }
-                            } else {
-                                LinearLayout.LayoutParams(multiCardWidth, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                                    marginEnd = (10 * density).toInt()
-                                }
-                            }
-                            isClickable = true
-                            isFocusable = true
-                            setOnClickListener { openSpotlightDetail() }
-                        }
-
-                        if (item.bmp != null) {
-                            val artW = when {
-                                isSquareArt -> if (isSingleHero) 114 else 104
-                                isSingleHero -> 108
-                                else -> 96
-                            }
-                            val posterHeightDp = when {
-                                isSquareArt -> 152f
-                                modalKind in setOf("video", "news", "social", "web") -> 124f
-                                else -> 164f
-                            }
-                            val posterCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
-                                layoutParams = if (isSingleHero) {
-                                    LinearLayout.LayoutParams((artW * density).toInt(), ViewGroup.LayoutParams.MATCH_PARENT)
-                                } else {
-                                    LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        (posterHeightDp * density).toInt()
-                                    )
-                                }
-                                isClickable = true
-                                isFocusable = true
-                                setOnClickListener { openImageOrLink(item) }
-                            }
-                            posterCard.addView(ImageView(this@MediaHubActivity).apply {
-                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                setImageBitmap(item.bmp)
-                            })
-                            cardFrame.addView(posterCard)
-                        }
-
-                        val detailsCol = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
-                            layoutParams = if (isSingleHero) {
-                                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            } else {
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                            }
-                        }
-
-                        val badgeRow = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply { bottomMargin = (5 * density).toInt() }
-                        }
-                        fun makeMediaChip(textLabel: String): TextView {
-                            return TextView(this@MediaHubActivity).apply {
-                                text = textLabel
-                                textSize = 10.5f
-                                setTypeface(null, Typeface.BOLD)
-                                setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                                maxLines = 1
-                                ellipsize = TextUtils.TruncateAt.END
-                                setPadding((7 * density).toInt(), (2.5f * density).toInt(), (7 * density).toInt(), (2.5f * density).toInt())
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 6 * density
-                                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161E2E"))
-                                }
-                                layoutParams = LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { marginEnd = (5 * density).toInt() }
-                            }
-                        }
-                        if (!isSingleHero) {
-                            badgeRow.addView(makeMediaChip("#${idx + 1}"))
-                        }
+                    fun extractMetaSubline(item: MediaRowItem): String {
                         val metaParts = item.subtitle.split(" · ").map { it.trim() }.filter { it.isNotBlank() }
                         val rawNonYearMeta = metaParts.firstOrNull { !it.equals(item.yearTag, true) }.orEmpty()
                             .replace(Regex("""^\d{4}(?:[–-](?:\d{4}|present))?\s+""", RegexOption.IGNORE_CASE), "")
                             .replace(Regex("""^(?:American|British|Indian|South Korean|Japanese)\s+""", RegexOption.IGNORE_CASE), "")
                         val wikiDirectorMatch = Regex("""(?i)\b(?:film|movie|series|show)\s+by\s+([A-Z][A-Za-z.\s'-]{2,28})$""").find(rawNonYearMeta)
-                        val cleanChipGenre = rawNonYearMeta
+                        val cleanGenre = rawNonYearMeta
                             .replace(Regex("""(?i)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "")
                             .replaceFirstChar { it.uppercase() }
                             .trim()
-                        val chipText = when {
-                            item.yearTag.isNotBlank() && cleanChipGenre.isNotBlank() -> "${item.yearTag} · $cleanChipGenre"
-                            cleanChipGenre.isNotBlank() -> cleanChipGenre
-                            item.yearTag.isNotBlank() -> item.yearTag
-                            modalKind == "news" -> "News"
-                            modalKind == "social" -> "Context"
-                            modalKind == "video" -> "Video"
-                            modalKind == "web" -> "Web"
-                            isSongListQuery -> "Track"
-                            isSeriesHintQuery -> "Series"
-                            else -> "Featured"
-                        }
-                        badgeRow.addView(makeMediaChip(chipText.take(26)))
-                        detailsCol.addView(badgeRow)
-
-                        fun stripCardMarkup(raw: String): String = raw
-                            .replace(Regex("""\[\d+]"""), "")
-                            .replace(Regex("""[*_`#>]"""), "")
-                            .replace(Regex("""(?m)^\s*(?:[-–—•▸‣]+|\d+[.)])\s*"""), "")
-                            .replace(Regex("""\s{2,}"""), " ")
-                            .trim()
-                        val cleanCardTitle = stripCardMarkup(item.title)
-                        detailsCol.addView(TextView(this@MediaHubActivity).apply {
-                            text = cleanCardTitle
-                            textSize = if (isSingleHero) 16f else 14.5f
-                            setTypeface(null, Typeface.BOLD)
-                            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF"))
-                            maxLines = 2
-                            ellipsize = TextUtils.TruncateAt.END
-                            setLineSpacing(2 * density, 1.04f)
-                        })
-
-                        val cardInfoChips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
-                        buildOrynChipRow(cardInfoChips, isLight)?.let { chipRow ->
-                            chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
-                            detailsCol.addView(chipRow)
-                        }
                         val metaLineClean = stripCardMarkup(stripOrynRatingMeta(item.metaLine))
-                        val fallbackMetaParts = metaParts.map { stripOrynRatingMeta(it) }.filter { it.isNotBlank() }
                         val dirFromPremise = Regex("""(?:\bDir\.|directed\s+by)\s+([A-Z][\p{L}'’ .\-]+?)(?=\s*(?:·|—|–|,|\.\s|$))""", RegexOption.IGNORE_CASE)
                             .find(item.premise)?.groupValues?.get(1)?.trim()?.let { "Dir. $it" }.orEmpty()
-                        var creatorOrMeta = metaLineClean.ifBlank {
+                        val creator = metaLineClean.ifBlank {
                             wikiDirectorMatch?.groupValues?.get(1)?.trim()?.let { "Dir. $it" }
-                                ?: dirFromPremise.ifBlank { if (fallbackMetaParts.size > 1) fallbackMetaParts.drop(1).joinToString(" · ") else "" }
+                                ?: dirFromPremise
                         }
-                        val creatorWords = creatorOrMeta.split(Regex("""\s+""")).filter { it.isNotBlank() }
-                        if (creatorOrMeta.isBlank() || (creatorWords.size == 1 && creatorOrMeta.length <= 12)) {
-                            creatorOrMeta = Regex("""(?i)directed\s+by\s+([A-Z][\p{L}'’.\-]+(?:\s+[A-Z][\p{L}'’.\-]+){0,2})""")
-                                .find("${item.premise} ${item.subtitle}")
-                                ?.groupValues?.get(1)?.trim()
-                                ?.let { "Dir. $it" }
-                                .orEmpty()
-                        }
-                        if (creatorOrMeta.isNotBlank()) {
-                            detailsCol.addView(TextView(this@MediaHubActivity).apply {
-                                text = stripCardMarkup(creatorOrMeta)
-                                textSize = 11.5f
-                                setTypeface(null, Typeface.BOLD)
-                                setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
-                                maxLines = 1
-                                ellipsize = TextUtils.TruncateAt.END
-                                setPadding(0, (3 * density).toInt(), 0, 0)
-                            })
-                        }
+                        return listOf(item.yearTag, cleanGenre, creator)
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                            .take(3)
+                            .joinToString(" · ")
+                    }
 
-                        val premiseCopy = stripCardMarkup(stripOrynRatingMeta(item.premise)).ifBlank {
-                            item.subtitle.ifBlank { "Tap for details & verified source" }
-                        }
-                        detailsCol.addView(TextView(this@MediaHubActivity).apply {
-                            text = stripCardMarkup(premiseCopy)
-                            textSize = if (isSingleHero) 12.8f else 12f
-                            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                            maxLines = 3
-                            ellipsize = TextUtils.TruncateAt.END
-                            setLineSpacing(2.5f * density, 1.06f)
-                            setPadding(0, (4 * density).toInt(), 0, 0)
-                        })
+                    val hairlineCol = Color.parseColor(if (isLight) "#E2E8F0" else "#172033")
+                    val titleColNow = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+                    val subColNow = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
 
-                        if (!isSingleHero) {
-                            detailsCol.addView(View(this@MediaHubActivity).apply {
-                                layoutParams = LinearLayout.LayoutParams(1, 0, 1f)
-                            })
-                        }
-                        val footerBar = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply { topMargin = (7 * density).toInt() }
-                        }
-                        if (item.previewUrl.isNotBlank()) {
-                            val playPill = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                setPadding((9 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 999f
-                                    setColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                                }
-                                layoutParams = LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { marginEnd = (8 * density).toInt() }
-                            }
-                            val playIcon = ImageView(this@MediaHubActivity).apply {
-                                setImageResource(android.R.drawable.ic_media_play)
-                                imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
-                                layoutParams = LinearLayout.LayoutParams((13 * density).toInt(), (13 * density).toInt()).apply {
-                                    marginEnd = (4 * density).toInt()
-                                }
-                            }
-                            val playLabel = TextView(this@MediaHubActivity).apply {
-                                text = "Preview"
-                                textSize = 10.5f
-                                setTypeface(null, Typeface.BOLD)
-                                setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#090D14"))
-                            }
-                            playPill.addView(playIcon)
-                            playPill.addView(playLabel)
-                            playPill.setOnClickListener {
-                                if (activeInlinePlayUrl == item.previewUrl && activeInlineMediaPlayer != null) {
-                                    stopInlineMediaPlayback()
-                                    playIcon.setImageResource(android.R.drawable.ic_media_play)
-                                } else {
-                                    stopInlineMediaPlayback()
-                                    activeInlinePlayUrl = item.previewUrl
-                                    activeInlinePlayBtn = playIcon
-                                    playIcon.setImageResource(android.R.drawable.ic_media_pause)
-                                    miniAudioTitle?.text = item.title
-                                    miniAudioSub?.text = item.subtitle.ifBlank { "Playing preview" }
-                                    if (item.bmp != null) miniAudioThumb?.setImageBitmap(item.bmp) else miniAudioThumb?.setImageResource(R.drawable.ic_search)
-                                    miniAudioBar?.visibility = View.VISIBLE
-                                    runCatching {
-                                        val mp = android.media.MediaPlayer().apply {
-                                            setAudioAttributes(
-                                                android.media.AudioAttributes.Builder()
-                                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                                                    .build()
-                                            )
-                                            setDataSource(item.previewUrl)
-                                            setOnPreparedListener { it.start() }
-                                            setOnCompletionListener { stopInlineMediaPlayback() }
-                                            setOnErrorListener { _, _, _ -> stopInlineMediaPlayback(); true }
-                                            prepareAsync()
+                    when {
+                        // LAYOUT A: Cinema / TV Showcase (Wide Banner Spotlight + Open Editorial Movie Rows with Real Rating & Streaming Logos)
+                        modalKind == "movie" -> {
+                            displayRows.forEachIndexed { idx, item ->
+                                val cleanTitle = stripCardMarkup(item.title)
+                                val subline = extractMetaSubline(item)
+                                val chips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
+                                val cleanPremise = stripCardMarkup(stripOrynRatingMeta(item.premise)).ifBlank { item.subtitle }
+                                val openDetail = buildOpenDetailOpener(item)
+
+                                val isLandscapeHero = idx == 0 && item.bmp != null && item.bmp.width >= (item.bmp.height * 1.15f)
+                                if (isLandscapeHero) {
+                                    // Featured #1 Widescreen Cinema Banner (true landscape artwork)
+                                    val bannerFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                        clipToOutline = true
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 18 * density
+                                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0F172A"))
                                         }
-                                        activeInlineMediaPlayer = mp
-                                    }.onFailure { stopInlineMediaPlayback() }
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            (184 * density).toInt()
+                                        ).apply { bottomMargin = (10 * density).toInt() }
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener { openDetail() }
+                                    }
+                                    bannerFrame.addView(ImageView(this@MediaHubActivity).apply {
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setImageBitmap(item.bmp)
+                                    })
+                                    bannerFrame.addView(View(this@MediaHubActivity).apply {
+                                        background = android.graphics.drawable.GradientDrawable(
+                                            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                                            intArrayOf(Color.parseColor("#1406080D"), Color.parseColor("#E606080D"))
+                                        )
+                                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            (115 * density).toInt(),
+                                            Gravity.BOTTOM
+                                        )
+                                    })
+                                    val bannerOverlay = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                                        layoutParams = android.widget.FrameLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                                            Gravity.BOTTOM
+                                        )
+                                    }
+                                    bannerOverlay.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "#1 · ${subline.ifBlank { "Spotlight" }}"
+                                        textSize = 11f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(Color.parseColor("#CBD5E1"))
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
+                                    })
+                                    bannerOverlay.addView(TextView(this@MediaHubActivity).apply {
+                                        text = cleanTitle
+                                        textSize = 17f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(Color.WHITE)
+                                        maxLines = 2
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        setPadding(0, (2 * density).toInt(), 0, 0)
+                                    })
+                                    bannerFrame.addView(bannerOverlay)
+                                    mediaRowsContainer.addView(bannerFrame)
+
+                                    buildOrynChipRow(chips, isLight) { plat ->
+                                        openStreamPlatformSearch(cleanTitle, item.yearTag, plat)
+                                    }?.let { chipRow ->
+                                        chipRow.setPadding(0, 0, 0, (4 * density).toInt())
+                                        mediaRowsContainer.addView(chipRow)
+                                    }
+                                    if (cleanPremise.isNotBlank()) {
+                                        mediaRowsContainer.addView(TextView(this@MediaHubActivity).apply {
+                                            text = cleanPremise
+                                            textSize = 13.4f
+                                            typeface = orynTypeface()
+                                            setTextColor(subColNow)
+                                            setLineSpacing(3.0f * density, 1.24f)
+                                            maxLines = 3
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            layoutParams = LinearLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                ViewGroup.LayoutParams.WRAP_CONTENT
+                                            ).apply { bottomMargin = (10 * density).toInt() }
+                                        })
+                                    }
+                                } else {
+                                    // Open Editorial Movie Rows (larger portrait spotlight for #1, crisp rows for #2..N)
+                                    val isTopPortrait = idx == 0
+                                    if (idx > 0) {
+                                        mediaRowsContainer.addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                                                topMargin = (4 * density).toInt()
+                                                bottomMargin = (10 * density).toInt()
+                                            }
+                                            setBackgroundColor(hairlineCol)
+                                        })
+                                    }
+                                    val row = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.TOP
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        ).apply { bottomMargin = ((if (isTopPortrait) 12 else 8) * density).toInt() }
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener { openDetail() }
+                                    }
+                                    if (item.bmp != null) {
+                                        val pW = if (isTopPortrait) 96 else 72
+                                        val pH = if (isTopPortrait) 138 else 104
+                                        val posterThumb = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                            clipToOutline = true
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                cornerRadius = (if (isTopPortrait) 14 else 11) * density
+                                                setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                                            }
+                                            layoutParams = LinearLayout.LayoutParams((pW * density).toInt(), (pH * density).toInt()).apply {
+                                                marginEnd = (12 * density).toInt()
+                                            }
+                                        }
+                                        posterThumb.addView(ImageView(this@MediaHubActivity).apply {
+                                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            setImageBitmap(item.bmp)
+                                        })
+                                        row.addView(posterThumb)
+                                    }
+                                    val infoCol = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                    }
+                                    infoCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = if (isTopPortrait) "#1 · $cleanTitle" else cleanTitle
+                                        textSize = if (isTopPortrait) 16.4f else 15.2f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(titleColNow)
+                                        maxLines = 2
+                                        ellipsize = TextUtils.TruncateAt.END
+                                    })
+                                    if (subline.isNotBlank()) {
+                                        infoCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = subline
+                                            textSize = 12f
+                                            typeface = orynTypeface(medium = true)
+                                            setTextColor(subColNow)
+                                            maxLines = 1
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, (2 * density).toInt(), 0, 0)
+                                        })
+                                    }
+                                    buildOrynChipRow(chips, isLight) { plat ->
+                                        openStreamPlatformSearch(cleanTitle, item.yearTag, plat)
+                                    }?.let { chipRow ->
+                                        chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
+                                        infoCol.addView(chipRow)
+                                    }
+                                    if (cleanPremise.isNotBlank()) {
+                                        infoCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = cleanPremise
+                                            textSize = 13f
+                                            typeface = orynTypeface()
+                                            setTextColor(subColNow)
+                                            setLineSpacing(2.6f * density, 1.22f)
+                                            maxLines = if (isTopPortrait) 3 else 2
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, (4 * density).toInt(), 0, 0)
+                                        })
+                                    }
+                                    row.addView(infoCol)
+                                    mediaRowsContainer.addView(row)
                                 }
                             }
-                            footerBar.addView(playPill)
                         }
-                        footerBar.addView(View(this@MediaHubActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-                        })
-                        footerBar.addView(TextView(this@MediaHubActivity).apply {
-                            text = if (modalKind == "music" || modalKind == "video") "Open ↗" else "Read ↗"
-                            textSize = 11f
-                            setTypeface(null, Typeface.BOLD)
-                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        })
-                        detailsCol.addView(footerBar)
 
-                        cardFrame.addView(detailsCol)
-                        targetRowHolder.addView(cardFrame)
+                        // LAYOUT B: Open Music Track Rows (Square Artwork + Preview Play Pill + Real Org Link)
+                        modalKind == "music" -> {
+                            displayRows.forEachIndexed { idx, item ->
+                                if (idx > 0) {
+                                    mediaRowsContainer.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                                            topMargin = (2 * density).toInt()
+                                            bottomMargin = (8 * density).toInt()
+                                        }
+                                        setBackgroundColor(hairlineCol)
+                                    })
+                                }
+                                val cleanTitle = stripCardMarkup(item.title)
+                                val openDetail = buildOpenDetailOpener(item)
+                                val row = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = (6 * density).toInt() }
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openDetail() }
+                                }
+                                if (item.bmp != null) {
+                                    val artFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                        clipToOutline = true
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 10 * density
+                                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams((54 * density).toInt(), (54 * density).toInt()).apply {
+                                            marginEnd = (12 * density).toInt()
+                                        }
+                                    }
+                                    artFrame.addView(ImageView(this@MediaHubActivity).apply {
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setImageBitmap(item.bmp)
+                                    })
+                                    row.addView(artFrame)
+                                }
+                                val tCol = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                }
+                                tCol.addView(TextView(this@MediaHubActivity).apply {
+                                    text = cleanTitle
+                                    textSize = 14.6f
+                                    typeface = orynTypeface(bold = true)
+                                    setTextColor(titleColNow)
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                })
+                                val trackSub = stripCardMarkup(item.subtitle.ifBlank { item.metaLine })
+                                if (trackSub.isNotBlank()) {
+                                    tCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = trackSub
+                                        textSize = 12.2f
+                                        typeface = orynTypeface()
+                                        setTextColor(subColNow)
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
+                                        setPadding(0, (2 * density).toInt(), 0, 0)
+                                    })
+                                }
+                                row.addView(tCol)
+                                if (item.previewUrl.isNotBlank()) {
+                                    val playIcon = ImageView(this@MediaHubActivity).apply {
+                                        setImageResource(android.R.drawable.ic_media_play)
+                                        imageTintList = ColorStateList.valueOf(titleColNow)
+                                        setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121A2A"))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt()).apply {
+                                            marginStart = (8 * density).toInt()
+                                        }
+                                        setOnClickListener {
+                                            if (activeInlinePlayUrl == item.previewUrl && activeInlineMediaPlayer != null) {
+                                                stopInlineMediaPlayback()
+                                                setImageResource(android.R.drawable.ic_media_play)
+                                            } else {
+                                                stopInlineMediaPlayback()
+                                                activeInlinePlayUrl = item.previewUrl
+                                                activeInlinePlayBtn = this
+                                                setImageResource(android.R.drawable.ic_media_pause)
+                                                miniAudioTitle?.text = item.title
+                                                miniAudioSub?.text = item.subtitle.ifBlank { "Playing preview" }
+                                                if (item.bmp != null) miniAudioThumb?.setImageBitmap(item.bmp) else miniAudioThumb?.setImageResource(R.drawable.ic_search)
+                                                miniAudioBar?.visibility = View.VISIBLE
+                                                runCatching {
+                                                    val mp = android.media.MediaPlayer().apply {
+                                                        setAudioAttributes(
+                                                            android.media.AudioAttributes.Builder()
+                                                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                                .build()
+                                                        )
+                                                        setDataSource(item.previewUrl)
+                                                        setOnPreparedListener { it.start() }
+                                                        setOnCompletionListener { stopInlineMediaPlayback() }
+                                                        setOnErrorListener { _, _, _ -> stopInlineMediaPlayback(); true }
+                                                        prepareAsync()
+                                                    }
+                                                    activeInlineMediaPlayer = mp
+                                                }.onFailure { stopInlineMediaPlayback() }
+                                            }
+                                        }
+                                    }
+                                    row.addView(playIcon)
+                                } else {
+                                    val dom = runCatching { Uri.parse(item.openUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("")
+                                    createOrgLogoView(dom.ifBlank { "youtube.com" }, sizeDp = 18, marginEndDp = 2)?.let {
+                                        row.addView(it)
+                                    }
+                                }
+                                mediaRowsContainer.addView(row)
+                            }
+                        }
+
+                        // LAYOUT C: Open Editorial News / Web / Social Briefing Rows (Real Publisher Logo + Compact Thumbnail)
+                        modalKind in setOf("news", "social", "web", "video") -> {
+                            displayRows.forEachIndexed { idx, item ->
+                                if (idx > 0) {
+                                    mediaRowsContainer.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                                            topMargin = (2 * density).toInt()
+                                            bottomMargin = (10 * density).toInt()
+                                        }
+                                        setBackgroundColor(hairlineCol)
+                                    })
+                                }
+                                val openDetail = buildOpenDetailOpener(item)
+                                val dom = item.metaLine.ifBlank {
+                                    runCatching { Uri.parse(item.openUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("")
+                                }
+                                val row = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.TOP
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = (8 * density).toInt() }
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openDetail() }
+                                }
+                                val textCol = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                }
+                                val orgHeader = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                }
+                                createOrgLogoView(dom, sizeDp = 14, marginEndDp = 6)?.let { orgHeader.addView(it) }
+                                orgHeader.addView(TextView(this@MediaHubActivity).apply {
+                                    text = item.subtitle.ifBlank { dom }
+                                    textSize = 11.2f
+                                    typeface = orynTypeface(medium = true)
+                                    setTextColor(subColNow)
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                })
+                                textCol.addView(orgHeader)
+                                textCol.addView(TextView(this@MediaHubActivity).apply {
+                                    text = stripCardMarkup(item.title)
+                                    textSize = 14.4f
+                                    typeface = orynTypeface(bold = true)
+                                    setTextColor(titleColNow)
+                                    setLineSpacing(2.4f * density, 1.2f)
+                                    maxLines = 2
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setPadding(0, (3 * density).toInt(), 0, 0)
+                                })
+                                row.addView(textCol)
+                                if (item.bmp != null) {
+                                    val thumbBox = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                        clipToOutline = true
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 10 * density
+                                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams((78 * density).toInt(), (56 * density).toInt()).apply {
+                                            marginStart = (12 * density).toInt()
+                                        }
+                                    }
+                                    thumbBox.addView(ImageView(this@MediaHubActivity).apply {
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        setImageBitmap(item.bmp)
+                                    })
+                                    row.addView(thumbBox)
+                                }
+                                mediaRowsContainer.addView(row)
+                            }
+                        }
+
+                        // LAYOUT D: Open 2-Column Visual Grid (Books, Apps, Places, Products, General) — zero heavy card borders
+                        else -> {
+                            var gIdx = 0
+                            while (gIdx < displayRows.size) {
+                                val pairRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { bottomMargin = (14 * density).toInt() }
+                                }
+                                for (col in 0..1) {
+                                    val itemIdx = gIdx + col
+                                    if (itemIdx < displayRows.size) {
+                                        val item = displayRows[itemIdx]
+                                        val openDetail = buildOpenDetailOpener(item)
+                                        val cell = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                                if (col == 0 && itemIdx + 1 < displayRows.size) marginEnd = (10 * density).toInt()
+                                            }
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener { openDetail() }
+                                        }
+                                        if (item.bmp != null) {
+                                            val imgFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                                clipToOutline = true
+                                                background = android.graphics.drawable.GradientDrawable().apply {
+                                                    cornerRadius = 14 * density
+                                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                                                }
+                                                layoutParams = LinearLayout.LayoutParams(
+                                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                                    ((if (isSquareArt) 136 else 148) * density).toInt()
+                                                ).apply { bottomMargin = (7 * density).toInt() }
+                                            }
+                                            imgFrame.addView(ImageView(this@MediaHubActivity).apply {
+                                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                                scaleType = ImageView.ScaleType.CENTER_CROP
+                                                setImageBitmap(item.bmp)
+                                            })
+                                            cell.addView(imgFrame)
+                                        }
+                                        val cleanTitle = stripCardMarkup(item.title)
+                                        cell.addView(TextView(this@MediaHubActivity).apply {
+                                            text = cleanTitle
+                                            textSize = 14f
+                                            typeface = orynTypeface(bold = true)
+                                            setTextColor(titleColNow)
+                                            maxLines = 2
+                                            ellipsize = TextUtils.TruncateAt.END
+                                        })
+                                        val subline = extractMetaSubline(item)
+                                        if (subline.isNotBlank()) {
+                                            cell.addView(TextView(this@MediaHubActivity).apply {
+                                                text = subline
+                                                textSize = 11.5f
+                                                typeface = orynTypeface()
+                                                setTextColor(subColNow)
+                                                maxLines = 1
+                                                ellipsize = TextUtils.TruncateAt.END
+                                                setPadding(0, (2 * density).toInt(), 0, 0)
+                                            })
+                                        }
+                                        val chips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
+                                        buildOrynChipRow(chips, isLight)?.let { chipRow ->
+                                            chipRow.setPadding(0, (5 * density).toInt(), 0, 0)
+                                            cell.addView(chipRow)
+                                        }
+                                        pairRow.addView(cell)
+                                    } else {
+                                        pairRow.addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                                        })
+                                    }
+                                }
+                                mediaRowsContainer.addView(pairRow)
+                                gIdx += 2
+                            }
+                        }
                     }
                     rebalanceVisualSlots()
                 }
@@ -23017,7 +23297,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val itemTitle = if (inlineYear.isNotBlank() && !rawLead.contains("($inlineYear)")) {
                                     "$rawLead ($inlineYear)"
                                 } else rawLead
-                                val rawTail = m.groupValues[4].take(220)
+                                val rawTail = m.groupValues[4].take(360)
                                     .replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "")
                                     .replace(Regex("""\[(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+]""", RegexOption.IGNORE_CASE), "")
                                     .replace(Regex("""【[^】\n]{1,48}】"""), "")
@@ -23025,8 +23305,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     .trim()
                                     .trimEnd(',', ';')
                                 val dashSplit = rawTail.split(Regex("""\s+[—–]\s+"""), limit = 2)
-                                val lineMetaPart = if (dashSplit.size == 2 && dashSplit[0].length <= 68) dashSplit[0].trim() else ""
-                                val cleanPremisePart = (if (dashSplit.size == 2) dashSplit[1] else rawTail).trim().take(150)
+                                val lineMetaPart = if (dashSplit.size == 2 && dashSplit[0].length <= 120) dashSplit[0].trim() else ""
+                                val cleanPremisePart = (if (dashSplit.size == 2) dashSplit[1] else rawTail).trim().take(200)
                                 val tailCleanForArtist = rawTail.replace(Regex("""\([^)]*\)"""), "").trim()
                                 val featuredArtistMatch = Regex("""(?i)\b(?:with|feat\.?|ft\.?|by)\s+([A-Z][a-zA-Z0-9.'’& -]{1,34})""").find(tailCleanForArtist)
                                 val itemArtist = when {
@@ -23568,10 +23848,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 if (displayRows.isNotEmpty()) {
                                     val stageTitle = when {
-                                        isSongListQuery -> "You may like these · ${displayRows.size}"
+                                        isSongListQuery -> "Listen Next · ${displayRows.size}"
+                                        isMovieListQuery -> "Watch & Stream · ${displayRows.size}"
                                         isRankingOrTopQuery -> "Top Picks · ${displayRows.size}"
-                                        isMovieListQuery -> "You may like these · ${displayRows.size}"
-                                        else -> "Explore Next · ${displayRows.size}"
+                                        else -> "Explore Further · ${displayRows.size}"
                                     }
                                     val isSquareArt = isSongListQuery || isAppListQuery || isPodcastListQuery
                                     val modalType = when {
@@ -23596,7 +23876,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         isSquareArt = discKind == "music",
                                         isComparisonCards = false,
                                         modalKind = discKind,
-                                        hideCollageIfCovered = discKind in setOf("news", "social", "web")
+                                        hideCollageIfCovered = false
                                     )
                                 }
                             }
@@ -23776,9 +24056,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val sourceCard = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 13 * density
-                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#101827"))
-                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            cornerRadius = 12 * density
+                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
                         }
                         setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
@@ -23793,40 +24072,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
-                    val pillFavicon = ImageView(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((14 * density).toInt(), (14 * density).toInt()).apply {
-                            marginEnd = (6 * density).toInt()
-                        }
-                        setImageResource(R.drawable.ic_world)
-                        setColorFilter(Color.parseColor(if (isLight) "#475569" else "#64748B"))
-                    }
-                    if (pillDomain.isNotBlank()) {
-                        Thread {
-                            try {
-                                val fUrl = "https://www.google.com/s2/favicons?domain=${Uri.encode(pillDomain)}&sz=32"
-                                val conn = java.net.URL(fUrl).openConnection() as java.net.HttpURLConnection
-                                val bmp = try {
-                                    conn.connectTimeout = 3000
-                                    conn.readTimeout = 3000
-                                    conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                                } finally {
-                                    conn.disconnect()
-                                }
-                                if (bmp != null) runOnUiThread {
-                                    if (sheetDialog.isShowing) {
-                                        pillFavicon.clearColorFilter()
-                                        pillFavicon.setImageBitmap(bmp)
-                                    }
-                                }
-                            } catch (_: Exception) {}
-                        }.start()
-                    }
-                    metaRow.addView(pillFavicon)
+                    metaRow.addView(createEpochSourceLogoView(pillDomain, sizeDp = 15, marginEndDp = 6))
                     metaRow.addView(TextView(this@MediaHubActivity).apply {
                         text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
-                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
                         textSize = 11f
-                        setTypeface(null, Typeface.BOLD)
+                        typeface = orynTypeface(bold = true)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -23834,12 +24085,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     sourceCard.addView(metaRow)
                     sourceCard.addView(TextView(this@MediaHubActivity).apply {
                         text = s.title.ifBlank { pubLabel }
-                        setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
-                        textSize = 12f
-                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                        textSize = 12.2f
+                        typeface = orynTypeface(medium = true)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
-                        setLineSpacing(1.5f * density, 1.05f)
+                        setLineSpacing(2.0f * density, 1.15f)
                         setPadding(0, (5 * density).toInt(), 0, 0)
                     })
                     sourcesRow.addView(sourceCard)
@@ -26894,8 +27145,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val svc = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
             if (svc.length in 2..30) out.add(OrynInfoChip("Stream", svc, "#2563EB"))
         }
+        Regex("""\b(?:Letterboxd|LB)\s*[:\-·]?\s*(\d(?:\.\d)?)\s*(?:/\s*5)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            out.add(OrynInfoChip("Letterboxd", "${it.groupValues[1]}/5", "#00E054", "#111827"))
+        }
+        Regex("""\b(?:MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)\s*(?:/\s*10)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            out.add(OrynInfoChip("MAL", "${it.groupValues[1]}/10", "#2E51A2"))
+        }
         // Generic tokens for any domain: products, apps, places, restaurants, books, games, services.
-        if (out.none { it.label in setOf("IMDb", "RT", "MC") }) {
+        if (out.none { it.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL") }) {
             Regex("""\bRating\s*[:\-·]?\s*(\d(?:\.\d)?(?:\s*/\s*(?:5|10))?)""", RegexOption.IGNORE_CASE).find(clean)?.let {
                 out.add(OrynInfoChip("Rating", it.groupValues[1].replace(" ", ""), "#7C3AED"))
             }
@@ -26914,8 +27171,8 @@ open class MediaHubActivity : AppCompatActivity() {
     // Removes rating / streaming segments from a metadata line so cards do not show raw tokens twice.
     private fun stripOrynRatingMeta(raw: String): String {
         if (raw.isBlank()) return raw
-        val segRx = Regex("""^(?:IMDb|RT|Rotten\s+Tomatoes|Tomatometer|Metacritic|Metascore|MC|Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|Rating|Price|Where|Location|Located\s+in|Address)\b""", RegexOption.IGNORE_CASE)
-        val inlineRx = Regex("""\b(?:IMDb\s*[:\-]?\s*\d|RT\s*[:\-]?\s*\d|Rotten\s+Tomatoes\s*[:\-]?\s*\d|Metacritic\s*[:\-]?\s*\d)""", RegexOption.IGNORE_CASE)
+        val segRx = Regex("""^(?:IMDb|RT|Rotten\s+Tomatoes|Tomatometer|Metacritic|Metascore|MC|Letterboxd|MyAnimeList|MAL|Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|On\s+OTT|Rating|Price|Where|Location|Located\s+in|Address)\b""", RegexOption.IGNORE_CASE)
+        val inlineRx = Regex("""\b(?:IMDb\s*[:\-]?\s*\d|RT\s*[:\-]?\s*\d|Rotten\s+Tomatoes\s*[:\-]?\s*\d|Metacritic\s*[:\-]?\s*\d|Letterboxd\s*[:\-]?\s*\d|MAL\s*[:\-]?\s*\d)""", RegexOption.IGNORE_CASE)
         return raw.split("·", "|").map { it.trim() }
             .filter {
                 val bare = it.replace(Regex("""^\*\*|\*\*$"""), "").trim()
@@ -26924,48 +27181,145 @@ open class MediaHubActivity : AppCompatActivity() {
             .joinToString(" · ").trim()
     }
 
-    private fun buildOrynChipRow(chips: List<OrynInfoChip>, isLight: Boolean): LinearLayout? {
+    private fun buildOrynChipRow(
+        chips: List<OrynInfoChip>,
+        isLight: Boolean,
+        onStreamPlatformClick: ((String) -> Unit)? = null
+    ): LinearLayout? {
         if (chips.isEmpty()) return null
         val d = resources.displayMetrics.density
-        fun makeChip(chip: OrynInfoChip, topMarginDp: Int = 0): TextView {
-            val isStream = chip.label == "Stream"
-            return TextView(this).apply {
-                text = if (isStream) "\u25B6 ${chip.value}" else "${chip.label} ${chip.value}"
-                textSize = 10.2f
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(Color.parseColor(if (isStream) (if (isLight) "#1D4ED8" else "#93C5FD") else chip.fgHex))
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
+        val surfaceBg = Color.parseColor(if (isLight) "#F8FAFC" else "#0E1626")
+        val hairlineCol = Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9")
+        val subCol = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
+
+        fun makeOpenLogoChip(
+            orgName: String,
+            primaryText: String,
+            accentHex: String?,
+            onClick: (() -> Unit)? = null
+        ): LinearLayout {
+            return LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((7 * d).toInt(), (4 * d).toInt(), (9 * d).toInt(), (4 * d).toInt())
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 6 * d
-                    if (isStream) {
-                        setColor(Color.parseColor(if (isLight) "#E0EAFF" else "#16264A"))
-                        setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#2563EB"))
-                    } else {
-                        setColor(Color.parseColor(chip.bgHex))
-                    }
+                    cornerRadius = 999 * d
+                    setColor(surfaceBg)
+                    setStroke((1 * d).toInt().coerceAtLeast(1), hairlineCol)
                 }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = (5 * d).toInt()
-                    topMargin = (topMarginDp * d).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = (6 * d).toInt()
+                    bottomMargin = (4 * d).toInt()
+                }
+                createOrgLogoView(orgName, sizeDp = 13, marginEndDp = 5)?.let { addView(it) }
+                addView(TextView(this@MediaHubActivity).apply {
+                    text = primaryText
+                    textSize = 10.8f
+                    typeface = orynTypeface(bold = true)
+                    setTextColor(accentHex?.let { Color.parseColor(it) } ?: titleCol)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                if (onClick != null) {
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { onClick() }
                 }
             }
         }
+
         val wrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         val ratings = chips.filter { it.label != "Stream" }
         if (ratings.isNotEmpty()) {
-            val rRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            ratings.forEach { rRow.addView(makeChip(it)) }
-            wrap.addView(rRow)
+            val rScroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+            val rWrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            ratings.take(4).forEach { chip ->
+                val displayTxt = when (chip.label) {
+                    "IMDb", "RT", "MC" -> "${chip.label} ${chip.value}"
+                    "Rating" -> "★ ${chip.value}"
+                    "Price" -> chip.value
+                    "Where" -> chip.value
+                    else -> "${chip.label} ${chip.value}"
+                }
+                val accentText = when (chip.label) {
+                    "IMDb" -> if (isLight) "#B45309" else "#FBBF24"
+                    "RT" -> if (isLight) "#DC2626" else "#F87171"
+                    "MC" -> if (isLight) "#047857" else "#34D399"
+                    "Letterboxd" -> if (isLight) "#059669" else "#34D399"
+                    "MAL" -> if (isLight) "#1D4ED8" else "#60A5FA"
+                    "Price" -> if (isLight) "#059669" else "#34D399"
+                    else -> null
+                }
+                rWrap.addView(makeOpenLogoChip(chip.label, displayTxt, accentText))
+            }
+            rScroll.addView(rWrap)
+            wrap.addView(rScroll)
         }
         chips.firstOrNull { it.label == "Stream" }?.let { streamChip ->
-            val sRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            sRow.addView(makeChip(streamChip, topMarginDp = if (ratings.isNotEmpty()) 4 else 0))
-            wrap.addView(sRow)
+            val platforms = streamChip.value.split(Regex("""\s*(?:/|,|\band\b|&|\|)\s*""", RegexOption.IGNORE_CASE))
+                .map { it.trim() }
+                .filter { it.length >= 2 }
+                .distinct()
+                .take(4)
+            if (platforms.isNotEmpty()) {
+                val sScroll = HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = if (ratings.isNotEmpty()) (2 * d).toInt() else 0 }
+                }
+                val sRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                sRow.addView(TextView(this).apply {
+                    text = "Watch on"
+                    textSize = 10.5f
+                    typeface = orynTypeface(medium = true)
+                    setTextColor(subCol)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        marginEnd = (6 * d).toInt()
+                        bottomMargin = (4 * d).toInt()
+                    }
+                })
+                platforms.forEach { plat ->
+                    sRow.addView(
+                        makeOpenLogoChip(
+                            orgName = plat,
+                            primaryText = plat,
+                            accentHex = null,
+                            onClick = onStreamPlatformClick?.let { fn -> { fn(plat) } }
+                        )
+                    )
+                }
+                sScroll.addView(sRow)
+                wrap.addView(sScroll)
+            }
         }
         return wrap
     }
@@ -27022,16 +27376,14 @@ open class MediaHubActivity : AppCompatActivity() {
             target.addView(v)
         }
 
-        fun makeStyledTv(spanned: CharSequence, sizeSp: Float = 13.9f, isBold: Boolean = false): TextView {
+        fun makeStyledTv(spanned: CharSequence, sizeSp: Float = 15.0f, isBold: Boolean = false, isMedium: Boolean = false): TextView {
             return TextView(this@MediaHubActivity).apply {
                 text = spanned
                 setTextColor(if (isBold) titleCol else textCol)
                 textSize = sizeSp
-                typeface = Typeface.create(
-                    if (isBold) "sans-serif-medium" else "sans-serif",
-                    if (isBold) Typeface.BOLD else Typeface.NORMAL
-                )
-                setLineSpacing(2.9f * density, 1.18f)
+                typeface = orynTypeface(bold = isBold, medium = isMedium)
+                setLineSpacing(3.6f * density, 1.32f)
+                letterSpacing = if (isBold) -0.008f else 0.002f
                 isFocusable = false
                 isFocusableInTouchMode = false
                 movementMethod = LinkMovementMethod.getInstance()
@@ -27193,39 +27545,24 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             // Opening lead paragraph before any heading:
-            // Render clean, elevated editorial lead typography (no boxed left-bar card) with a subtle fade rule beneath.
+            // Open, airy Satoshi editorial typography with clean breathing space below.
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
                 isFirstParagraphPending = false
                 hasTextSinceLastVisual = true
                 pendingSpecialSection = ""
-                val leadTv = makeStyledTv(renderSpanned(blockText), 15.6f).apply {
+                val leadTv = makeStyledTv(renderSpanned(blockText), 16.0f).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                    setLineSpacing(3.4f * density, 1.2f)
-                    letterSpacing = 0.004f
+                    setLineSpacing(4.0f * density, 1.34f)
+                    letterSpacing = -0.004f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (2 * density).toInt()
-                        bottomMargin = (12 * density).toInt()
+                        bottomMargin = (14 * density).toInt()
                     }
                 }
                 addToTarget(leadTv)
-                if (lines.size > 3) {
-                    addToTarget(View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            (1 * density).toInt().coerceAtLeast(1)
-                        ).apply { bottomMargin = (10 * density).toInt() }
-                        background = android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(
-                                Color.parseColor(if (isLight) "#CBD5E1" else "#23304A"),
-                                Color.TRANSPARENT
-                            )
-                        )
-                    })
-                }
                 return
             }
 
@@ -27234,12 +27571,12 @@ open class MediaHubActivity : AppCompatActivity() {
             if (pendingSpecialSection !in setOf("RANKED_CARDS", "HORIZONTAL_PICKS", "BAR_CHART", "INFO_ROWS")) {
                 pendingSpecialSection = ""
             }
-            val tv = makeStyledTv(renderSpanned(blockText), 14.6f).apply {
-                setLineSpacing(3.2f * density, 1.2f)
+            val tv = makeStyledTv(renderSpanned(blockText), 15.0f).apply {
+                setLineSpacing(3.6f * density, 1.32f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (11 * density).toInt() }
+                ).apply { bottomMargin = (13 * density).toInt() }
             }
             addToTarget(tv)
         }
@@ -27618,62 +27955,36 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""^(?:which\s+.+\??|meanings?|different\s+meanings|options|alternatives)$""").containsMatchIn(rawHeadLow) -> "DISAMBIGUATION_CARDS"
                     else -> ""
                 }
-                // High-craft editorial section heading with gradient accent bar and subtle H1/H2 underline
+                // Open editorial section heading (Perplexity / Google AI Overviews style — zero left blue bar)
                 val headWrap = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = ((if (target.childCount == 0) 2 else if (level <= 2) 22 else 19) * density).toInt()
+                        topMargin = ((if (target.childCount == 0) 4 else if (level <= 2) 24 else 20) * density).toInt()
                         bottomMargin = ((if (level <= 2) 10 else 8) * density).toInt()
                     }
                 }
-                val headRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                val barW = ((if (level <= 2) 3.5f else 2.8f) * density).toInt().coerceAtLeast(2)
-                val barH = ((if (level <= 2) 18f else 15f) * density).toInt()
-                headRow.addView(View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(barW, barH).apply {
-                        marginEnd = (9 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable(
-                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(
-                            accentCol,
-                            Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
-                        )
-                    ).apply { cornerRadius = 3 * density }
-                })
-                headRow.addView(TextView(this@MediaHubActivity).apply {
+                headWrap.addView(TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
-                        1 -> 18.8f
-                        2 -> 17.2f
+                        1 -> 19.4f
+                        2 -> 17.6f
                         else -> 16.0f
                     }
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    typeface = orynTypeface(bold = true)
                     setTextColor(titleCol)
                     letterSpacing = -0.015f
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
-                headWrap.addView(headRow)
                 if (level <= 2) {
                     headWrap.addView(View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1.2f * density).toInt().coerceAtLeast(1)).apply {
-                            topMargin = (5 * density).toInt()
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                            topMargin = (6 * density).toInt()
                         }
-                        background = android.graphics.drawable.GradientDrawable(
-                            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(
-                                Color.parseColor(if (isLight) "#334F46E5" else "#44818CF8"),
-                                Color.TRANSPARENT
-                            )
-                        )
+                        setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161F30"))
                     })
                 }
                 addToTarget(headWrap)
@@ -27687,11 +27998,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 flushProseBuffer()
                 isFirstParagraphPending = false
 
-                // 5a-pre. Vertical Ranked Cards ("Editor's Picks", "Top Picks", "Key Entries")
+                // 5a-pre. Open Editorial Ranked Spotlight List ("Editor's Picks", "Top Picks", "Key Entries")
                 if (pendingSpecialSection == "RANKED_CARDS" && hasTextSinceLastVisual) {
                     val entries = mutableListOf<Pair<String, String>>()
                     var look = idx
-                    while (look < lines.size && entries.size < 8) {
+                    while (look < lines.size && entries.size < 12) {
                         val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
                         entries.add(splitEntry(bm.groupValues[2].trim()))
                         look++
@@ -27703,70 +28014,61 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
-                                bottomMargin = (12 * density).toInt()
+                                topMargin = (2 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
                             }
                         }
-                        val rankAccents = listOf(
-                            if (isLight) "#4F46E5" else "#818CF8",
-                            if (isLight) "#0284C7" else "#38BDF8",
-                            if (isLight) "#059669" else "#34D399",
-                            if (isLight) "#D97706" else "#FBBF24"
-                        )
                         entries.forEachIndexed { rIdx, (rTitle, rDesc) ->
-                            val accent = Color.parseColor(rankAccents[rIdx % rankAccents.size])
-                            val card = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 14 * density
-                                    setColor(cardBgCol)
-                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                                }
-                                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                            if (rIdx > 0) {
+                                listHolder.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (1 * density).toInt().coerceAtLeast(1)).apply {
+                                        topMargin = (2 * density).toInt()
+                                        bottomMargin = (12 * density).toInt()
+                                    }
+                                    setBackgroundColor(borderCol)
+                                })
+                            }
+                            val entryRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.TOP
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { bottomMargin = (8 * density).toInt() }
+                                ).apply { bottomMargin = (10 * density).toInt() }
                             }
-                            val topRow = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.TOP
-                            }
-                            topRow.addView(TextView(this@MediaHubActivity).apply {
-                                text = (rIdx + 1).toString().padStart(2, '0')
-                                textSize = 10.5f
-                                setTypeface(null, Typeface.BOLD)
-                                setTextColor(Color.WHITE)
+                            entryRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "${rIdx + 1}"
+                                textSize = 12.5f
+                                typeface = orynTypeface(bold = true)
+                                setTextColor(mutedCol)
                                 gravity = Gravity.CENTER
                                 background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 999f
-                                    setColor(accent)
+                                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121A2A"))
                                 }
-                                setPadding((7 * density).toInt(), (3 * density).toInt(), (7 * density).toInt(), (3 * density).toInt())
-                                layoutParams = LinearLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply {
-                                    topMargin = (1 * density).toInt()
-                                    marginEnd = (9 * density).toInt()
+                                layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
+                                    topMargin = (2 * density).toInt()
+                                    marginEnd = (12 * density).toInt()
                                 }
                             })
-                            topRow.addView(makeStyledTv(renderSpanned(rTitle), 14.1f, isBold = true).apply {
+                            val bodyCol = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            })
-                            card.addView(topRow)
+                            }
+                            bodyCol.addView(makeStyledTv(renderSpanned(rTitle), 15.4f, isBold = true))
                             buildOrynChipRow(extractOrynInfoChips(rDesc), isLight)?.let { chipRow ->
                                 chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
-                                card.addView(chipRow)
+                                bodyCol.addView(chipRow)
                             }
                             val cleanRDesc = stripOrynRatingMeta(rDesc).ifBlank { rDesc }
                             if (cleanRDesc.isNotBlank()) {
-                                card.addView(makeStyledTv(renderSpanned(cleanRDesc), 13.2f).apply {
-                                    setLineSpacing(2.0f * density, 1.12f)
+                                bodyCol.addView(makeStyledTv(renderSpanned(cleanRDesc), 14.3f).apply {
+                                    setLineSpacing(3.2f * density, 1.28f)
                                     setPadding(0, (5 * density).toInt(), 0, 0)
                                 })
                             }
-                            listHolder.addView(card)
+                            entryRow.addView(bodyCol)
+                            listHolder.addView(entryRow)
                         }
                         addToTarget(listHolder)
                         hasTextSinceLastVisual = false
@@ -27776,81 +28078,79 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                // 5a-post. Horizontal Swipe Cards ("Quick Picks")
+                // 5a-post. Open Multi-Column / Swipeable Picks ("Quick Picks", "Watchlist", "Shortlist")
                 if (pendingSpecialSection == "HORIZONTAL_PICKS" && hasTextSinceLastVisual) {
                     val entries = mutableListOf<Pair<String, String>>()
                     var look = idx
-                    while (look < lines.size && entries.size < 8) {
+                    while (look < lines.size && entries.size < 12) {
                         val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
                         entries.add(splitEntry(bm.groupValues[2].trim()))
                         look++
                     }
                     if (entries.size >= 2 && entries.any { it.second.isNotBlank() }) {
-                        val scroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                            isHorizontalScrollBarEnabled = false
-                            overScrollMode = View.OVER_SCROLL_NEVER
+                        // Open 2-column hairline grid instead of a heavy boxed horizontal strip
+                        val gridHolder = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
                                 topMargin = (4 * density).toInt()
-                                bottomMargin = (12 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
                             }
-                        }.also { attachHorizontalTouchGuard(it) }
-                        val row = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
                         }
-                        val cardAccents = listOf(
-                            if (isLight) "#4F46E5" else "#818CF8",
-                            if (isLight) "#0284C7" else "#38BDF8",
-                            if (isLight) "#059669" else "#34D399",
-                            if (isLight) "#D97706" else "#FBBF24"
-                        )
-                        entries.forEachIndexed { hIdx, (hTitle, hDesc) ->
-                            val accent = Color.parseColor(cardAccents[hIdx % cardAccents.size])
-                            val card = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 16 * density
-                                    setColor(cardBgCol)
-                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                                }
-                                setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+                        var gIdx = 0
+                        while (gIdx < entries.size) {
+                            val rowPair = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
                                 layoutParams = LinearLayout.LayoutParams(
-                                    (228 * density).toInt(),
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { marginEnd = (9 * density).toInt() }
+                                ).apply { bottomMargin = (10 * density).toInt() }
                             }
-                            card.addView(View(this@MediaHubActivity).apply {
-                                layoutParams = LinearLayout.LayoutParams((26 * density).toInt(), (3 * density).toInt()).apply {
-                                    bottomMargin = (8 * density).toInt()
+                            for (col in 0..1) {
+                                val itemIdx = gIdx + col
+                                if (itemIdx < entries.size) {
+                                    val (hTitle, hDesc) = entries[itemIdx]
+                                    val cell = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 12 * density
+                                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
+                                        }
+                                        setPadding((11 * density).toInt(), (10 * density).toInt(), (11 * density).toInt(), (10 * density).toInt())
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                            if (col == 0 && itemIdx + 1 < entries.size) marginEnd = (8 * density).toInt()
+                                        }
+                                    }
+                                    cell.addView(makeStyledTv(renderSpanned(hTitle), 14.2f, isBold = true).apply {
+                                        maxLines = 2
+                                        ellipsize = TextUtils.TruncateAt.END
+                                    })
+                                    buildOrynChipRow(extractOrynInfoChips(hDesc), isLight)?.let { chipRow ->
+                                        chipRow.setPadding(0, (5 * density).toInt(), 0, 0)
+                                        cell.addView(chipRow)
+                                    }
+                                    val cleanHDesc = stripOrynRatingMeta(hDesc).ifBlank { hDesc }
+                                    if (cleanHDesc.isNotBlank()) {
+                                        cell.addView(makeStyledTv(renderSpanned(cleanHDesc), 13.0f).apply {
+                                            setLineSpacing(2.6f * density, 1.24f)
+                                            setPadding(0, (4 * density).toInt(), 0, 0)
+                                            maxLines = 4
+                                            ellipsize = TextUtils.TruncateAt.END
+                                        })
+                                    }
+                                    rowPair.addView(cell)
+                                } else {
+                                    rowPair.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                                    })
                                 }
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 99f
-                                    setColor(accent)
-                                }
-                            })
-                            card.addView(makeStyledTv(renderSpanned(hTitle), 13.8f, isBold = true).apply {
-                                maxLines = 2
-                                ellipsize = TextUtils.TruncateAt.END
-                            })
-                            buildOrynChipRow(extractOrynInfoChips(hDesc), isLight)?.let { chipRow ->
-                                chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
-                                card.addView(chipRow)
                             }
-                            val cleanHDesc = stripOrynRatingMeta(hDesc).ifBlank { hDesc }
-                            if (cleanHDesc.isNotBlank()) {
-                                card.addView(makeStyledTv(renderSpanned(cleanHDesc), 12.7f).apply {
-                                    setLineSpacing(1.8f * density, 1.1f)
-                                    setPadding(0, (5 * density).toInt(), 0, 0)
-                                    maxLines = 5
-                                    ellipsize = TextUtils.TruncateAt.END
-                                })
-                            }
-                            row.addView(card)
+                            gridHolder.addView(rowPair)
+                            gIdx += 2
                         }
-                        scroll.addView(row)
-                        addToTarget(scroll)
+                        addToTarget(gridHolder)
                         hasTextSinceLastVisual = false
                         pendingSpecialSection = ""
                         idx = look
@@ -27972,18 +28272,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (pairs.size >= 2) {
                         val infoCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 14 * density
-                                setColor(cardBgCol)
-                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                            }
-                            setPadding((13 * density).toInt(), (4 * density).toInt(), (13 * density).toInt(), (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
-                                bottomMargin = (12 * density).toInt()
+                                topMargin = (2 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
                             }
                         }
                         pairs.forEachIndexed { pIdx, (pLabel, pValue) ->
@@ -28036,18 +28330,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (timelineRaw.size >= 2) {
                         val timelineCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 14 * density
-                                setColor(cardBgCol)
-                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                            }
-                            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                            setPadding((2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
-                                bottomMargin = (12 * density).toInt()
+                                topMargin = (2 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
                             }
                         }
                         val nodeColor = Color.parseColor(if (isLight) "#059669" else "#34D399")
@@ -28143,10 +28432,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         orientation = LinearLayout.VERTICAL
                                         background = android.graphics.drawable.GradientDrawable().apply {
                                             cornerRadius = 12 * density
-                                            setColor(cardBgCol)
-                                            setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
                                         }
-                                        setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
+                                        setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
                                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                                             if (col == 0 && itemIdx + 1 < statPairs.size) marginEnd = (8 * density).toInt()
                                         }
@@ -28216,9 +28504,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             val kCard = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
                                 background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 14 * density
-                                    setColor(cardBgCol)
-                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                    cornerRadius = 12 * density
+                                    setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
                                 }
                                 setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (11 * density).toInt())
                                 layoutParams = LinearLayout.LayoutParams(
@@ -28279,18 +28566,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (stepsRaw.size >= 2) {
                         val flowCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 15 * density
-                                setColor(cardBgCol)
-                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                            }
-                            setPadding((14 * density).toInt(), (13 * density).toInt(), (14 * density).toInt(), (13 * density).toInt())
+                            setPadding((2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
-                                bottomMargin = (12 * density).toInt()
+                                topMargin = (2 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
                             }
                         }
                         val railColor = Color.parseColor(if (isLight) "#C7D2FE" else "#263554")
@@ -28593,56 +28875,43 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (8 * density).toInt() }
+                    ).apply { bottomMargin = (11 * density).toInt() }
                 }
                 if (isNumbered) {
-                    // Numbered items get an accent circle so sequences (steps, rankings, causes) read clearly.
+                    // Minimalist circular index badge for ordered sequences
                     val badge = TextView(this@MediaHubActivity).apply {
                         text = numPrefix
                         textSize = 11.2f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0B1220"))
+                        typeface = orynTypeface(bold = true)
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                         gravity = Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(accentCol)
+                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
                         }
-                        layoutParams = LinearLayout.LayoutParams((21 * density).toInt(), (21 * density).toInt()).apply {
+                        layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
                             topMargin = (2 * density).toInt()
-                            marginEnd = (10 * density).toInt()
+                            marginEnd = (11 * density).toInt()
                         }
                     }
                     row.addView(badge)
-                } else if (isKeyPointBullet) {
-                    // Bold-lead key points get a slim accent bar instead of a plain dot.
-                    val bar = View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((3 * density).toInt().coerceAtLeast(2), (15 * density).toInt()).apply {
-                            topMargin = (5 * density).toInt()
-                            marginStart = (3 * density).toInt()
-                            marginEnd = (9 * density).toInt()
-                        }
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 2 * density
-                            setColor(Color.parseColor(if (isLight) "#4F46E5" else "#818CF8"))
-                        }
-                    }
-                    row.addView(bar)
                 } else {
+                    // Open neutral bullet dot (replaces the old left-side blue vertical bar)
                     val dot = View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((5 * density).toInt().coerceAtLeast(3), (5 * density).toInt().coerceAtLeast(3)).apply {
-                            topMargin = (8 * density).toInt()
+                        layoutParams = LinearLayout.LayoutParams((4.5f * density).toInt().coerceAtLeast(3), (4.5f * density).toInt().coerceAtLeast(3)).apply {
+                            topMargin = (9 * density).toInt()
                             marginStart = (2 * density).toInt()
-                            marginEnd = (9 * density).toInt()
+                            marginEnd = (11 * density).toInt()
                         }
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(accentCol)
+                            setColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                         }
                     }
                     row.addView(dot)
                 }
-                val itemTv = makeStyledTv(renderSpanned(contentRaw), if (isKeyPointBullet) 14.3f else 14.0f).apply {
-                    setLineSpacing(3.0f * density, 1.18f)
+                val itemTv = makeStyledTv(renderSpanned(contentRaw), if (isKeyPointBullet) 14.9f else 14.6f).apply {
+                    setLineSpacing(3.6f * density, 1.32f)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 row.addView(itemTv)

@@ -148,7 +148,7 @@ export default {
         const upstreamBody = {
           ...payload,
           model: target.model,
-          max_tokens: Math.min(Number(payload.max_tokens) || 4096, 4096),
+          max_tokens: Math.min(Number(payload.max_tokens) || 4096, 8192),
         };
         const res = await fetch(target.url, {
           method: "POST",
