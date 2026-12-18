@@ -16121,8 +16121,15 @@ open class MediaHubActivity : AppCompatActivity() {
         return null
     }
 
-    private fun createOrgLogoView(nameOrDomain: String, sizeDp: Int = 15, marginEndDp: Int = 5): ImageView? {
-        val cleanDomain = FokkSearchAggregator.resolveOrgDomain(nameOrDomain).ifBlank {
+    private var activeOrynSourceDomains: Set<String> = emptySet()
+
+    private fun createOrgLogoView(
+        nameOrDomain: String,
+        sizeDp: Int = 15,
+        marginEndDp: Int = 5,
+        sourceDomains: Collection<String> = activeOrynSourceDomains
+    ): ImageView? {
+        val cleanDomain = FokkSearchAggregator.resolveOrgDomain(nameOrDomain, sourceDomains).ifBlank {
             nameOrDomain.trim().lowercase(Locale.ROOT).removePrefix("www.")
         }
         if (cleanDomain.isBlank() || !cleanDomain.contains(".")) return null
@@ -16154,21 +16161,16 @@ open class MediaHubActivity : AppCompatActivity() {
             iv.setImageBitmap(cached)
             return iv
         }
-        // Render an immediate crisp circular brand monogram/tint until the high-res favicon decodes
-        val (badgeBgHex, badgeFgHex, monogram) = when {
-            cleanDomain.contains("imdb.com") -> Triple("#F5C518", "#111827", "IMDb")
-            cleanDomain.contains("rottentomatoes.com") -> Triple("#FA320A", "#FFFFFF", "RT")
-            cleanDomain.contains("metacritic.com") -> Triple("#00CE7A", "#FFFFFF", "MC")
-            cleanDomain.contains("letterboxd.com") -> Triple("#202830", "#00E054", "LB")
-            cleanDomain.contains("myanimelist.net") -> Triple("#2E51A2", "#FFFFFF", "MAL")
-            cleanDomain.contains("netflix.com") -> Triple("#141414", "#E50914", "N")
-            cleanDomain.contains("disneyplus.com") -> Triple("#040714", "#38BDF8", "D+")
-            cleanDomain.contains("hotstar.com") -> Triple("#0F172A", "#38BDF8", "JH")
-            cleanDomain.contains("primevideo.com") -> Triple("#00A8E1", "#FFFFFF", "P")
-            cleanDomain.contains("max.com") -> Triple("#002BE7", "#FFFFFF", "M")
-            cleanDomain.contains("spotify.com") -> Triple("#1DB954", "#FFFFFF", "S")
-            else -> Triple(if (isAppInLightMode()) "#E2E8F0" else "#1E293B", if (isAppInLightMode()) "#0F172A" else "#F8FAFC", cleanDomain.take(1).uppercase(Locale.ROOT))
-        }
+        // Algorithmic circular monogram shown immediately while the real favicon loads (zero hardcoded brand list)
+        val hostPart = cleanDomain.substringBefore('.').replace(Regex("""[^a-zA-Z0-9]"""), "")
+        val monogram = when {
+            hostPart.length <= 2 -> hostPart.uppercase(Locale.ROOT)
+            else -> hostPart.take(2).uppercase(Locale.ROOT)
+        }.ifBlank { "?" }
+        val palette = listOf("#334155", "#0F766E", "#1D4ED8", "#4338CA", "#0369A1", "#6D28D9", "#B45309", "#BE123C")
+        val paletteIdx = (cleanDomain.hashCode() and 0x7FFFFFFF) % palette.size
+        val badgeBgHex = if (isAppInLightMode()) "#E2E8F0" else palette[paletteIdx]
+        val badgeFgHex = if (isAppInLightMode()) "#0F172A" else "#FFFFFF"
         val fallbackBmp = Bitmap.createBitmap(px.coerceAtLeast(24), px.coerceAtLeast(24), Bitmap.Config.ARGB_8888).also { b ->
             val c = Canvas(b)
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -20280,6 +20282,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (shouldAttachActivePageSource && isCatalogExpansionRender) {
                     allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
                 }
+                activeOrynSourceDomains = allSources.mapNotNull { s ->
+                    s.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").takeIf { it.contains(".") }
+                }.toSet()
 
                 // 1. Minimal Clean Header: Oryn AI logo + "Oryn AI" (no score, no verdict, no source count)
                 val aiHeaderRow = LinearLayout(this@MediaHubActivity).apply {
@@ -20939,9 +20944,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             Regex("""\b(song|track|album|singer|lyrics|ft\.|feat\.)\b""").containsMatchIn("$qModeLower ${answerLower.take(500)}") -> "song"
                             else -> ""
                         }
-                        val visualFallbackDeferred = if (!articleImgTargets.isEmpty() || isExplicitVisualStripQuery || isMovieOrSongVisual) {
+                        val visualFallbackDeferred: kotlinx.coroutines.Deferred<List<com.adshield.app.engine.VisualEvidenceItem>>? =
                             if ((isExplicitVisualStripQuery || isMovieOrSongVisual) && !isNonVisualOrUnverifiedQuery) {
-                                async {
+                                async<List<com.adshield.app.engine.VisualEvidenceItem>> {
                                     runCatching {
                                         val visualStopTokens = setOf(
                                             "the", "this", "that", "these", "those", "what", "which", "who", "whom",
@@ -21027,7 +21032,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }.getOrDefault(emptyList())
                                 }
                             } else null
-                        } else null
 
                         val loadedCards = coroutineScope {
                             articleImgTargets.map { src ->
@@ -23539,27 +23543,24 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         val haystack = matchedChunks.joinToString(" · ")
                         val metaOut = mutableListOf<String>()
-                        Regex("""IMDb\s*[:\-·]?\s*(\d(?:\.\d)?(?:\s*/\s*10)?)|\b(\d\.\d)\s*(?:/\s*10)?\s*(?:on\s+)?IMDb""", RegexOption.IGNORE_CASE).find(haystack)?.let { m ->
-                            val v = (m.groupValues[1].ifBlank { m.groupValues[2] }).replace(" ", "").removeSuffix("/10")
-                            if (v.isNotBlank()) metaOut.add("IMDb $v")
+                        // Dynamically extract ANY "<Source> <Score>" rating or "<Label>: <Value>" metadata from matched sources/answer
+                        Regex("""\b([A-Za-z][A-Za-z0-9+.]{1,18})\s*[:\-·]?\s*(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{1,3}\s*%|\d{2,3}\s*/\s*100)""").findAll(haystack).forEach { m ->
+                            val lbl = m.groupValues[1].trim()
+                            val v = m.groupValues[2].replace(" ", "")
+                            if (metaOut.size < 4 && !lbl.equals("of", true) && !lbl.equals("in", true) && !lbl.equals("at", true) &&
+                                !lbl.equals("on", true) && !lbl.equals("to", true) && !lbl.equals("by", true) && !lbl.equals("is", true)
+                            ) {
+                                metaOut.add("$lbl $v")
+                            }
                         }
-                        Regex("""(?:Rotten\s+Tomatoes|Tomatometer|RT)\s*[:\-·]?\s*(\d{1,3})\s*%|\b(\d{1,3})\s*%\s*(?:on\s+)?(?:Rotten\s+Tomatoes|RT)""", RegexOption.IGNORE_CASE).find(haystack)?.let { m ->
-                            val v = m.groupValues[1].ifBlank { m.groupValues[2] }
-                            if (v.isNotBlank()) metaOut.add("RT $v%")
-                        }
-                        Regex("""(?:Metacritic|Metascore|MC)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100)?|\b(\d{1,3})(?:/100)?\s*(?:on\s+)?Metacritic""", RegexOption.IGNORE_CASE).find(haystack)?.let { m ->
-                            val v = m.groupValues[1].ifBlank { m.groupValues[2] }
-                            if (v.isNotBlank()) metaOut.add("MC $v")
-                        }
-                        val detectedStreams = listOf("Disney+", "Netflix", "JioHotstar", "Prime Video", "Max", "Apple TV+", "Hulu", "Peacock", "Paramount+", "Crunchyroll")
-                            .filter { svc -> haystack.contains(svc, ignoreCase = true) }
-                            .take(3)
-                        if (detectedStreams.isNotEmpty()) {
-                            metaOut.add("Stream: ${detectedStreams.joinToString(" / ")}")
-                        }
-                        Regex("""\bLeague\s*[:\-·]\s*([^·—–|;\n]{2,28})""", RegexOption.IGNORE_CASE).find(haystack)?.let {
-                            metaOut.add("League: ${it.groupValues[1].trim()}")
-                        }
+                        Regex("""\b(Stream(?:ing)?(?:\s+on)?|Watch\s+on|Watch|Available\s+(?:on|at)|Where|Price|Runtime|Cert|League|Competition|Club|Org|Rating|Record|Standing|Spec|Season)\s*[:\-]\s*([^·—–|;\n]{2,34})""", RegexOption.IGNORE_CASE)
+                            .findAll(haystack).forEach { m ->
+                                val key = m.groupValues[1].trim().replaceFirstChar { it.uppercase() }
+                                val valStr = m.groupValues[2].trim().trimEnd('.', ',', ';')
+                                if (metaOut.size < 6 && valStr.length in 2..32) {
+                                    metaOut.add("$key: $valStr")
+                                }
+                            }
                         val premiseCand = cleanAnswerText.replace("\r\n", "\n").lines()
                             .firstOrNull { ln ->
                                 val t = ln.trim()
@@ -23904,8 +23905,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 else -> ""
                             }
                             val lookupSemaphore = java.util.concurrent.Semaphore(6)
-                            val prefersIndiaStore = isSongListQuery || Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|indian|hotstar|jiocinema|sandeep\s+reddy|ranbir|rajamouli|prabhas|vijay|allu|shah\s+rukh|salman|aamir)\b""")
-                                .containsMatchIn("$qMetaLower ${ansMetaLower.take(1200)}")
+                            val prefersIndiaStore = isSongListQuery || Locale.getDefault().country.equals("IN", ignoreCase = true) ||
+                                Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|india|indian)\b""")
+                                    .containsMatchIn("$qMetaLower ${ansMetaLower.take(800)}")
                             val resolvedRows = coroutineScope {
                                 showcasePairs.map { (rawItem, lineArtist, lineMeta, rawPremise) ->
                                     async {
@@ -27610,92 +27612,85 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private data class OrynInfoChip(val label: String, val value: String, val bgHex: String, val fgHex: String = "#FFFFFF")
 
-    // Reads trusted ratings, availability, runtime, certification, pricing, and org tags from ANY domain.
-    // Zero titles or services are hard-coded; fixed semantic tokens map dynamically to open real-logo badges.
+    // Reads trusted ratings, availability, and structured key/value metadata from ANY domain (zero hardcoding).
+    // Supports arbitrary "<Source> <Score>" pairs (e.g. "IMDb 8.4/10", "Goodreads 4.3/5", "Site 94%")
+    // and generic "Label: Value" tokens matched dynamically against live retrieved source domains.
     private fun extractOrynInfoChips(rawText: String): List<OrynInfoChip> {
         if (rawText.isBlank()) return emptyList()
         val out = mutableListOf<OrynInfoChip>()
+        val seenKeys = mutableSetOf<String>()
         val clean = rawText.replace(Regex("""\*\*|\*|==|`"""), " ")
-        Regex("""\bIMDb\s*[:\-·]?\s*(\d(?:\.\d)?)\s*(?:/\s*10)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            out.add(OrynInfoChip("IMDb", "${it.groupValues[1]}/10", "#F5C518", "#111827"))
+
+        fun pushUnique(label: String, value: String, bgHex: String, fgHex: String = "#FFFFFF") {
+            val k = "${label.lowercase(Locale.ROOT)}|${value.lowercase(Locale.ROOT)}"
+            if (seenKeys.add(k) && out.size < 8) {
+                out.add(OrynInfoChip(label, value, bgHex, fgHex))
+            }
         }
-        Regex("""\b(?:Rotten\s+Tomatoes|Tomatometer|RT)\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            out.add(OrynInfoChip("RT", "${it.groupValues[1]}%", "#FA320A"))
+
+        // 1. Universal "<Authority> <Score>" patterns (works for ANY rating authority across movies, books, games, tech, places, sports)
+        Regex("""\b([A-Za-z][A-Za-z0-9+. ]{1,18}?)\s*[:\-·]?\s*(\d(?:\.\d)?)\s*/\s*(5|10)\b""").findAll(clean).forEach { m ->
+            val lbl = m.groupValues[1].trim()
+            val lblLow = lbl.lowercase(Locale.ROOT)
+            if (lblLow !in setOf("rating", "score", "of", "at", "in", "on", "to", "by", "is", "has", "was", "with", "over")) {
+                pushUnique(lbl, "${m.groupValues[2]}/${m.groupValues[3]}", "#334155")
+            }
+        }
+        Regex("""\b(IMDb)\s*[:\-·]?\s*(\d(?:\.\d)?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            pushUnique("IMDb", "${it.groupValues[2]}/10", "#F5C518", "#111827")
+        }
+        Regex("""\b(Letterboxd|LB)\s*[:\-·]?\s*(\d(?:\.\d)?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            pushUnique("Letterboxd", "${it.groupValues[2]}/5", "#00E054", "#111827")
+        }
+        Regex("""\b(MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            pushUnique("MAL", "${it.groupValues[2]}/10", "#2E51A2")
+        }
+        Regex("""\b(Rotten\s+Tomatoes|Tomatometer|RT|[A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val rawLbl = m.groupValues[1].trim()
+            val lbl = if (rawLbl.equals("Rotten Tomatoes", true) || rawLbl.equals("Tomatometer", true)) "RT" else rawLbl
+            val lblLow = lbl.lowercase(Locale.ROOT)
+            if (lblLow !in setOf("about", "around", "nearly", "over", "under", "up", "down", "at", "by", "of", "in", "to", "with", "from", "save", "discount", "off", "battery", "cpu", "gpu")) {
+                pushUnique(lbl, "${m.groupValues[2]}%", "#334155")
+            }
         }
         Regex("""\b(?:Metacritic|Metascore|MC)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val n = it.groupValues[1].toIntOrNull() ?: 0
-            val bg = when {
-                n >= 61 -> "#00CE7A"
-                n >= 40 -> "#FFBD3F"
-                else -> "#FF6874"
-            }
-            val fg = if (n in 40..60) "#111827" else "#FFFFFF"
-            out.add(OrynInfoChip("MC", "${it.groupValues[1]}/100", bg, fg))
+            pushUnique("MC", "${it.groupValues[1]}/100", "#00CE7A")
         }
-        Regex("""\b(?:Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|On\s+OTT|Watch)\s*[:\-·]\s*([^·—–|;\n]{2,36})""", RegexOption.IGNORE_CASE).find(clean)?.let {
+
+        // 2. Generic availability / where / stream / watch links
+        Regex("""\b(?:Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+(?:on|at)|On\s+OTT|Watch)\s*[:\-·]\s*([^·—–|;\n]{2,36})""", RegexOption.IGNORE_CASE).find(clean)?.let {
             val svc = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (svc.length in 2..34) out.add(OrynInfoChip("Stream", svc, "#2563EB"))
+            if (svc.length in 2..34) pushUnique("Stream", svc, "#2563EB")
         }
-        Regex("""\b(?:Letterboxd|LB)\s*[:\-·]?\s*(\d(?:\.\d)?)\s*(?:/\s*5)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            out.add(OrynInfoChip("Letterboxd", "${it.groupValues[1]}/5", "#00E054", "#111827"))
-        }
-        Regex("""\b(?:MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)\s*(?:/\s*10)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            out.add(OrynInfoChip("MAL", "${it.groupValues[1]}/10", "#2E51A2"))
-        }
-        Regex("""\bRuntime\s*[:\-·]\s*([^·—–|;\n]{2,20})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val rt = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (rt.length in 2..18) out.add(OrynInfoChip("Runtime", rt, "#475569"))
-        }
-        if (out.none { it.label == "Runtime" }) {
+
+        // 3. Universal "Label: Value" metadata chips across ANY topic (runtime, cert, spec, price, location, league, record, stats, author, etc.)
+        if (out.none { it.label in setOf("Runtime", "Duration") }) {
             Regex("""\b(\d+\s*h\s*\d{1,2}\s*m|\d{2,3}\s*min(?:s|utes)?)\b""", RegexOption.IGNORE_CASE).find(clean)?.let {
-                out.add(OrynInfoChip("Runtime", it.groupValues[1].replace(Regex("""\s+"""), " ").trim(), "#475569"))
+                pushUnique("Runtime", it.groupValues[1].replace(Regex("""\s+"""), " ").trim(), "#475569")
             }
         }
-        Regex("""\b(?:Cert(?:ification)?|CBFC|MPAA|ESRB|Rated)\s*[:\-·]\s*([^·—–|;\n]{1,18})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val certVal = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (certVal.length in 1..16) out.add(OrynInfoChip("Cert", certVal, "#64748B"))
-        }
-        Regex("""\bSpec\s*[:\-·]\s*([^·—–|;\n]{2,36})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val sp = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (sp.length in 2..34) out.add(OrynInfoChip("Spec", sp, "#475569"))
-        }
-        Regex("""\bSeason\s*[:\-·]\s*([^·—–|;\n]{2,28})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val sn = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (sn.length in 2..26) out.add(OrynInfoChip("Season", sn, "#0284C7"))
-        }
-        // Generic tokens for any domain: products, apps, places, restaurants, books, games, services.
-        if (out.none { it.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL") }) {
-            Regex("""\bRating\s*[:\-·]?\s*(\d(?:\.\d)?(?:\s*/\s*(?:5|10))?)""", RegexOption.IGNORE_CASE).find(clean)?.let {
-                out.add(OrynInfoChip("Rating", it.groupValues[1].replace(" ", ""), "#7C3AED"))
+        val tagLabels = setOf("cert", "certification", "cbfc", "mpaa", "esrb", "rated", "spec", "specs", "season", "runtime", "duration", "price", "cost", "where", "location", "address", "rating", "score", "league", "competition", "club", "team", "record", "standing", "stat", "stats", "org", "organization", "publisher", "author", "founder", "founded", "role", "calories", "servings", "yield", "prep", "cook")
+        Regex("""\b([A-Za-z][A-Za-z ]{1,16})\s*:\s*([^·—–|;\n]{1,34})""").findAll(clean).forEach { m ->
+            val rawKey = m.groupValues[1].trim()
+            val keyLow = rawKey.lowercase(Locale.ROOT)
+            if (keyLow in tagLabels) {
+                val valStr = m.groupValues[2].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
+                val canonical = when (keyLow) {
+                    "certification", "cbfc", "mpaa", "esrb", "rated" -> "Cert"
+                    "specs" -> "Spec"
+                    "location", "address" -> "Where"
+                    "cost" -> "Price"
+                    "stats" -> "Stat"
+                    "standing" -> "Record"
+                    "competition" -> "League"
+                    "organization" -> "Org"
+                    "duration" -> "Runtime"
+                    else -> rawKey.replaceFirstChar { it.uppercase() }
+                }
+                if (valStr.isNotBlank() && !(canonical == "Rating" && out.any { it.value.contains("/") || it.value.contains("%") })) {
+                    pushUnique(canonical, valStr, "#334155")
+                }
             }
-        }
-        Regex("""\bPrice\s*[:\-·]\s*([^·—–|;\n]{1,22})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val price = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (price.length in 1..20) out.add(OrynInfoChip("Price", price, "#059669"))
-        }
-        Regex("""\b(?:Where|Location|Located\s+in|Address)\s*[:\-·]\s*([^·—–|;\n]{2,30})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val where = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (where.length in 2..28) out.add(OrynInfoChip("Where", where, "#0E7490"))
-        }
-        Regex("""\b(?:League|Competition)\s*[:\-·]\s*([^·—–|;\n]{2,30})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val lg = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (lg.length in 2..28) out.add(OrynInfoChip("League", lg, "#0F172A"))
-        }
-        Regex("""\bClub\s*[:\-·]\s*([^·—–|;\n]{2,30})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val cb = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (cb.length in 2..28) out.add(OrynInfoChip("Club", cb, "#1E293B"))
-        }
-        Regex("""\b(?:Record|Standing)\s*[:\-·]\s*([^·—–|;\n]{2,26})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val rc = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (rc.length in 2..24) out.add(OrynInfoChip("Record", rc, "#0284C7"))
-        }
-        Regex("""\bStats?\s*[:\-·]\s*([^·—–|;\n]{2,28})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val st = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (st.length in 2..26) out.add(OrynInfoChip("Stat", st, "#0284C7"))
-        }
-        Regex("""\bOrg\s*[:\-·]\s*([^·—–|;\n]{2,28})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val org = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (org.length in 2..26) out.add(OrynInfoChip("Org", org, "#334155"))
         }
         return out
     }
@@ -27703,8 +27698,8 @@ open class MediaHubActivity : AppCompatActivity() {
     // Removes structured metadata segments from prose lines so cards do not show raw tokens twice.
     private fun stripOrynRatingMeta(raw: String): String {
         if (raw.isBlank()) return raw
-        val segRx = Regex("""^(?:IMDb|RT|Rotten\s+Tomatoes|Tomatometer|Metacritic|Metascore|MC|Letterboxd|MyAnimeList|MAL|Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|On\s+OTT|Watch|Rating|Price|Where|Location|Located\s+in|Address|Runtime|Cert(?:ification)?|CBFC|MPAA|ESRB|Spec|Season|League|Competition|Club|Record|Standing|Stats?|Org)\b""", RegexOption.IGNORE_CASE)
-        val inlineRx = Regex("""\b(?:IMDb\s*[:\-]?\s*\d|RT\s*[:\-]?\s*\d|Rotten\s+Tomatoes\s*[:\-]?\s*\d|Metacritic\s*[:\-]?\s*\d|Letterboxd\s*[:\-]?\s*\d|MAL\s*[:\-]?\s*\d|Runtime\s*:|Cert(?:ification)?\s*:|Spec\s*:|Season\s*:|League\s*:|Club\s*:|Record\s*:|Stats?\s*:|Org\s*:)""", RegexOption.IGNORE_CASE)
+        val segRx = Regex("""^(?:IMDb|RT|Rotten\s+Tomatoes|Tomatometer|Metacritic|Metascore|MC|Letterboxd|MyAnimeList|MAL|Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+(?:on|at)|On\s+OTT|Watch|Rating|Price|Cost|Where|Location|Located\s+in|Address|Runtime|Duration|Cert(?:ification)?|CBFC|MPAA|ESRB|Rated|Specs?|Season|League|Competition|Club|Team|Record|Standing|Stats?|Org(?:anization)?|Publisher|Author|Founder|Founded|Role|Calories|Servings|Yield|Prep|Cook)\b""", RegexOption.IGNORE_CASE)
+        val inlineRx = Regex("""\b(?:[A-Za-z][A-Za-z0-9+.]{1,16}\s*[:\-]?\s*\d(?:\.\d)?\s*/\s*(?:5|10)|\b[A-Za-z][A-Za-z0-9+.]{1,16}\s*[:\-]?\s*\d{1,3}\s*%|Runtime\s*:|Duration\s*:|Cert(?:ification)?\s*:|Specs?\s*:|Season\s*:|League\s*:|Competition\s*:|Club\s*:|Team\s*:|Record\s*:|Standing\s*:|Stats?\s*:|Org(?:anization)?\s*:|Publisher\s*:|Author\s*:|Founded\s*:|Role\s*:|Price\s*:|Where\s*:|Stream(?:ing)?\s*:)""", RegexOption.IGNORE_CASE)
         return raw.split("·", "|").map { it.trim() }
             .filter {
                 val bare = it.replace(Regex("""^\*\*|\*\*$"""), "").trim()
@@ -27839,15 +27834,15 @@ open class MediaHubActivity : AppCompatActivity() {
             var itemCount = 0
             ratings.take(4).forEach { chip ->
                 if (itemCount > 0) addInterpunct(oRow)
-                val orgForLogo = when (chip.label) {
-                    "IMDb", "RT", "MC", "Letterboxd", "MAL" -> chip.label
-                    "League", "Club", "Org" -> chip.value
-                    else -> null
+                val orgForLogo = when {
+                    chip.label in setOf("League", "Club", "Team", "Org", "Publisher") -> chip.value
+                    chip.label in setOf("Rating", "Price", "Where", "Record", "Stat", "Author", "Founded", "Role", "Calories", "Servings", "Yield", "Prep", "Cook") -> null
+                    else -> chip.label
                 }
-                val displayTxt = when (chip.label) {
-                    "IMDb", "RT", "MC", "Letterboxd", "MAL" -> chip.value
-                    "Rating" -> "★ ${chip.value}"
-                    "Price", "Where", "League", "Club", "Record", "Stat", "Org" -> chip.value
+                val displayTxt = when {
+                    chip.value.contains("/") || chip.value.contains("%") -> chip.value
+                    chip.label == "Rating" -> "★ ${chip.value}"
+                    chip.label in setOf("Price", "Where", "League", "Club", "Team", "Record", "Stat", "Org", "Publisher") -> chip.value
                     else -> "${chip.label} ${chip.value}"
                 }
                 val accentText = when (chip.label) {

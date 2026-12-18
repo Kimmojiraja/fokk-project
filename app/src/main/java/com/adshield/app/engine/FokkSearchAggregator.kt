@@ -910,7 +910,7 @@ object FokkSearchAggregator {
                     if (!variants.contains(strippedTitle)) variants.add(strippedTitle)
                 }
             }
-            // 9. Screen media (movies, series, anime) & "to watch" ratings + streaming availability expansion
+            // 9. Screen media ratings & availability expansion
             val isScreenMediaInquiry = Regex("""\b(movies?|films?|series|shows?|sitcoms?|kdramas?|anime|documentar(?:y|ies)|stream(?:ing)?|where\s+to\s+watch|to\s+watch|ott|watch\s+order)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(q)
             if (isScreenMediaInquiry && keywords.size >= 2) {
@@ -920,23 +920,12 @@ object FokkSearchAggregator {
                 }
             }
 
-            // 10. Multi-domain tech/product/app/place rating & pricing enrichment
-            val isProductOrPlaceRecommend = Regex("""\b(best|top|recommend(?:ed)?|which\s+is\s+better)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) &&
-                Regex("""\b(phones?|laptops?|cameras?|headphones?|watches?|cars?|bikes?|apps?|games?|software|tools?|restaurants?|cafes?|hotels?|places?|destinations?|cities)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
-            if (isProductOrPlaceRecommend && keywords.size >= 2 && !isScreenMediaInquiry) {
-                val enrichQuery = "$distilled rating price specs review"
+            // 10. Universal entity / recommendation / comparison enrichment (topic-agnostic)
+            val isGeneralRecommendOrCompare = Regex("""\b(best|top|recommend(?:ed|ations?)?|which\s+is\s+better|worth\s+it|pros\s+and\s+cons|reviews?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+            if (isGeneralRecommendOrCompare && keywords.size >= 2 && !isScreenMediaInquiry) {
+                val enrichQuery = "$distilled ratings reviews details comparison"
                 if (!variants.contains(enrichQuery)) {
                     variants.add(enrichQuery)
-                }
-            }
-
-            // 11. Sports league / stats / standings / broadcast enrichment
-            val isSportsLookup = isSportsIntentQuery(q) ||
-                Regex("""\b(fc|sc|united|city|munich|madrid|barcelona|arsenal|liverpool|chelsea|bayern|psg|inter|juventus|ipl|nba|nfl|f1|transfer|signed|signing|striker|forward|midfielder|goalkeeper)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
-            if (isSportsLookup && keywords.size >= 2 && !isScreenMediaInquiry) {
-                val sportsQuery = "$distilled league stats standings where to watch"
-                if (!variants.contains(sportsQuery)) {
-                    variants.add(sportsQuery)
                 }
             }
         }
@@ -945,88 +934,60 @@ object FokkSearchAggregator {
     }
 
     /**
-     * Maps any well-known organization, rating authority, streaming platform, or publisher name
-     * to its canonical domain for real favicon/brand-logo lookup (fallback infers <slug>.com).
+     * Resolves ANY organization, platform, publisher, league, journal, or store name to its real
+     * domain dynamically using live retrieved [sourceDomains] first (zero hardcoded entity lists),
+     * falling back only to direct domain pass-through, a few non-inferable abbreviations, or `<slug>.com`.
      */
-    fun resolveOrgDomain(nameOrDomain: String): String {
+    fun resolveOrgDomain(nameOrDomain: String, sourceDomains: Collection<String> = emptyList()): String {
         val raw = nameOrDomain.trim()
         if (raw.isBlank()) return ""
         val lower = raw.lowercase(Locale.ROOT)
-        if (Regex("""^[a-z0-9.-]+\.[a-z]{2,}$""").matches(lower.removePrefix("www."))) {
-            return lower.removePrefix("www.")
+        val bare = lower.removePrefix("www.")
+        if (Regex("""^[a-z0-9.-]+\.[a-z]{2,}$""").matches(bare)) {
+            return bare
         }
+        val slug = lower.replace(Regex("""[^a-z0-9]+"""), "")
+        val tokens = lower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 2 }
+
+        // 1. Prefer live retrieved source domains (works for ANY topic, org, journal, league, or service)
+        if (sourceDomains.isNotEmpty() && slug.length >= 2) {
+            var bestDomain = ""
+            var bestScore = 0
+            for (srcDom in sourceDomains) {
+                val d = srcDom.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                if (!d.contains(".")) continue
+                val hostLabel = d.substringBeforeLast('.').replace(Regex("""[^a-z0-9]+"""), "")
+                val score = when {
+                    hostLabel == slug -> 100
+                    slug.length >= 4 && hostLabel.contains(slug) -> 75
+                    hostLabel.length >= 4 && slug.contains(hostLabel) -> 65
+                    tokens.size >= 2 && tokens.all { t -> d.contains(t) } -> 60
+                    else -> 0
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestDomain = d
+                }
+            }
+            if (bestDomain.isNotBlank()) return bestDomain
+        }
+
+        // 2. Minimal abbreviation/subdomain map for names whose slug != canonical domain
         return when {
-            lower == "imdb" -> "imdb.com"
-            lower == "rt" || lower.contains("rotten") || lower.contains("tomato") -> "rottentomatoes.com"
-            lower == "mc" || lower.contains("metacritic") || lower.contains("metascore") -> "metacritic.com"
-            lower.contains("letterboxd") -> "letterboxd.com"
-            lower.contains("tmdb") || lower.contains("themoviedb") -> "themoviedb.org"
-            lower.contains("justwatch") -> "justwatch.com"
-            lower.contains("goodreads") -> "goodreads.com"
-            lower.contains("myanimelist") || lower == "mal" -> "myanimelist.net"
-            lower.contains("netflix") -> "netflix.com"
-            lower == "max" || lower.contains("hbo") -> "max.com"
-            lower.contains("prime video") || lower == "prime" || lower.contains("amazon prime") -> "primevideo.com"
+            lower == "rt" || lower.contains("rotten") -> "rottentomatoes.com"
+            lower == "mc" || lower.contains("metascore") -> "metacritic.com"
+            lower == "mal" -> "myanimelist.net"
+            lower == "hbo" -> "max.com"
+            lower == "prime" || lower.contains("prime video") -> "primevideo.com"
             lower.contains("disney") -> "disneyplus.com"
             lower.contains("hotstar") -> "hotstar.com"
             lower.contains("apple tv") -> "tv.apple.com"
             lower.contains("apple music") -> "music.apple.com"
-            lower.contains("hulu") -> "hulu.com"
-            lower.contains("peacock") -> "peacocktv.com"
-            lower.contains("paramount") -> "paramountplus.com"
-            lower.contains("crunchyroll") -> "crunchyroll.com"
-            lower.contains("sonyliv") -> "sonyliv.com"
-            lower.contains("zee5") -> "zee5.com"
-            lower.contains("jiocinema") -> "jiocinema.com"
-            lower.contains("mubi") -> "mubi.com"
-            lower.contains("tubi") -> "tubi.tv"
-            lower.contains("youtube") -> "youtube.com"
-            lower.contains("spotify") -> "spotify.com"
-            lower.contains("steam") -> "steampowered.com"
             lower.contains("google play") || lower.contains("play store") -> "play.google.com"
             lower.contains("app store") -> "apps.apple.com"
-            lower.contains("amazon") -> "amazon.com"
-            lower.contains("wikipedia") -> "wikipedia.org"
-            lower.contains("ign") -> "ign.com"
-            lower.contains("gsmarena") -> "gsmarena.com"
-            lower.contains("rtings") -> "rtings.com"
-            lower.contains("wirecutter") -> "nytimes.com"
-            lower.contains("tripadvisor") -> "tripadvisor.com"
-            lower.contains("github") -> "github.com"
-            lower.contains("booking") -> "booking.com"
-            lower.contains("flipkart") -> "flipkart.com"
-            lower.contains("bundesliga") -> "bundesliga.com"
-            lower.contains("premier league") || lower == "epl" -> "premierleague.com"
-            lower.contains("champions league") || lower == "ucl" || lower.contains("uefa") -> "uefa.com"
-            lower.contains("la liga") -> "laliga.com"
-            lower.contains("serie a") -> "legaseriea.it"
-            lower.contains("ligue 1") -> "ligue1.com"
-            lower == "ipl" || lower.contains("indian premier league") -> "iplt20.com"
-            lower == "icc" -> "icc-cricket.com"
-            lower == "bcci" -> "bcci.tv"
-            lower == "nba" -> "nba.com"
-            lower == "nfl" -> "nfl.com"
-            lower == "f1" || lower.contains("formula 1") -> "formula1.com"
-            lower == "atp" -> "atptour.com"
-            lower == "wta" -> "wtatour.com"
-            lower == "fifa" -> "fifa.com"
-            lower.contains("espncricinfo") -> "espncricinfo.com"
-            lower.contains("espn") -> "espn.com"
-            lower.contains("transfermarkt") -> "transfermarkt.com"
-            lower.contains("sofascore") -> "sofascore.com"
-            lower.contains("fotmob") -> "fotmob.com"
-            lower.contains("cricbuzz") -> "cricbuzz.com"
-            lower.contains("sky sports") -> "skysports.com"
-            lower.contains("dazn") -> "dazn.com"
-            lower.contains("fancode") -> "fancode.com"
-            lower.contains("trustpilot") -> "trustpilot.com"
-            lower == "g2" -> "g2.com"
-            lower.contains("yelp") -> "yelp.com"
-            lower.contains("michelin") -> "guide.michelin.com"
-            else -> {
-                val slug = lower.replace(Regex("""[^a-z0-9]+"""), "")
-                if (slug.length >= 2) "$slug.com" else ""
-            }
+            lower == "steam" -> "steampowered.com"
+            lower == "wikipedia" -> "wikipedia.org"
+            else -> if (slug.length >= 2) "$slug.com" else ""
         }
     }
 
@@ -1889,8 +1850,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -1947,8 +1906,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2100,8 +2057,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2142,8 +2097,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2221,8 +2174,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2287,8 +2238,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2901,8 +2850,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2992,8 +2939,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -3443,8 +3388,6 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -3492,18 +3435,14 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
-        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
-        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
-    /**
-     * Fetches relevant, high-resolution verified photographs for key entities/topics
     private val wikiVisualCache = java.util.concurrent.ConcurrentHashMap<String, List<VisualEvidenceItem>>()
 
     /**
-     * Fetches concrete subject thumbnails (persons, places, landmarks, books, films, products)
-     * in the story via the free Wikipedia PageImages API (zero API key, zero cost).
+     * Fetches relevant, high-resolution verified photographs for concrete subject thumbnails (persons,
+     * places, landmarks, books, films, products) in the story via the free Wikipedia PageImages API.
      */
     suspend fun fetchVisualEvidence(
         entities: List<String>,
