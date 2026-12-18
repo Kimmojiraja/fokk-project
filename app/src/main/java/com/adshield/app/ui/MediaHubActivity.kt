@@ -22577,10 +22577,19 @@ open class MediaHubActivity : AppCompatActivity() {
                             setLineSpacing(2 * density, 1.04f)
                         })
 
-                        var creatorOrMeta = stripCardMarkup(item.metaLine.ifBlank {
+                        val cardInfoChips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
+                        buildOrynChipRow(cardInfoChips, isLight)?.let { chipRow ->
+                            chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
+                            detailsCol.addView(chipRow)
+                        }
+                        val metaLineClean = stripCardMarkup(stripOrynRatingMeta(item.metaLine))
+                        val fallbackMetaParts = metaParts.map { stripOrynRatingMeta(it) }.filter { it.isNotBlank() }
+                        val dirFromPremise = Regex("""(?:\bDir\.|directed\s+by)\s+([A-Z][\p{L}'’ .\-]+?)(?=\s*(?:·|—|–|,|\.\s|$))""", RegexOption.IGNORE_CASE)
+                            .find(item.premise)?.groupValues?.get(1)?.trim()?.let { "Dir. $it" }.orEmpty()
+                        var creatorOrMeta = metaLineClean.ifBlank {
                             wikiDirectorMatch?.groupValues?.get(1)?.trim()?.let { "Dir. $it" }
-                                ?: if (metaParts.size > 1) metaParts.drop(1).joinToString(" · ") else ""
-                        })
+                                ?: dirFromPremise.ifBlank { if (fallbackMetaParts.size > 1) fallbackMetaParts.drop(1).joinToString(" · ") else "" }
+                        }
                         val creatorWords = creatorOrMeta.split(Regex("""\s+""")).filter { it.isNotBlank() }
                         if (creatorOrMeta.isBlank() || (creatorWords.size == 1 && creatorOrMeta.length <= 12)) {
                             creatorOrMeta = Regex("""(?i)directed\s+by\s+([A-Z][\p{L}'’.\-]+(?:\s+[A-Z][\p{L}'’.\-]+){0,2})""")
@@ -22601,7 +22610,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             })
                         }
 
-                        val premiseCopy = item.premise.ifBlank {
+                        val premiseCopy = stripCardMarkup(stripOrynRatingMeta(item.premise)).ifBlank {
                             item.subtitle.ifBlank { "Tap for details & verified source" }
                         }
                         detailsCol.addView(TextView(this@MediaHubActivity).apply {
@@ -26857,6 +26866,110 @@ open class MediaHubActivity : AppCompatActivity() {
         return ssb
     }
 
+    private data class OrynInfoChip(val label: String, val value: String, val bgHex: String, val fgHex: String = "#FFFFFF")
+
+    // Reads trusted rating and streaming fields from ANY answer text. No title or service is hard-coded;
+    // the AI writes fixed labels (IMDb, RT, MC, Stream) and the UI turns them into branded chips.
+    private fun extractOrynInfoChips(rawText: String): List<OrynInfoChip> {
+        if (rawText.isBlank()) return emptyList()
+        val out = mutableListOf<OrynInfoChip>()
+        val clean = rawText.replace(Regex("""\*\*|\*|==|`"""), " ")
+        Regex("""\bIMDb\s*[:\-·]?\s*(\d(?:\.\d)?)\s*(?:/\s*10)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            out.add(OrynInfoChip("IMDb", "${it.groupValues[1]}/10", "#F5C518", "#111827"))
+        }
+        Regex("""\b(?:Rotten\s+Tomatoes|Tomatometer|RT)\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            out.add(OrynInfoChip("RT", "${it.groupValues[1]}%", "#FA320A"))
+        }
+        Regex("""\b(?:Metacritic|Metascore|MC)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            val n = it.groupValues[1].toIntOrNull() ?: 0
+            val bg = when {
+                n >= 61 -> "#00CE7A"
+                n >= 40 -> "#FFBD3F"
+                else -> "#FF6874"
+            }
+            val fg = if (n in 40..60) "#111827" else "#FFFFFF"
+            out.add(OrynInfoChip("MC", "${it.groupValues[1]}/100", bg, fg))
+        }
+        Regex("""\b(?:Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|On\s+OTT)\s*[:\-·]\s*([^·—–|;\n]{2,32})""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            val svc = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
+            if (svc.length in 2..30) out.add(OrynInfoChip("Stream", svc, "#2563EB"))
+        }
+        // Generic tokens for any domain: products, apps, places, restaurants, books, games, services.
+        if (out.none { it.label in setOf("IMDb", "RT", "MC") }) {
+            Regex("""\bRating\s*[:\-·]?\s*(\d(?:\.\d)?(?:\s*/\s*(?:5|10))?)""", RegexOption.IGNORE_CASE).find(clean)?.let {
+                out.add(OrynInfoChip("Rating", it.groupValues[1].replace(" ", ""), "#7C3AED"))
+            }
+        }
+        Regex("""\bPrice\s*[:\-·]\s*([^·—–|;\n]{1,22})""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            val price = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
+            if (price.length in 1..20) out.add(OrynInfoChip("Price", price, "#059669"))
+        }
+        Regex("""\b(?:Where|Location|Located\s+in|Address)\s*[:\-·]\s*([^·—–|;\n]{2,30})""", RegexOption.IGNORE_CASE).find(clean)?.let {
+            val where = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
+            if (where.length in 2..28) out.add(OrynInfoChip("Where", where, "#0E7490"))
+        }
+        return out
+    }
+
+    // Removes rating / streaming segments from a metadata line so cards do not show raw tokens twice.
+    private fun stripOrynRatingMeta(raw: String): String {
+        if (raw.isBlank()) return raw
+        val segRx = Regex("""^(?:IMDb|RT|Rotten\s+Tomatoes|Tomatometer|Metacritic|Metascore|MC|Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+on|Rating|Price|Where|Location|Located\s+in|Address)\b""", RegexOption.IGNORE_CASE)
+        val inlineRx = Regex("""\b(?:IMDb\s*[:\-]?\s*\d|RT\s*[:\-]?\s*\d|Rotten\s+Tomatoes\s*[:\-]?\s*\d|Metacritic\s*[:\-]?\s*\d)""", RegexOption.IGNORE_CASE)
+        return raw.split("·", "|").map { it.trim() }
+            .filter {
+                val bare = it.replace(Regex("""^\*\*|\*\*$"""), "").trim()
+                bare.isNotBlank() && !segRx.containsMatchIn(bare) && !inlineRx.containsMatchIn(bare)
+            }
+            .joinToString(" · ").trim()
+    }
+
+    private fun buildOrynChipRow(chips: List<OrynInfoChip>, isLight: Boolean): LinearLayout? {
+        if (chips.isEmpty()) return null
+        val d = resources.displayMetrics.density
+        fun makeChip(chip: OrynInfoChip, topMarginDp: Int = 0): TextView {
+            val isStream = chip.label == "Stream"
+            return TextView(this).apply {
+                text = if (isStream) "\u25B6 ${chip.value}" else "${chip.label} ${chip.value}"
+                textSize = 10.2f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.parseColor(if (isStream) (if (isLight) "#1D4ED8" else "#93C5FD") else chip.fgHex))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 6 * d
+                    if (isStream) {
+                        setColor(Color.parseColor(if (isLight) "#E0EAFF" else "#16264A"))
+                        setStroke((1 * d).toInt().coerceAtLeast(1), Color.parseColor("#2563EB"))
+                    } else {
+                        setColor(Color.parseColor(chip.bgHex))
+                    }
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginEnd = (5 * d).toInt()
+                    topMargin = (topMarginDp * d).toInt()
+                }
+            }
+        }
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val ratings = chips.filter { it.label != "Stream" }
+        if (ratings.isNotEmpty()) {
+            val rRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            ratings.forEach { rRow.addView(makeChip(it)) }
+            wrap.addView(rRow)
+        }
+        chips.firstOrNull { it.label == "Stream" }?.let { streamChip ->
+            val sRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            sRow.addView(makeChip(streamChip, topMarginDp = if (ratings.isNotEmpty()) 4 else 0))
+            wrap.addView(sRow)
+        }
+        return wrap
+    }
+
     /**
      * Renders finalized Oryn AI markdown as clean modular native Android blocks:
      * Lead Spotlight callout, styled section headers, native TableLayout cards,
@@ -26918,7 +27031,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (isBold) "sans-serif-medium" else "sans-serif",
                     if (isBold) Typeface.BOLD else Typeface.NORMAL
                 )
-                setLineSpacing(2.4f * density, 1.15f)
+                setLineSpacing(2.9f * density, 1.18f)
                 isFocusable = false
                 isFocusableInTouchMode = false
                 movementMethod = LinkMovementMethod.getInstance()
@@ -27085,16 +27198,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 isFirstParagraphPending = false
                 hasTextSinceLastVisual = true
                 pendingSpecialSection = ""
-                val leadTv = makeStyledTv(renderSpanned(blockText), 15.1f).apply {
+                val leadTv = makeStyledTv(renderSpanned(blockText), 15.6f).apply {
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                    setLineSpacing(3.0f * density, 1.16f)
+                    setLineSpacing(3.4f * density, 1.2f)
                     letterSpacing = 0.004f
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (2 * density).toInt()
-                        bottomMargin = (9 * density).toInt()
+                        bottomMargin = (12 * density).toInt()
                     }
                 }
                 addToTarget(leadTv)
@@ -27121,11 +27234,12 @@ open class MediaHubActivity : AppCompatActivity() {
             if (pendingSpecialSection !in setOf("RANKED_CARDS", "HORIZONTAL_PICKS", "BAR_CHART", "INFO_ROWS")) {
                 pendingSpecialSection = ""
             }
-            val tv = makeStyledTv(renderSpanned(blockText), 13.9f).apply {
+            val tv = makeStyledTv(renderSpanned(blockText), 14.6f).apply {
+                setLineSpacing(3.2f * density, 1.2f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (7 * density).toInt() }
+                ).apply { bottomMargin = (11 * density).toInt() }
             }
             addToTarget(tv)
         }
@@ -27490,13 +27604,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     .trim()
                 val rawHeadLow = rawHead.lowercase(Locale.ROOT)
                 pendingSpecialSection = when {
-                    Regex("""^(?:editor'?s?\s+picks|top\s+picks|key\s+entries|featured(?:\s+picks)?|ranked\s+picks|highlights)$""").containsMatchIn(rawHeadLow) -> "RANKED_CARDS"
-                    Regex("""^(?:quick\s+picks|more\s+picks|browse\s+picks|curator'?s?\s+row)$""").containsMatchIn(rawHeadLow) -> "HORIZONTAL_PICKS"
+                    Regex("""^(?:editor'?s?\s+picks|top\s+picks|key\s+entries|featured(?:\s+picks)?|ranked\s+picks|highlights|rankings?|the\s+ranking|final\s+ranking|leaderboard|top\s+\d+|standouts|our\s+picks|recommended\s+picks?)$""").containsMatchIn(rawHeadLow) -> "RANKED_CARDS"
+                    Regex("""^(?:quick\s+picks|more\s+picks|browse\s+picks|curator'?s?\s+row|watchlist|shortlist)$""").containsMatchIn(rawHeadLow) -> "HORIZONTAL_PICKS"
                     Regex("""^(?:visual\s+breakdown|numbers\s+compared|visual\s+comparison|chart\s+breakdown|score\s+breakdown)$""").containsMatchIn(rawHeadLow) -> "BAR_CHART"
                     Regex("""^(?:the\s+verdict|final\s+verdict|our\s+verdict|quick\s+verdict)$""").containsMatchIn(rawHeadLow) -> "VERDICT_BANNER"
                     Regex("""^(?:profile|key\s+facts|details\s+sheet|specifications|specs)$""").containsMatchIn(rawHeadLow) -> "INFO_ROWS"
                     Regex("""\b(?:timeline|story\s+progression|scene[\s-]+by[\s-]+scene|chronology|evolution|sequence\s+of\s+events|step[\s-]+by[\s-]+step\s+story|milestones?)\b""").containsMatchIn(rawHeadLow) -> "TIMELINE"
-                    Regex("""\b(?:live\s+snapshot|at\s+a\s+glance|market\s+snapshot|price\s+summary|scoreboard|quick\s+facts|ratings?)\b""").containsMatchIn(rawHeadLow) -> "KPI_STRIP"
+                    Regex("""\b(?:live\s+snapshot|at\s+a\s+glance|market\s+snapshot|price\s+summary|scoreboard|quick\s+facts|ratings?|where\s+to\s+watch|streaming\s+(?:options|guide|availability))\b""").containsMatchIn(rawHeadLow) -> "KPI_STRIP"
                     Regex("""\b(?:key\s+numbers|by\s+the\s+numbers|track\s+snapshot|career\s+snapshot|quick\s+specs|quick\s+stats|key\s+stats|statistics|stats\s+snapshot)\b""").containsMatchIn(rawHeadLow) -> "STAT_GRID"
                     Regex("""\b(?:step[\s-]+by[\s-]+step|how\s+it\s+works|how\s+it\s+came\s+together|how\s+to|walkthrough|setup|installation|process|stages|workflow)\b""").containsMatchIn(rawHeadLow) -> "STEP_FLOW"
                     Regex("""\b(?:pros\s+and\s+cons|pros\s*&\s*cons|strengths\s*(?:and|&|vs\.?)\s*trade[\s-]*offs|advantages\s*(?:and|&)\s*disadvantages|both\s+sides)\b""").containsMatchIn(rawHeadLow) -> "PROS_CONS"
@@ -27511,8 +27625,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        topMargin = ((if (target.childCount == 0) 2 else if (level <= 2) 18 else 15) * density).toInt()
-                        bottomMargin = ((if (level <= 2) 8 else 6) * density).toInt()
+                        topMargin = ((if (target.childCount == 0) 2 else if (level <= 2) 22 else 19) * density).toInt()
+                        bottomMargin = ((if (level <= 2) 10 else 8) * density).toInt()
                     }
                 }
                 val headRow = LinearLayout(this@MediaHubActivity).apply {
@@ -27536,9 +27650,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 headRow.addView(TextView(this@MediaHubActivity).apply {
                     text = renderSpanned(rawHead)
                     textSize = when (level) {
-                        1 -> 18.0f
-                        2 -> 16.5f
-                        else -> 15.2f
+                        1 -> 18.8f
+                        2 -> 17.2f
+                        else -> 16.0f
                     }
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                     setTextColor(titleCol)
@@ -27641,8 +27755,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             })
                             card.addView(topRow)
-                            if (rDesc.isNotBlank()) {
-                                card.addView(makeStyledTv(renderSpanned(rDesc), 13.2f).apply {
+                            buildOrynChipRow(extractOrynInfoChips(rDesc), isLight)?.let { chipRow ->
+                                chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
+                                card.addView(chipRow)
+                            }
+                            val cleanRDesc = stripOrynRatingMeta(rDesc).ifBlank { rDesc }
+                            if (cleanRDesc.isNotBlank()) {
+                                card.addView(makeStyledTv(renderSpanned(cleanRDesc), 13.2f).apply {
                                     setLineSpacing(2.0f * density, 1.12f)
                                     setPadding(0, (5 * density).toInt(), 0, 0)
                                 })
@@ -27715,8 +27834,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 maxLines = 2
                                 ellipsize = TextUtils.TruncateAt.END
                             })
-                            if (hDesc.isNotBlank()) {
-                                card.addView(makeStyledTv(renderSpanned(hDesc), 12.7f).apply {
+                            buildOrynChipRow(extractOrynInfoChips(hDesc), isLight)?.let { chipRow ->
+                                chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
+                                card.addView(chipRow)
+                            }
+                            val cleanHDesc = stripOrynRatingMeta(hDesc).ifBlank { hDesc }
+                            if (cleanHDesc.isNotBlank()) {
+                                card.addView(makeStyledTv(renderSpanned(cleanHDesc), 12.7f).apply {
                                     setLineSpacing(1.8f * density, 1.1f)
                                     setPadding(0, (5 * density).toInt(), 0, 0)
                                     maxLines = 5
@@ -28462,46 +28586,63 @@ open class MediaHubActivity : AppCompatActivity() {
                     continue
                 }
                 val isNumbered = numPrefix.isNotBlank()
+                val isKeyPointBullet = !isNumbered && Regex("""^\s*\*\*[^*]+\*\*""").containsMatchIn(contentRaw)
                 val row = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.TOP
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (5 * density).toInt() }
+                    ).apply { bottomMargin = (8 * density).toInt() }
                 }
                 if (isNumbered) {
+                    // Numbered items get an accent circle so sequences (steps, rankings, causes) read clearly.
                     val badge = TextView(this@MediaHubActivity).apply {
                         text = numPrefix
-                        textSize = 11f
+                        textSize = 11.2f
                         setTypeface(null, Typeface.BOLD)
-                        setTextColor(titleCol)
+                        setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0B1220"))
                         gravity = Gravity.CENTER
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            setColor(accentCol)
                         }
-                        layoutParams = LinearLayout.LayoutParams((19 * density).toInt(), (19 * density).toInt()).apply {
+                        layoutParams = LinearLayout.LayoutParams((21 * density).toInt(), (21 * density).toInt()).apply {
                             topMargin = (2 * density).toInt()
-                            marginEnd = (9 * density).toInt()
+                            marginEnd = (10 * density).toInt()
                         }
                     }
                     row.addView(badge)
-                } else {
-                    val dot = View(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams((4.5f * density).toInt().coerceAtLeast(3), (4.5f * density).toInt().coerceAtLeast(3)).apply {
-                            topMargin = (7 * density).toInt()
+                } else if (isKeyPointBullet) {
+                    // Bold-lead key points get a slim accent bar instead of a plain dot.
+                    val bar = View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams((3 * density).toInt().coerceAtLeast(2), (15 * density).toInt()).apply {
+                            topMargin = (5 * density).toInt()
                             marginStart = (3 * density).toInt()
                             marginEnd = (9 * density).toInt()
                         }
                         background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 2 * density
+                            setColor(Color.parseColor(if (isLight) "#4F46E5" else "#818CF8"))
+                        }
+                    }
+                    row.addView(bar)
+                } else {
+                    val dot = View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams((5 * density).toInt().coerceAtLeast(3), (5 * density).toInt().coerceAtLeast(3)).apply {
+                            topMargin = (8 * density).toInt()
+                            marginStart = (2 * density).toInt()
+                            marginEnd = (9 * density).toInt()
+                        }
+                        background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(mutedCol)
+                            setColor(accentCol)
                         }
                     }
                     row.addView(dot)
                 }
-                val itemTv = makeStyledTv(renderSpanned(contentRaw), 13.9f).apply {
+                val itemTv = makeStyledTv(renderSpanned(contentRaw), if (isKeyPointBullet) 14.3f else 14.0f).apply {
+                    setLineSpacing(3.0f * density, 1.18f)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 row.addView(itemTv)
