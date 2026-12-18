@@ -20113,6 +20113,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Multi-turn Conversation History for Ask AI
             val chatHistory = mutableListOf<Pair<String, String>>()
+            // Tracks whether the previous turn actually used active-page context, so a short new-topic
+            // question in the same session is never misrouted as a page follow-up.
+            var lastTurnAttachedPage = false
 
             // Anchors Ask AI scroll to the top of a turn container so the user stays with their question
             fun scrollToTurnTop(turnView: View, smooth: Boolean = true, force: Boolean = false) {
@@ -20181,7 +20184,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val sharesPageTopic = qWordsRend.any { it in titleOverlapWords }
                 val shouldAttachActivePageSource = pageSourceHost.isNotBlank() && pageSourceUrl.isNotBlank() && !isInternalUrl && !isInternalTitle &&
                     (searchSources.isEmpty() || pageHasDeixisInQ || sharesPageTopic)
-                val isCatalogExpansionRender = Regex("""\b(?:other|more|all|popular|best|top|famous|similar)\s+(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""")
+                val isCatalogExpansionRender = Regex("""\b(?:any\s+)?(?:other|more|all|popular|best|top|famous|similar|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""")
                     .containsMatchIn(qRendLower) && searchSources.isNotEmpty()
                 if (shouldAttachActivePageSource && !isCatalogExpansionRender) {
                     allSources.add(BrowserSearchResult(title.ifBlank { pageSourceHost }, pageSourceUrl, pageSourceHost, ""))
@@ -20309,7 +20312,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             hasExtraAnchorInSnippet
                     }
                 }.take(3)
-                if (verifiedFactSources.isNotEmpty()) {
+                val cleanVerifiedEntityName: (String) -> String = { raw ->
+                    raw.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                }
+                val distinctVerifiedSources = verifiedFactSources.distinctBy { cleanVerifiedEntityName(it.title).lowercase(Locale.ROOT) }
+                if (distinctVerifiedSources.isNotEmpty()) {
                     val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -20324,8 +20333,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     verifiedBadgeScroll.addView(verifiedBadgeRow)
 
-                    for (vSrc in verifiedFactSources) {
-                        val cleanEntityName = vSrc.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "").trim()
+                    for (vSrc in distinctVerifiedSources) {
+                        val cleanEntityName = cleanVerifiedEntityName(vSrc.title)
                         val badgePill = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
@@ -22054,7 +22063,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 val isSingleSongMeaningQ = isSongListQuery &&
                     Regex("""\b(about|meaning|lyrics?|theme|themes|symbolism|story\s+behind|explain\s+(?:this|the)|who\s+(?:are|is|sang|wrote|produced|directed))\b""").containsMatchIn(qMetaLower) &&
-                    !Regex("""\b(other\s+(?:songs?|hits?|tracks?)|more\s+(?:songs?|hits?|tracks?)|all\s+songs?|discography|tracklist|playlist|top\s+\d+|best\s+songs?)\b""").containsMatchIn(qMetaLower)
+                    !Regex("""\b((?:any\s+)?(?:other|more|all)\s+(?:(?:best|top|popular|famous)\s+)?(?:songs?|hits?|tracks?)|all\s+songs?|discography|tracklist|playlist|top\s+\d+|best\s+songs?)\b""").containsMatchIn(qMetaLower)
 
                 val answerNamedArtistAll = listOfNotNull(
                     Regex("""(?im)^[•*\-▸‣]?\s*\*{0,2}(?:artist|band|singer|performer|group)s?\*{0,2}\s*(?::|—|–)\s*([^|\n(\[]+)""")
@@ -22732,8 +22741,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     // 1. Music platforms & song meanings -> You may like these (verified artist hits + genre peers)
                     if (isMusicSite) {
-                        val recArtist = titleArtistSegGlobal
-                        val recSong = titleWorkSegGlobal
+                        // Prefer the artist named in the question (or in the answer's own "X's catalogue" phrasing);
+                        // only fall back to the active page title when the follow-up is a pronoun question.
+                        val queryArtist = FokkSearchAggregator.extractMusicArtistFromQuery(cleanIntentQuestion)
+                        val answerArtist = Regex("""([\p{L}][\p{L}'’ .\-]+(?:\s+[\p{L}][\p{L}'’ .\-]*){0,2})['’]s\s+(?:[\p{L}'’&.\-]+\s+){0,2}(?:catalogue|catalog|songs?|discography|hits|music|melodies)""").find(cleanAnswerText.take(500))?.groupValues?.get(1)?.trim().orEmpty()
+                        val recArtist = queryArtist.ifBlank { answerArtist }.ifBlank { titleArtistSegGlobal }
+                        val recSong = if (queryArtist.isNotBlank() || answerArtist.isNotBlank()) "" else titleWorkSegGlobal
                         val tracks = FokkSearchAggregator.fetchSimilarMusicRecommendations(recSong, recArtist, max = 5)
                         if (tracks.size >= 2) {
                             val sem = java.util.concurrent.Semaphore(4)
@@ -24517,13 +24530,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     .toList()
                 val hasUnrelatedExternalEntities = externalCapEntities.isNotEmpty() &&
                     externalCapEntities.none { pageHayLower.contains(it.lowercase(Locale.ROOT)) }
-                val prevTurnWasPageAnchored = chatHistory.lastOrNull()?.first?.let { prevQ ->
-                    Regex("""\b(?:this|that|it|summarize|summary|tldr|explain|post|page|article|song|video|lyrics?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
+                val prevTurnWasPageAnchored = lastTurnAttachedPage && chatHistory.lastOrNull()?.first?.let { prevQ ->
+                    Regex("""\b(?:this|that|these|those|above|page|article|post|tweet|thread|video|clip|song|lyrics?|it|its|he|she|they|their)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
                 } ?: false
                 val isShortFollowUpPattern = qTokens.size <= 5 && qContentTokens.size <= 2 &&
                     Regex("""\b(?:who|when|why|where|cast|artists?|lyrics?|budget|rating|release|score|scored?|goals?|stats?|age|club|team|contract|injury|career|trophies?|more|else|produced|directed|meaning|story|plot|narrate)\b""").containsMatchIn(qLower)
+                // A self-contained new request in the same session (for example naming its own artist,
+                // topic, catalog, or how-to) must never inherit the active page or the previous turn.
+                val hasOwnCatalogRequest = Regex("""\b(?:(?:any\s+)?(?:other|more|all|popular|best|top|famous|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|movies?|films?|books?|albums?|episodes?|series|shows?)|songs?\s+(?:from|in|of)|movies?\s+(?:from|in|of)|discography|filmography|tracklist|watch\s+order|playlist)\b""").containsMatchIn(qLower) &&
+                    !Regex("""\b(?:this|that|the)\s+(?:artist|singer|vocalist|band|creator|director|actor|actress|author|composer|channel)\b|\b(?:his|her|their)\b""").containsMatchIn(qLower)
+                val hasOwnStandaloneTopic = qContentTokens.count { !pageHayLower.contains(it) } >= 2 &&
+                    Regex("""\b(?:how\s+to|steps?|guide|tutorial|install|setup|vs\.?|versus|compare|comparison|who\s+is|what\s+is|when\s+was|where\s+is|best|top|popular|recommend)\b""").containsMatchIn(qLower)
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
+                    !hasOwnCatalogRequest &&
+                    !hasOwnStandaloneTopic &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
                     (isShortFollowUpPattern ||
                         (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4) ||
@@ -24997,12 +25018,16 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    val asksCreatorCatalog = (Regex("""\b(?:other|more|all|popular|best|top|famous|similar)\s+(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""").containsMatchIn(qLow) &&
+                    val asksCreatorCatalog = (Regex("""\b(?:any\s+)?(?:other|more|all|popular|best|top|famous|similar|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""").containsMatchIn(qLow) &&
                         (Regex("""\b(?:this|that|the)\s+(?:artist|singer|vocalist|band|creator|director|actor|actress|author|composer|music\s+director|musician|channel)\b""").containsMatchIn(qLow) ||
                             Regex("""\b(?:his|her|their|by\s+(?:him|her|them))\b""").containsMatchIn(qLow))) ||
                         Regex("""\b(?:this|that|the)\s+(?:artist|singer|vocalist|band|composer|director|actor|actress|author)\b""").containsMatchIn(qLow)
                     if (asksCreatorCatalog) {
                         val creatorFromProse = when {
+                            Regex("""\b(?:singer|vocalist|artist|band|musician)\b""").containsMatchIn(qLow) ->
+                                Regex("""\b(?:sung|performed|vocals?)\s+by\s+([A-Z][^\n.,;:()\[\]]{2,36})""").find(combinedSearchText)?.groupValues?.get(1)
+                                    ?: Regex("""([A-Z][\p{L}'’ .\-]+(?:\s+[A-Z][\p{L}'’ .\-]*){0,2})['’]s\s+(?:[A-Z][\p{L}'’ .\-]+\s+)?(?:catalogue|catalog|songs?|discography|hits|music|melodies)""").find(combinedSearchText)?.groupValues?.get(1)
+                                    ?: Regex("""\b(?:singer|vocalist)\s+([A-Z][^\n.,;:()\[\]]{2,36})""").find(combinedSearchText)?.groupValues?.get(1)
                             Regex("""\b(?:composer|music\s+director)\b""").containsMatchIn(qLow) ->
                                 Regex("""\b(?:composed|music|scored)\s+by\s+([A-Z][^\n.,;:()\[\]]{2,36})""").find(combinedSearchText)?.groupValues?.get(1)
                             Regex("""\b(?:director)\b""").containsMatchIn(qLow) ->
@@ -25016,7 +25041,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         }?.let(::cleanCandName).orEmpty()
                         val channelFromCtx = Regex("""(?im)^Channel:\s*([^\n]+)$""").find(cleanPageCtx)?.groupValues?.get(1)?.trim().orEmpty()
                             .replace(Regex("""\s*(?:-|VEVO|Official|Topic)\s*$""", RegexOption.IGNORE_CASE), "").trim()
+                        // Duet credits ("performed by A and B") resolve to the lead artist for catalog lookup.
                         val creator = creatorFromProse.ifBlank { channelFromCtx }
+                            .split(Regex("""(?i)\s+(?:and|&|feat\.?|featuring|with)\s+""")).firstOrNull()?.trim().orEmpty()
                         if (creator.length >= 3) {
                             val catalogSuffix = when {
                                 Regex("""\b(movies?|films?|series|shows?|filmography)\b""").containsMatchIn(qLow) -> "movies filmography"
@@ -25133,11 +25160,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else ""
                     val isCatalogOrExternalFollowUp = !isInternalOrHomePage && !isPureSummaryRequest && (
                         typedFollowUpQuery.isNotBlank() ||
-                            Regex("""\b(?:other|more|all|popular|best|top|famous|similar)\s+(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography|articles?|reports?)\b""").containsMatchIn(qLower) ||
+                            Regex("""\b(?:any\s+)?(?:other|more|all|popular|best|top|famous|similar|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography|articles?|reports?)\b""").containsMatchIn(qLower) ||
                             Regex("""\b(?:songs?|tracks?|music)\s+(?:from|in|of)\s+(?:this|that|the)\b|\b(?:soundtrack|tracklist|discography|filmography|box\s+office|full\s+cast|sequels?|prequels?|episodes?)\b""").containsMatchIn(qLower)
                         )
                     val isEntityCatalogExpansion = !isInternalOrHomePage && !isPureSummaryRequest &&
-                        Regex("""\b(?:other|more|all|popular|best|top|famous|similar)\s+(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""")
+                        Regex("""\b(?:any\s+)?(?:other|more|all|popular|best|top|famous|similar|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|albums?|movies?|films?|series|shows?|books?|works?|releases?|discography|filmography)\b""")
                             .containsMatchIn(qLower) &&
                         (Regex("""\b(?:this|that|the)\s+(?:artist|singer|vocalist|band|creator|director|actor|actress|author|composer|channel)\b""").containsMatchIn(qLower) ||
                             Regex("""\b(?:his|her|their|by\s+(?:him|her|them))\b""").containsMatchIn(qLower))
@@ -25298,6 +25325,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     val attachPage = !isInternalOrHomePage && isReferentialQuery
+                    lastTurnAttachedPage = attachPage
                     val effectivePageContext = when {
                         !attachPage -> ""
                         isCatalogOrExternalFollowUp && typedFollowUpQuery.isNotBlank() ->
@@ -25754,6 +25782,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeStreamHandlers.clear()
                 turnRecordMap.clear()
                 chatHistory.clear()
+                lastTurnAttachedPage = false
                 chatSession.turns.clear()
                 currentChatHistoryKey = "chat_${System.currentTimeMillis()}"
                 lastChatSessionLeftForSource = null
@@ -25774,6 +25803,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Restore persisted Ask AI conversation turns and anchor at the last question
             if (chatSession.turns.isNotEmpty()) {
+                lastTurnAttachedPage = false
                 chatSession.shownImageUrls.clear()
                 chatSession.shownVideoKeys.clear()
                 sheetBinding.layoutChatEmptyState.visibility = View.GONE
@@ -26915,6 +26945,16 @@ open class MediaHubActivity : AppCompatActivity() {
             return label to value
         }
 
+        fun splitEntry(raw: String): Pair<String, String> {
+            val cleaned = raw.trim()
+            splitLabelValue(cleaned)?.let { if (it.first.length in 2..60) return it }
+            val bold = Regex("""^\*\*([^*]{2,80})\*\*\s*[—–\-:]\s*(.+)$""").find(cleaned)
+            if (bold != null) return bold.groupValues[1].trim() to bold.groupValues[2].trim()
+            val dash = Regex("""^(.{2,60}?)\s+[—–]\s+(.+)$""").find(cleaned)
+            if (dash != null) return dash.groupValues[1].trim() to dash.groupValues[2].trim()
+            return cleaned to ""
+        }
+
         fun flushProseBuffer() {
             val blockText = proseBuffer.joinToString("\n").trim()
             proseBuffer.clear()
@@ -26997,6 +27037,48 @@ open class MediaHubActivity : AppCompatActivity() {
                 return
             }
 
+            // Verdict Banner Card (introduced by a "The Verdict" / "Final Verdict" heading)
+            if (pendingSpecialSection == "VERDICT_BANNER" && blockText.length >= 24) {
+                pendingSpecialSection = ""
+                isFirstParagraphPending = false
+                hasTextSinceLastVisual = true
+                val verdictCard = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(
+                            Color.parseColor(if (isLight) "#EEF2FF" else "#101A30"),
+                            Color.parseColor(if (isLight) "#E0F2FE" else "#0B2338")
+                        )
+                    ).apply {
+                        cornerRadius = 16 * density
+                        setStroke((1.2f * density).toInt().coerceAtLeast(1), accentCol)
+                    }
+                    setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (4 * density).toInt()
+                        bottomMargin = (11 * density).toInt()
+                    }
+                }
+                verdictCard.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (3.5f * density).toInt().coerceAtLeast(2)).apply {
+                        bottomMargin = (8 * density).toInt()
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 99f
+                        setColor(accentCol)
+                    }
+                })
+                verdictCard.addView(makeStyledTv(renderSpanned(blockText), 14.1f, isBold = true).apply {
+                    setLineSpacing(2.6f * density, 1.14f)
+                })
+                addToTarget(verdictCard)
+                return
+            }
+
             // Opening lead paragraph before any heading:
             // Render clean, elevated editorial lead typography (no boxed left-bar card) with a subtle fade rule beneath.
             if (isFirstParagraphPending && !hasSeenHeadingOrCard && blockText.length >= 24) {
@@ -27036,7 +27118,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
             isFirstParagraphPending = false
             hasTextSinceLastVisual = true
-            pendingSpecialSection = ""
+            if (pendingSpecialSection !in setOf("RANKED_CARDS", "HORIZONTAL_PICKS", "BAR_CHART", "INFO_ROWS")) {
+                pendingSpecialSection = ""
+            }
             val tv = makeStyledTv(renderSpanned(blockText), 13.9f).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -27406,6 +27490,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     .trim()
                 val rawHeadLow = rawHead.lowercase(Locale.ROOT)
                 pendingSpecialSection = when {
+                    Regex("""^(?:editor'?s?\s+picks|top\s+picks|key\s+entries|featured(?:\s+picks)?|ranked\s+picks|highlights)$""").containsMatchIn(rawHeadLow) -> "RANKED_CARDS"
+                    Regex("""^(?:quick\s+picks|more\s+picks|browse\s+picks|curator'?s?\s+row)$""").containsMatchIn(rawHeadLow) -> "HORIZONTAL_PICKS"
+                    Regex("""^(?:visual\s+breakdown|numbers\s+compared|visual\s+comparison|chart\s+breakdown|score\s+breakdown)$""").containsMatchIn(rawHeadLow) -> "BAR_CHART"
+                    Regex("""^(?:the\s+verdict|final\s+verdict|our\s+verdict|quick\s+verdict)$""").containsMatchIn(rawHeadLow) -> "VERDICT_BANNER"
+                    Regex("""^(?:profile|key\s+facts|details\s+sheet|specifications|specs)$""").containsMatchIn(rawHeadLow) -> "INFO_ROWS"
                     Regex("""\b(?:timeline|story\s+progression|scene[\s-]+by[\s-]+scene|chronology|evolution|sequence\s+of\s+events|step[\s-]+by[\s-]+step\s+story|milestones?)\b""").containsMatchIn(rawHeadLow) -> "TIMELINE"
                     Regex("""\b(?:live\s+snapshot|at\s+a\s+glance|market\s+snapshot|price\s+summary|scoreboard|quick\s+facts|ratings?)\b""").containsMatchIn(rawHeadLow) -> "KPI_STRIP"
                     Regex("""\b(?:key\s+numbers|by\s+the\s+numbers|track\s+snapshot|career\s+snapshot|quick\s+specs|quick\s+stats|key\s+stats|statistics|stats\s+snapshot)\b""").containsMatchIn(rawHeadLow) -> "STAT_GRID"
@@ -27483,6 +27572,333 @@ open class MediaHubActivity : AppCompatActivity() {
             if (bulletMatch != null) {
                 flushProseBuffer()
                 isFirstParagraphPending = false
+
+                // 5a-pre. Vertical Ranked Cards ("Editor's Picks", "Top Picks", "Key Entries")
+                if (pendingSpecialSection == "RANKED_CARDS" && hasTextSinceLastVisual) {
+                    val entries = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && entries.size < 8) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        entries.add(splitEntry(bm.groupValues[2].trim()))
+                        look++
+                    }
+                    if (entries.size >= 2 && entries.any { it.second.isNotBlank() }) {
+                        val listHolder = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        val rankAccents = listOf(
+                            if (isLight) "#4F46E5" else "#818CF8",
+                            if (isLight) "#0284C7" else "#38BDF8",
+                            if (isLight) "#059669" else "#34D399",
+                            if (isLight) "#D97706" else "#FBBF24"
+                        )
+                        entries.forEachIndexed { rIdx, (rTitle, rDesc) ->
+                            val accent = Color.parseColor(rankAccents[rIdx % rankAccents.size])
+                            val card = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 14 * density
+                                    setColor(cardBgCol)
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                }
+                                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (8 * density).toInt() }
+                            }
+                            val topRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.TOP
+                            }
+                            topRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = (rIdx + 1).toString().padStart(2, '0')
+                                textSize = 10.5f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(Color.WHITE)
+                                gravity = Gravity.CENTER
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(accent)
+                                }
+                                setPadding((7 * density).toInt(), (3 * density).toInt(), (7 * density).toInt(), (3 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply {
+                                    topMargin = (1 * density).toInt()
+                                    marginEnd = (9 * density).toInt()
+                                }
+                            })
+                            topRow.addView(makeStyledTv(renderSpanned(rTitle), 14.1f, isBold = true).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            })
+                            card.addView(topRow)
+                            if (rDesc.isNotBlank()) {
+                                card.addView(makeStyledTv(renderSpanned(rDesc), 13.2f).apply {
+                                    setLineSpacing(2.0f * density, 1.12f)
+                                    setPadding(0, (5 * density).toInt(), 0, 0)
+                                })
+                            }
+                            listHolder.addView(card)
+                        }
+                        addToTarget(listHolder)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5a-post. Horizontal Swipe Cards ("Quick Picks")
+                if (pendingSpecialSection == "HORIZONTAL_PICKS" && hasTextSinceLastVisual) {
+                    val entries = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && entries.size < 8) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        entries.add(splitEntry(bm.groupValues[2].trim()))
+                        look++
+                    }
+                    if (entries.size >= 2 && entries.any { it.second.isNotBlank() }) {
+                        val scroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }.also { attachHorizontalTouchGuard(it) }
+                        val row = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                        }
+                        val cardAccents = listOf(
+                            if (isLight) "#4F46E5" else "#818CF8",
+                            if (isLight) "#0284C7" else "#38BDF8",
+                            if (isLight) "#059669" else "#34D399",
+                            if (isLight) "#D97706" else "#FBBF24"
+                        )
+                        entries.forEachIndexed { hIdx, (hTitle, hDesc) ->
+                            val accent = Color.parseColor(cardAccents[hIdx % cardAccents.size])
+                            val card = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 16 * density
+                                    setColor(cardBgCol)
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                }
+                                setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (228 * density).toInt(),
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (9 * density).toInt() }
+                            }
+                            card.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams((26 * density).toInt(), (3 * density).toInt()).apply {
+                                    bottomMargin = (8 * density).toInt()
+                                }
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 99f
+                                    setColor(accent)
+                                }
+                            })
+                            card.addView(makeStyledTv(renderSpanned(hTitle), 13.8f, isBold = true).apply {
+                                maxLines = 2
+                                ellipsize = TextUtils.TruncateAt.END
+                            })
+                            if (hDesc.isNotBlank()) {
+                                card.addView(makeStyledTv(renderSpanned(hDesc), 12.7f).apply {
+                                    setLineSpacing(1.8f * density, 1.1f)
+                                    setPadding(0, (5 * density).toInt(), 0, 0)
+                                    maxLines = 5
+                                    ellipsize = TextUtils.TruncateAt.END
+                                })
+                            }
+                            row.addView(card)
+                        }
+                        scroll.addView(row)
+                        addToTarget(scroll)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
+
+                // 5a-chart. Accurate Proportional Bar Chart ("Visual Breakdown", "Numbers Compared")
+                if (pendingSpecialSection == "BAR_CHART" && hasTextSinceLastVisual) {
+                    val rawItems = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && rawItems.size < 6) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val lv = splitLabelValue(bm.groupValues[2].trim()) ?: break
+                        rawItems.add(lv)
+                        look++
+                    }
+                    fun leadingNumber(raw: String): Double? {
+                        val clean = raw.replace(Regex("""\*\*|==|\[[^\]]*]"""), "").trim()
+                        val m = Regex("""-?\d+(?:[.,]\d+)?""").find(clean) ?: return null
+                        if (m.range.first > 24) return null
+                        return m.value.replace(",", "").toDoubleOrNull()
+                    }
+                    val parsed = rawItems.map { (lbl, valRaw) -> Triple(lbl, valRaw, leadingNumber(valRaw)) }
+                    val nums = parsed.mapNotNull { it.third }
+                    if (parsed.size >= 2 && nums.size == parsed.size && nums.all { it >= 0.0 } && (nums.maxOrNull() ?: 0.0) > 0.0) {
+                        val maxVal = nums.maxOrNull() ?: 1.0
+                        val chartCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 14 * density
+                                setColor(cardBgCol)
+                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                            }
+                            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        val barAccents = listOf(
+                            if (isLight) "#4F46E5" else "#818CF8",
+                            if (isLight) "#0284C7" else "#38BDF8",
+                            if (isLight) "#059669" else "#34D399",
+                            if (isLight) "#D97706" else "#FBBF24"
+                        )
+                        parsed.forEachIndexed { bIdx, (bLabel, bValue, bNum) ->
+                            val accent = Color.parseColor(barAccents[bIdx % barAccents.size])
+                            val frac = ((bNum ?: 0.0) / maxVal).toFloat().coerceIn(0.02f, 1f)
+                            val headRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                            }
+                            headRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = bLabel
+                                textSize = 12.2f
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(textCol)
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            })
+                            headRow.addView(makeStyledTv(renderSpanned(bValue), 12.4f, isBold = true).apply {
+                                setTextColor(accent)
+                                maxLines = 1
+                            })
+                            chartCard.addView(headRow)
+                            val track = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 99f
+                                    setColor(if (isLight) "#E2E8F0" else "#1B2435")
+                                }
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    (9 * density).toInt()
+                                ).apply {
+                                    topMargin = (6 * density).toInt()
+                                    bottomMargin = if (bIdx == parsed.lastIndex) 0 else (12 * density).toInt()
+                                }
+                            }
+                            track.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac)
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 99f
+                                    setColor(accent)
+                                }
+                            })
+                            if (frac < 0.999f) {
+                                track.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (1f - frac).coerceAtLeast(0.001f))
+                                })
+                            }
+                            chartCard.addView(track)
+                        }
+                        addToTarget(chartCard)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    } else {
+                        pendingSpecialSection = ""
+                    }
+                }
+
+                // 5a-info. Vertical Spec-Sheet Rows ("Key Facts", "Profile", "Specifications")
+                if (pendingSpecialSection == "INFO_ROWS" && hasTextSinceLastVisual) {
+                    val pairs = mutableListOf<Pair<String, String>>()
+                    var look = idx
+                    while (look < lines.size && pairs.size < 9) {
+                        val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
+                        val lv = splitLabelValue(bm.groupValues[2].trim()) ?: break
+                        pairs.add(lv)
+                        look++
+                    }
+                    if (pairs.size >= 2) {
+                        val infoCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 14 * density
+                                setColor(cardBgCol)
+                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                            }
+                            setPadding((13 * density).toInt(), (4 * density).toInt(), (13 * density).toInt(), (4 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (4 * density).toInt()
+                                bottomMargin = (12 * density).toInt()
+                            }
+                        }
+                        pairs.forEachIndexed { pIdx, (pLabel, pValue) ->
+                            if (pIdx > 0) {
+                                infoCard.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                    setBackgroundColor(borderCol)
+                                })
+                            }
+                            val infoRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.TOP
+                                setPadding(0, (9 * density).toInt(), 0, (9 * density).toInt())
+                            }
+                            infoRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = pLabel
+                                textSize = 10.8f
+                                setTypeface(null, Typeface.BOLD)
+                                letterSpacing = 0.03f
+                                setTextColor(mutedCol)
+                                maxLines = 2
+                                ellipsize = TextUtils.TruncateAt.END
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (96 * density).toInt(),
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (10 * density).toInt() }
+                            })
+                            infoRow.addView(makeStyledTv(renderSpanned(pValue), 13.3f).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            })
+                            infoCard.addView(infoRow)
+                        }
+                        addToTarget(infoCard)
+                        hasTextSinceLastVisual = false
+                        pendingSpecialSection = ""
+                        idx = look
+                        continue
+                    }
+                }
 
                 // 5a. Vertical Timeline Card when introduced by a Timeline / Story Progression heading (and separated by text)
                 if (pendingSpecialSection == "TIMELINE" && hasTextSinceLastVisual) {

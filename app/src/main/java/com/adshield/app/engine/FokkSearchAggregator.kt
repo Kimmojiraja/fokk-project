@@ -1615,12 +1615,17 @@ object FokkSearchAggregator {
                     d.contains("gaana.com") || d.contains("wynk.in") || d.contains("youtube.com")
                 val isEnrichable = src.sourceType != "ENCYCLOPEDIA" &&
                     src.sourceType != "FACT_DB" &&
-                    (src.snippet.length < 500 || src.snippet.endsWith("...") || src.snippet.endsWith("…")) &&
+                    (src.snippet.length < 900 || src.snippet.endsWith("...") || src.snippet.endsWith("…")) &&
                     !isUnreadableMediaSite
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
-                if (topRanked[idx].url.contains("news.google.com")) 1 else 0
-            }.take(6)
+                val src = topRanked[idx]
+                when {
+                    src.snippet.trim().length < 220 -> 0
+                    src.url.contains("news.google.com") -> 1
+                    else -> 2
+                }
+            }.take(8)
 
             if (indicesToEnrich.isEmpty()) {
                 topRanked
@@ -3767,6 +3772,64 @@ object FokkSearchAggregator {
         return intersection.toFloat() / union.toFloat()
     }
 
+    internal fun musicArtistTokens(name: String): List<String> = name
+        .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+        .lowercase(Locale.ROOT)
+        .split(Regex("""[^a-z0-9]+"""))
+        .filter { it.length >= 2 && !isFunctionalStopWord(it) }
+        .distinct()
+
+    internal fun isSameMusicArtist(requestedArtist: String, candidateArtist: String): Boolean {
+        val reqTokens = musicArtistTokens(requestedArtist)
+        if (reqTokens.isEmpty()) return false
+        val candNorm = " " + candidateArtist.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim() + " "
+        return reqTokens.all { tok -> candNorm.contains(" $tok ") }
+    }
+
+    /**
+     * Extracts an artist name typed directly by the user (for example "Sid Sriram best songs in Telugu").
+     * Returns "" for pronoun follow-ups such as "any other best songs from this singer".
+     */
+    internal fun extractMusicArtistFromQuery(rawQuery: String): String {
+        val q = rawQuery.replace(Regex("""[*_`"]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        if (q.isBlank()) return ""
+        val blocked = setOf(
+            "what", "which", "who", "when", "where", "why", "how", "give", "show", "tell", "list", "me", "my",
+            "the", "this", "that", "these", "those", "a", "an", "some", "any", "all", "more", "other", "another",
+            "best", "top", "popular", "famous", "greatest", "iconic", "latest", "new", "hit", "hits",
+            "song", "songs", "track", "tracks", "single", "singles", "album", "albums", "discography", "music",
+            "playlist", "singer", "singers", "vocalist", "artist", "artists", "band", "composer", "director",
+            "from", "of", "by", "in", "on", "for", "with", "and", "or", "please", "about", "explain", "meaning",
+            "lyrics", "find", "recommend", "suggest", "also", "him", "her", "his", "their", "its",
+            "telugu", "tamil", "hindi", "english", "malayalam", "kannada", "bollywood", "tollywood", "kollywood",
+            "indian", "south", "film", "films", "movie", "movies", "cinema"
+        )
+        val adj = "(?:best|top|popular|famous|greatest|iconic|hit|latest|new|other|more)"
+        val pluralNoun = "(?:songs|tracks|hits|singles|albums|discography)"
+        val anyNoun = "(?:songs?|tracks?|hits?|singles?|albums?|discography)"
+        val patterns = listOf(
+            Regex("""\b$anyNoun\s+(?:of|by|from)\s+([\p{L}][\p{L}'’ .\-]*(?:\s+[\p{L}][\p{L}'’ .\-]*){0,3})""", RegexOption.IGNORE_CASE),
+            Regex("""\b([\p{L}][\p{L}'’ .\-]*(?:\s+[\p{L}][\p{L}'’ .\-]*){0,3})['’]s\s+(?:\w+\s+){0,2}$anyNoun\b""", RegexOption.IGNORE_CASE),
+            Regex("""^((?!(?:what|which|who|when|where|why|how|give|show|tell|list|any|other|more|all)\b)[\p{L}][\p{L}'’ .\-]*(?:\s+[\p{L}][\p{L}'’ .\-]*){0,3})\s+(?:$adj\s+){0,2}$pluralNoun\b""", RegexOption.IGNORE_CASE)
+        )
+        for (rx in patterns) {
+            val raw = rx.find(q)?.groupValues?.get(1)?.trim().orEmpty()
+            if (raw.isBlank()) continue
+            val kept = mutableListOf<String>()
+            for (w in raw.split(Regex("""\s+"""))) {
+                if (w.isBlank()) continue
+                val wl = w.lowercase(Locale.ROOT).trim('.', ',', '?', '!', '\'', '’')
+                if (wl.isBlank() || wl in blocked) break
+                kept.add(w)
+                if (kept.size >= 3) break
+            }
+            if (kept.isNotEmpty()) {
+                return kept.joinToString(" ").replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+            }
+        }
+        return ""
+    }
+
     /**
      * Fetches curated, artwork-backed track recommendations related to an active song/artist
      * using the free iTunes Search catalog (zero API key required), excluding covers/karaoke
@@ -3807,7 +3870,7 @@ object FokkSearchAggregator {
             val primaryGenre: String
         )
 
-        fun queryItunesSongs(term: String, limit: Int, attribute: String = ""): Pair<List<RawTrackCandidate>, Pair<String, Int>> {
+        fun queryItunesSongs(term: String, limit: Int, attribute: String = "", includeSongMatch: Boolean = false): Pair<List<RawTrackCandidate>, Pair<String, Int>> {
             if (term.isBlank()) return emptyList<RawTrackCandidate>() to ("" to 0)
             var conn: HttpURLConnection? = null
             val out = mutableListOf<RawTrackCandidate>()
@@ -3838,7 +3901,7 @@ object FokkSearchAggregator {
                         if (detectedYear == 0 && yearNum in 1950..2030) detectedYear = yearNum
                         val trackNorm = track.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "")
                             .lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
-                        if (songNormLow.length >= 3 && (trackNorm == songNormLow || trackNorm.startsWith("$songNormLow "))) {
+                        if (!includeSongMatch && songNormLow.length >= 3 && (trackNorm == songNormLow || trackNorm.startsWith("$songNormLow "))) {
                             continue
                         }
                         val art = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "600x600bb")
@@ -3858,6 +3921,19 @@ object FokkSearchAggregator {
                 conn?.disconnect()
             }
             return out to (detectedGenre to detectedYear)
+        }
+
+        fun resolveArtistFromSongTitle(): String {
+            if (cleanSong.isBlank() || songNormLow.length < 3) return ""
+            val (songPool, _) = queryItunesSongs(cleanSong, 8, includeSongMatch = true)
+            val exactSong = songPool.firstOrNull { cand ->
+                val tn = cand.item.title.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "")
+                    .lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                tn == songNormLow || tn.startsWith("$songNormLow ")
+            }
+            return exactSong?.item?.artist.orEmpty()
+                .split(Regex("""\s*(?:&|,|feat\.?|ft\.?|with)\s*"""), limit = 2)
+                .firstOrNull()?.trim().orEmpty()
         }
 
         val seenKeys = mutableSetOf<String>()
@@ -3882,30 +3958,32 @@ object FokkSearchAggregator {
         }
 
         if (searchArtist.isNotBlank()) {
-            val (attrPool, attrMeta) = queryItunesSongs(searchArtist, 16, attribute = "artistTerm")
-            val (fallbackPool, fbMeta) = if (attrPool.size < 4) queryItunesSongs(cleanArtist, 14) else emptyList<RawTrackCandidate>() to ("" to 0)
-            val combinedPool = attrPool + fallbackPool
-            var detectedGenre = combinedPool.firstOrNull { matchesSameArtist(it.item.artist) && it.primaryGenre.isNotBlank() }?.primaryGenre
-                ?: attrMeta.first.ifBlank { fbMeta.first }
-            var detectedYear = combinedPool.firstOrNull { matchesSameArtist(it.item.artist) && (it.item.year.toIntOrNull() ?: 0) > 1950 }?.item?.year?.toIntOrNull()
-                ?: if (attrMeta.second > 0) attrMeta.second else fbMeta.second
-            if (detectedYear == 0 && cleanSong.isNotBlank()) {
-                val (songMetaPool, songMeta) = queryItunesSongs("$searchArtist $cleanSong", 6)
-                if (detectedGenre.isBlank()) detectedGenre = songMeta.first
-                detectedYear = songMeta.second.takeIf { it > 1950 }
-                    ?: songMetaPool.firstOrNull()?.item?.year?.toIntOrNull()
-                    ?: 0
+            val (attrPool, _) = queryItunesSongs(searchArtist, 16, attribute = "artistTerm")
+            val attrStrict = attrPool.filter { matchesSameArtist(it.item.artist) }
+            val (fallbackPool, _) = if (attrStrict.size < 3) queryItunesSongs(cleanArtist, 14) else emptyList<RawTrackCandidate>() to ("" to 0)
+            var strictlyMatched = (attrStrict + fallbackPool.filter { matchesSameArtist(it.item.artist) })
+                .distinctBy { "${it.item.title.lowercase(Locale.ROOT)}|${it.item.artist.lowercase(Locale.ROOT)}" }
+            // A wrong artist hint (for example a director or label parsed from a video title) must never
+            // pull in unrelated genre peers. Recover the real artist from an exact lookup of the song title.
+            if (strictlyMatched.isEmpty() && cleanSong.isNotBlank() && songNormLow.length >= 3) {
+                val resolvedArtist = resolveArtistFromSongTitle()
+                if (resolvedArtist.length >= 2 && !isSameMusicArtist(searchArtist, resolvedArtist)) {
+                    val (realPool, _) = queryItunesSongs(resolvedArtist, 16, attribute = "artistTerm")
+                    strictlyMatched = realPool.filter { isSameMusicArtist(resolvedArtist, it.item.artist) }
+                }
             }
-
-            val strictlyMatched = combinedPool.filter { matchesSameArtist(it.item.artist) }
+            // Genre and year come only from tracks that truly match the resolved artist.
+            val detectedGenre = strictlyMatched.firstOrNull { it.primaryGenre.isNotBlank() }?.primaryGenre.orEmpty()
+            val detectedYear = strictlyMatched.firstOrNull { (it.item.year.toIntOrNull() ?: 0) > 1950 }?.item?.year?.toIntOrNull() ?: 0
             for (cand in strictlyMatched) {
                 val key = cand.item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
                 if (seenKeys.add(key)) {
                     results.add(cand.item)
-                    if (results.size >= (max - 1).coerceAtLeast(3)) break
+                    if (results.size >= max) break
                 }
             }
-            if (results.size < max && detectedGenre.isNotBlank()) {
+            // Only add same-genre peers when the artist genuinely matched but has too few tracks here.
+            if (strictlyMatched.size < 2 && results.size < max && detectedGenre.isNotBlank()) {
                 val decadeHint = when (detectedYear) {
                     in 1995..2004 -> "2000s"
                     in 2005..2014 -> "2010s"
@@ -3928,11 +4006,24 @@ object FokkSearchAggregator {
                 }
             }
         } else {
-            val (songPool, _) = queryItunesSongs(cleanSong, 10)
-            for (cand in songPool) {
-                if (results.size >= max) break
-                val key = cand.item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
-                if (seenKeys.add(key)) results.add(cand.item)
+            // No artist hint: recover the real artist from an exact song-title match first.
+            val resolvedArtist = resolveArtistFromSongTitle()
+            if (resolvedArtist.length >= 2) {
+                val (realPool, _) = queryItunesSongs(resolvedArtist, 16, attribute = "artistTerm")
+                val matched = realPool.filter { isSameMusicArtist(resolvedArtist, it.item.artist) }
+                for (cand in matched) {
+                    if (results.size >= max) break
+                    val key = cand.item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                    if (seenKeys.add(key)) results.add(cand.item)
+                }
+            }
+            if (results.isEmpty()) {
+                val (songPool, _) = queryItunesSongs(cleanSong, 10)
+                for (cand in songPool) {
+                    if (results.size >= max) break
+                    val key = cand.item.title.replace(Regex("""\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                    if (seenKeys.add(key)) results.add(cand.item)
+                }
             }
         }
         results.take(max)

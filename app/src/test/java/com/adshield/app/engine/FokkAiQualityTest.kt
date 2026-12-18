@@ -105,6 +105,47 @@ class FokkAiQualityTest {
     }
 
     @Test
+    fun `music artist matching rejects wrong title-parsed artists and extracts query artists`() {
+        assertTrue(FokkSearchAggregator.isSameMusicArtist("Sid Sriram", "Sid Sriram & Aishwarya Ravichandran"))
+        assertTrue(FokkSearchAggregator.isSameMusicArtist("Beverly Ann", "Beverly Ann"))
+        assertFalse(FokkSearchAggregator.isSameMusicArtist("Bharat Kamma", "Mohit Lalwani & Bharat Kamal"))
+        assertFalse(FokkSearchAggregator.isSameMusicArtist("", "Sid Sriram"))
+
+        assertEquals("Sid sriram", FokkSearchAggregator.extractMusicArtistFromQuery("Sid sriram best songs in Telugu"))
+        assertEquals("Arijit Singh", FokkSearchAggregator.extractMusicArtistFromQuery("best songs of Arijit Singh"))
+        assertEquals("Sid Sriram", FokkSearchAggregator.extractMusicArtistFromQuery("Sid Sriram's top tracks"))
+        assertEquals("", FokkSearchAggregator.extractMusicArtistFromQuery("Any other best songs from this singer"))
+        assertEquals("", FokkSearchAggregator.extractMusicArtistFromQuery("What is this song about and who are the artists?"))
+    }
+
+    @Test
+    fun `catalog follow-ups with adjectives select showcase layouts and vary by turn`() {
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.CURATED_SHOWCASE,
+            FokkAiEngine.classifyAnswerFormatMode("Any other best songs from this singer")
+        )
+        assertEquals(
+            FokkAiEngine.AnswerFormatMode.CURATED_SHOWCASE,
+            FokkAiEngine.classifyAnswerFormatMode("Sid sriram best songs in Telugu")
+        )
+        val bp0 = FokkAiEngine.buildQueryFormatBlueprint("Any other best songs from this singer", turnCount = 0)
+        val bp1 = FokkAiEngine.buildQueryFormatBlueprint("Any other best songs from this singer", turnCount = 1)
+        assertTrue(bp0.contains("Ranked / Curated Entries"))
+        assertTrue(bp0 != bp1)
+    }
+
+    @Test
+    fun `curated showcase rotates through five distinct modern layouts`() {
+        val blueprints = (0..4).map {
+            FokkAiEngine.buildQueryFormatBlueprint("Sid sriram best songs in Telugu", turnCount = it)
+        }
+        assertEquals(5, blueprints.toSet().size)
+        assertTrue(blueprints.any { it.contains("Editor's Picks") })
+        assertTrue(blueprints.any { it.contains("Quick Picks") })
+        assertTrue(blueprints.any { it.contains("At a Glance") })
+    }
+
+    @Test
     fun `buildQueryFormatBlueprint selects distinct layouts per intent`() {
         val songBp = FokkAiEngine.buildQueryFormatBlueprint("What does this song mean", "m.youtube.com")
         val sportsBp = FokkAiEngine.buildQueryFormatBlueprint("Popular fights of Jon Jones")
