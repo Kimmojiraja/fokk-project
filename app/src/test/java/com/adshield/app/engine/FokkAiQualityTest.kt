@@ -769,26 +769,29 @@ class FokkAiQualityTest {
     }
 
     @Test
-    fun `org domain resolver, multi-domain search expansion, and bottom slot fallback work cleanly`() {
-        assertEquals("imdb.com", FokkSearchAggregator.resolveOrgDomain("IMDb"))
-        assertEquals("rottentomatoes.com", FokkSearchAggregator.resolveOrgDomain("RT"))
-        assertEquals("metacritic.com", FokkSearchAggregator.resolveOrgDomain("Metacritic"))
-        assertEquals("netflix.com", FokkSearchAggregator.resolveOrgDomain("Netflix"))
-        assertEquals("max.com", FokkSearchAggregator.resolveOrgDomain("Max"))
-        assertEquals("primevideo.com", FokkSearchAggregator.resolveOrgDomain("Prime Video"))
-        assertEquals("disneyplus.com", FokkSearchAggregator.resolveOrgDomain("Disney+"))
-        assertEquals("hotstar.com", FokkSearchAggregator.resolveOrgDomain("JioHotstar"))
-        assertEquals("letterboxd.com", FokkSearchAggregator.resolveOrgDomain("letterboxd.com"))
+    fun `org domain resolver uses live source domains dynamically without hardcoded entity lists`() {
+        val liveDomains = listOf(
+            "nature.com", "tripadvisor.com", "goodreads.com", "seriouseats.com",
+            "bundesliga.com", "rtings.com", "github.com", "hotstar.com", "imdb.com"
+        )
+        assertEquals("imdb.com", FokkSearchAggregator.resolveOrgDomain("IMDb", liveDomains))
+        assertEquals("rottentomatoes.com", FokkSearchAggregator.resolveOrgDomain("RT", liveDomains))
+        assertEquals("metacritic.com", FokkSearchAggregator.resolveOrgDomain("MC", liveDomains))
+        assertEquals("nature.com", FokkSearchAggregator.resolveOrgDomain("Nature", liveDomains))
+        assertEquals("seriouseats.com", FokkSearchAggregator.resolveOrgDomain("Serious Eats", liveDomains))
+        assertEquals("bundesliga.com", FokkSearchAggregator.resolveOrgDomain("Bundesliga", liveDomains))
+        assertEquals("hotstar.com", FokkSearchAggregator.resolveOrgDomain("JioHotstar", liveDomains))
+        assertEquals("letterboxd.com", FokkSearchAggregator.resolveOrgDomain("letterboxd.com", liveDomains))
         assertEquals("gsmarena.com", FokkSearchAggregator.resolveOrgDomain("GSMArena"))
-        assertEquals("rtings.com", FokkSearchAggregator.resolveOrgDomain("RTINGS"))
-        assertEquals("tripadvisor.com", FokkSearchAggregator.resolveOrgDomain("TripAdvisor"))
-        assertEquals("github.com", FokkSearchAggregator.resolveOrgDomain("GitHub"))
+        assertEquals("rtings.com", FokkSearchAggregator.resolveOrgDomain("RTINGS", liveDomains))
+        assertEquals("tripadvisor.com", FokkSearchAggregator.resolveOrgDomain("TripAdvisor", liveDomains))
+        assertEquals("github.com", FokkSearchAggregator.resolveOrgDomain("GitHub", liveDomains))
 
         val movieQueries = FokkSearchAggregator.extractSearchQueries("Best DC movies to watch")
         assertTrue(movieQueries.any { it.contains("IMDb", ignoreCase = true) && it.contains("streaming", ignoreCase = true) })
 
-        val productQueries = FokkSearchAggregator.extractSearchQueries("Best noise cancelling headphones")
-        assertTrue(productQueries.any { it.contains("price", ignoreCase = true) && it.contains("reviews", ignoreCase = true) })
+        val genericRecommend = FokkSearchAggregator.extractSearchQueries("Best noise cancelling headphones")
+        assertTrue(genericRecommend.any { it.contains("ratings", ignoreCase = true) && it.contains("reviews", ignoreCase = true) })
 
         val singleParagraph = "The Dark Knight set a benchmark for modern superhero cinema with Heath Ledger's iconic performance."
         val bottomOnlyPlan = FokkAiEngine.planVisualInterleaving(
@@ -803,5 +806,50 @@ class FokkAiQualityTest {
         val showcaseBp = FokkAiEngine.buildQueryFormatBlueprint("Best DC movies to watch", turnCount = 0)
         assertFalse(showcaseBp.contains("~50 words max"))
         assertFalse(showcaseBp.contains("4–6 one-line entries"))
+    }
+
+    @Test
+    fun `strict visual title filtering prevents single-word homonym, first-name, and off-domain mismatches`() {
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Animal",
+                candidateTitle = "Animal Control (TV series)",
+                candidateDesc = "American television sitcom",
+                contextHint = "film",
+                contextText = "Pehle Bhi Main song from Animal 2023 directed by Sandeep Reddy Vanga starring Ranbir Kapoor"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Vishal",
+                candidateTitle = "Vishal Dadlani",
+                candidateDesc = "Indian singer and composer",
+                contextHint = "song",
+                contextText = "Vishal Mishra song Pehle Bhi Main"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Power dynamics",
+                candidateTitle = "Microsoft Dynamics",
+                candidateDesc = "Microsoft software",
+                contextHint = "series",
+                contextText = "Moon Knight and Daredevil which is best to watch TV series"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Daredevil",
+                candidateTitle = "Daredevil (TV series)",
+                candidateDesc = "American television series",
+                contextHint = "series",
+                contextText = "Moon Knight and Daredevil TV series on Disney+"
+            )
+        )
+
+        val compEnts = FokkSearchAggregator.extractComparisonEntities("Yes I like moon knight and daredevil which is best to watch")
+        assertEquals(2, compEnts.size)
+        assertTrue(compEnts[0].equals("Moon Knight", ignoreCase = true))
+        assertTrue(compEnts[1].equals("Daredevil", ignoreCase = true))
     }
 }
