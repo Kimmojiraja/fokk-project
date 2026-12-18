@@ -804,4 +804,53 @@ class FokkAiQualityTest {
         assertFalse(showcaseBp.contains("~50 words max"))
         assertFalse(showcaseBp.contains("4–6 one-line entries"))
     }
+
+    @Test
+    fun `strict visual title filtering prevents single-word homonym, first-name, and off-domain mismatches`() {
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Animal",
+                candidateTitle = "Animal Control (TV series)",
+                candidateDesc = "American television sitcom",
+                contextHint = "film",
+                contextText = "Pehle Bhi Main song from Animal 2023 directed by Sandeep Reddy Vanga starring Ranbir Kapoor"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Vishal",
+                candidateTitle = "Vishal Dadlani",
+                candidateDesc = "Indian singer and composer",
+                contextHint = "song",
+                contextText = "Vishal Mishra song Pehle Bhi Main"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Power dynamics",
+                candidateTitle = "Microsoft Dynamics",
+                candidateDesc = "Microsoft software",
+                contextHint = "series",
+                contextText = "Moon Knight and Daredevil which is best to watch TV series"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Daredevil",
+                candidateTitle = "Daredevil (TV series)",
+                candidateDesc = "American television series",
+                contextHint = "series",
+                contextText = "Moon Knight and Daredevil TV series on Disney+"
+            )
+        )
+
+        val compEnts = FokkSearchAggregator.extractComparisonEntities("Yes I like moon knight and daredevil which is best to watch")
+        assertEquals(2, compEnts.size)
+        assertTrue(compEnts[0].equals("Moon Knight", ignoreCase = true))
+        assertTrue(compEnts[1].equals("Daredevil", ignoreCase = true))
+
+        assertEquals("bundesliga.com", FokkSearchAggregator.resolveOrgDomain("Bundesliga"))
+        val sportsQ = FokkSearchAggregator.extractSearchQueries("Why did Bayern Munich decide against signing Lewandowski?")
+        assertTrue(sportsQ.any { it.contains("league", ignoreCase = true) && it.contains("standings", ignoreCase = true) })
+    }
 }

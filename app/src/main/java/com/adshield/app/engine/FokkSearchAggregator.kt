@@ -695,11 +695,11 @@ object FokkSearchAggregator {
             .replace(Regex("""[?!.,;()]+"""), " ")
         val stopWords = setOf(
             "How", "What", "Which", "Who", "Why", "When", "Where", "Does", "Do", "Did", "Is", "Are",
-            "Can", "Could", "Would", "Should", "Ok", "Ook", "Okay", "Now", "Leave", "Say", "Tell",
-            "Compare", "Compared", "Comparison", "Versus", "Current", "Performance", "Statistically",
-            "Stats", "Other", "Like", "Premier", "League", "Wingers", "Players", "Between",
-            "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From", "Better", "Best",
-            "Previous", "Earlier", "Older", "Epic", "Epics", "Story", "Parts", "Part"
+            "Can", "Could", "Would", "Should", "Ok", "Ook", "Okay", "Yes", "No", "Like", "Watch",
+            "Now", "Leave", "Say", "Tell", "Compare", "Compared", "Comparison", "Versus", "Current",
+            "Performance", "Statistically", "Stats", "Other", "Premier", "League", "Wingers",
+            "Players", "Between", "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From",
+            "Better", "Best", "Previous", "Earlier", "Older", "Epic", "Epics", "Story", "Parts", "Part"
         )
         val entities = mutableListOf<String>()
         val nameRegex = Regex("""\b((?:The\s+)?[A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|of|the|and|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,3})\b""")
@@ -715,7 +715,26 @@ object FokkSearchAggregator {
                 if (entities.size >= 3) break
             }
         }
-        return entities
+        // Fallback for lowercase comparisons like "moon knight and daredevil which is best to watch" or "s24 vs iphone 15"
+        if (entities.size < 2) {
+            val compPairRx = Regex("""(?i)(?:^|between\s+|like\s+|prefer\s+|compare\s+|choose\s+)([a-z0-9][a-z0-9'’.\- ]{1,36}?)\s+(?:vs\.?|versus|or|and)\s+([a-z0-9][a-z0-9'’.\- ]{1,36}?)(?=\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
+            compPairRx.find(clean)?.let { pm ->
+                val stopLow = stopWords.map { it.lowercase(Locale.ROOT) }.toSet() + setOf("i", "im", "i'm", "prefer", "like", "love", "want", "one", "ones", "watch", "buy", "pick", "use")
+                listOf(pm.groupValues[1], pm.groupValues[2]).forEach { rawSide ->
+                    val toks = rawSide.trim().split(Regex("""\s+"""))
+                        .dropWhile { it.lowercase(Locale.ROOT) in stopLow }
+                        .dropLastWhile { it.lowercase(Locale.ROOT) in stopLow }
+                    val candidate = toks.joinToString(" ") { t ->
+                        if (t.length <= 2 && t.lowercase(Locale.ROOT) in setOf("of", "in", "to", "on", "at")) t
+                        else t.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+                    }.trim()
+                    if (candidate.length >= 3 && !entities.any { it.equals(candidate, ignoreCase = true) }) {
+                        entities.add(candidate)
+                    }
+                }
+            }
+        }
+        return entities.take(3)
     }
 
     fun extractSearchQueries(rawQuery: String): List<String> {
@@ -891,8 +910,8 @@ object FokkSearchAggregator {
                     if (!variants.contains(strippedTitle)) variants.add(strippedTitle)
                 }
             }
-            // 9. Screen media (movies, series, anime) ratings & streaming availability expansion
-            val isScreenMediaInquiry = Regex("""\b(movies?|films?|series|shows?|sitcoms?|kdramas?|anime|documentar(?:y|ies)|stream(?:ing)?|where\s+to\s+watch|ott|watch\s+order)\b""", RegexOption.IGNORE_CASE)
+            // 9. Screen media (movies, series, anime) & "to watch" ratings + streaming availability expansion
+            val isScreenMediaInquiry = Regex("""\b(movies?|films?|series|shows?|sitcoms?|kdramas?|anime|documentar(?:y|ies)|stream(?:ing)?|where\s+to\s+watch|to\s+watch|ott|watch\s+order)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(q)
             if (isScreenMediaInquiry && keywords.size >= 2) {
                 val ratingsWatchQuery = "$distilled IMDb Rotten Tomatoes where to watch streaming"
@@ -902,12 +921,22 @@ object FokkSearchAggregator {
             }
 
             // 10. Multi-domain tech/product/app/place rating & pricing enrichment
-            val isProductOrPlaceRecommend = Regex("""\b(best|top|recommend(?:ed)?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) &&
+            val isProductOrPlaceRecommend = Regex("""\b(best|top|recommend(?:ed)?|which\s+is\s+better)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) &&
                 Regex("""\b(phones?|laptops?|cameras?|headphones?|watches?|cars?|bikes?|apps?|games?|software|tools?|restaurants?|cafes?|hotels?|places?|destinations?|cities)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
             if (isProductOrPlaceRecommend && keywords.size >= 2 && !isScreenMediaInquiry) {
                 val enrichQuery = "$distilled rating price specs review"
                 if (!variants.contains(enrichQuery)) {
                     variants.add(enrichQuery)
+                }
+            }
+
+            // 11. Sports league / stats / standings / broadcast enrichment
+            val isSportsLookup = isSportsIntentQuery(q) ||
+                Regex("""\b(fc|sc|united|city|munich|madrid|barcelona|arsenal|liverpool|chelsea|bayern|psg|inter|juventus|ipl|nba|nfl|f1|transfer|signed|signing|striker|forward|midfielder|goalkeeper)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+            if (isSportsLookup && keywords.size >= 2 && !isScreenMediaInquiry) {
+                val sportsQuery = "$distilled league stats standings where to watch"
+                if (!variants.contains(sportsQuery)) {
+                    variants.add(sportsQuery)
                 }
             }
         }
@@ -966,6 +995,34 @@ object FokkSearchAggregator {
             lower.contains("github") -> "github.com"
             lower.contains("booking") -> "booking.com"
             lower.contains("flipkart") -> "flipkart.com"
+            lower.contains("bundesliga") -> "bundesliga.com"
+            lower.contains("premier league") || lower == "epl" -> "premierleague.com"
+            lower.contains("champions league") || lower == "ucl" || lower.contains("uefa") -> "uefa.com"
+            lower.contains("la liga") -> "laliga.com"
+            lower.contains("serie a") -> "legaseriea.it"
+            lower.contains("ligue 1") -> "ligue1.com"
+            lower == "ipl" || lower.contains("indian premier league") -> "iplt20.com"
+            lower == "icc" -> "icc-cricket.com"
+            lower == "bcci" -> "bcci.tv"
+            lower == "nba" -> "nba.com"
+            lower == "nfl" -> "nfl.com"
+            lower == "f1" || lower.contains("formula 1") -> "formula1.com"
+            lower == "atp" -> "atptour.com"
+            lower == "wta" -> "wtatour.com"
+            lower == "fifa" -> "fifa.com"
+            lower.contains("espncricinfo") -> "espncricinfo.com"
+            lower.contains("espn") -> "espn.com"
+            lower.contains("transfermarkt") -> "transfermarkt.com"
+            lower.contains("sofascore") -> "sofascore.com"
+            lower.contains("fotmob") -> "fotmob.com"
+            lower.contains("cricbuzz") -> "cricbuzz.com"
+            lower.contains("sky sports") -> "skysports.com"
+            lower.contains("dazn") -> "dazn.com"
+            lower.contains("fancode") -> "fancode.com"
+            lower.contains("trustpilot") -> "trustpilot.com"
+            lower == "g2" -> "g2.com"
+            lower.contains("yelp") -> "yelp.com"
+            lower.contains("michelin") -> "guide.michelin.com"
             else -> {
                 val slug = lower.replace(Regex("""[^a-z0-9]+"""), "")
                 if (slug.length >= 2) "$slug.com" else ""
@@ -1113,7 +1170,7 @@ object FokkSearchAggregator {
             val isBroadNewsRoundup = isNewsIntent && !isMatchupQuery &&
                 coreKeywords.filterNot { it in broadNewsModifiers }.isEmpty()
             val isLiveTodayIntent = requiresFreshEvidence
-            val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better than|difference between)\b""")
+            val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better\s+than|difference\s+between|which\s+(?:is\s+|one\s+is\s+)?(?:best|better))\b""")
                 .containsMatchIn(qLower)
             val comparisonEntities = if (isComparisonQuery) extractComparisonEntities(cleanQuery) else emptyList()
             val isSongOrAlbumQuery = !isComparisonQuery && Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography)\b""").containsMatchIn(qLower)
@@ -1832,6 +1889,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -1888,6 +1947,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2039,6 +2100,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2079,6 +2142,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2156,6 +2221,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2220,6 +2287,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2832,6 +2901,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -2921,6 +2992,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -3370,6 +3443,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
@@ -3417,11 +3492,17 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
     /**
      * Fetches relevant, high-resolution verified photographs for key entities/topics
+    private val wikiVisualCache = java.util.concurrent.ConcurrentHashMap<String, List<VisualEvidenceItem>>()
+
+    /**
+     * Fetches concrete subject thumbnails (persons, places, landmarks, books, films, products)
      * in the story via the free Wikipedia PageImages API (zero API key, zero cost).
      */
     suspend fun fetchVisualEvidence(
@@ -3539,10 +3620,11 @@ object FokkSearchAggregator {
         val exactHits = entityTokens.count { tok ->
             titleTokenSet.contains(tok) || (tok.length >= 5 && cleanTitle.contains(tok))
         }
+        // Strict multi-token fidelity: for <= 3 token queries (e.g., an artist's "First Last" or 2-3 word title),
+        // require ALL entity tokens so a single shared first/last name never returns the wrong person/work.
         val minRequiredHits = when {
-            entityTokens.size == 1 -> 1
-            entityTokens.size == 2 -> 2
-            else -> kotlin.math.ceil(entityTokens.size * 0.6).toInt().coerceAtLeast(2)
+            entityTokens.size <= 3 -> entityTokens.size
+            else -> kotlin.math.ceil(entityTokens.size * 0.75).toInt().coerceAtLeast(3)
         }
         if (exactHits < minRequiredHits) {
             val phraseMatchedInDesc = entityTokens.size == 2 && exactHits >= 1 &&
@@ -3553,7 +3635,7 @@ object FokkSearchAggregator {
             return false
         }
 
-        // Guard against homonym/substring collisions with unexpected unrelated title words (e.g. "Telusa" -> "Nenu Meeku Telusa?")
+        // Guard against homonym/substring collisions & ungrounded extra title words (e.g. "Animal" -> "Animal Control", "Telusa" -> "Nenu Meeku Telusa?")
         val contextLow = "$entityQuery $contextText".lowercase(Locale.ROOT)
         val contextTokSet = contextLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
         val extraTitleTokens = titleTokens.filter { tok ->
@@ -3562,13 +3644,19 @@ object FokkSearchAggregator {
         val ungroundedExtras = extraTitleTokens.count { tok ->
             tok !in contextTokSet && !contextLow.contains(tok)
         }
+        // Single-token titles must never accept ANY ungrounded extra noun (fixes "Animal" -> "Animal Control" and first-name collisions).
+        if (entityTokens.size == 1 && (ungroundedExtras >= 1 || extraTitleTokens.size >= 2)) {
+            return false
+        }
         if (ungroundedExtras >= 2) return false
-        if (entityTokens.size == 1 && ungroundedExtras >= 1) {
-            val entityIdx = titleTokens.indexOfFirst { it == entityTokens[0] || it.contains(entityTokens[0]) }
-            if (entityIdx > 0 || extraTitleTokens.size >= 2) return false
+        // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Conditional win" -> logic sentence)
+        val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
+            Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
+        if (queryIsMediaOrSports && Regex("""\b(?:microsoft software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|enzyme|species of|genus of|village in|municipality in)\b""").containsMatchIn(descLow)) {
+            return false
         }
 
-        // Reject conflicting anime/manga or wrong work years relative to context
+        // Reject conflicting anime/manga or wrong work years relative to context (checking both candidate title & description)
         if (Regex("""\b(?:anime|manga)\b""").containsMatchIn(descLow) &&
             !Regex("""\b(?:anime|manga|animated|animation)\b""").containsMatchIn(contextLow)
         ) {
@@ -3576,6 +3664,10 @@ object FokkSearchAggregator {
         }
         val contextYears = Regex("""\b(19\d\d|20[0-2]\d)\b""").findAll(contextLow).map { it.groupValues[1] }.toSet()
         if (contextYears.isNotEmpty()) {
+            val titleYear = Regex("""\((19\d\d|20[0-2]\d)""").find(fullTitleLow)?.groupValues?.get(1).orEmpty()
+            if (titleYear.isNotBlank() && titleYear !in contextYears) {
+                return false
+            }
             val workYear = Regex("""\b(19\d\d|20[0-2]\d)\b[^.\n]{0,42}\b(?:film|movie|song|single|album|soundtrack|series|show|anime|manga|novel|book|video game)\b""")
                 .find(descLow)?.groupValues?.get(1).orEmpty()
             if (workYear.isNotBlank() && workYear !in contextYears) {
@@ -3600,6 +3692,20 @@ object FokkSearchAggregator {
         contextHint: String = "",
         contextText: String = ""
     ): List<VisualEvidenceItem> {
+        val cacheKey = "${query.lowercase(Locale.ROOT)}|${contextHint.lowercase(Locale.ROOT)}"
+        wikiVisualCache[cacheKey]?.let { cached ->
+            if (cached.isEmpty()) return emptyList()
+            val verifiedCached = cached.filter {
+                isWikipediaVisualTitleRelevant(
+                    entityQuery = originalEntity,
+                    candidateTitle = it.title,
+                    candidateDesc = it.caption,
+                    contextHint = contextHint,
+                    contextText = contextText
+                )
+            }
+            if (verifiedCached.isNotEmpty()) return verifiedCached
+        }
         val results = mutableListOf<VisualEvidenceItem>()
         var conn: HttpURLConnection? = null
         try {
@@ -3607,8 +3713,8 @@ object FokkSearchAggregator {
             val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                connectTimeout = 2200
+                readTimeout = 2400
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val text = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
@@ -3680,6 +3786,8 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+        if (wikiVisualCache.size > 240) wikiVisualCache.clear()
+        if (results.isNotEmpty()) wikiVisualCache[cacheKey] = results
         return results
     }
 
