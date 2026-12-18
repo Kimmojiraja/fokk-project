@@ -20753,6 +20753,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 var hasMediaRowsReady = false
                 var isVideoPreferredMiddle = false
                 var shouldHideCollageStrip = false
+                var isComparisonStripActive = false
 
                 fun attachExclusiveSlot(slot: LinearLayout, childView: View?) {
                     for (i in slot.childCount - 1 downTo 0) {
@@ -20778,7 +20779,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     // Referential images & video anchor the MIDDLE of the answer (Google AI / Perplexity style);
                     // suggestive discovery strips ("You may like", "Explore Next", "Top Picks") live at the BOTTOM.
-                    val isInlineVsBanner = isComparisonDisplay && mediaView != null && stripView == null && videoView == null
+                    val isInlineVsBanner = isComparisonStripActive && mediaView != null && stripView == null && videoView == null
                     val middleCandidate: View? = when {
                         videoView != null && isVideoPreferredMiddle -> videoView
                         stripView != null -> stripView
@@ -22178,6 +22179,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (displayRows.isEmpty()) {
                         hasMediaRowsReady = false
                         shouldHideCollageStrip = false
+                        isComparisonStripActive = false
                         mediaRowsContainer.removeAllViews()
                         mediaRowsContainer.visibility = View.GONE
                         rebalanceVisualSlots()
@@ -22185,6 +22187,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     mediaRowsContainer.removeAllViews()
                     hasMediaRowsReady = true
+                    isComparisonStripActive = isComparisonCards
                     shouldHideCollageStrip = hideCollageIfCovered || isComparisonCards
 
                     fun openMediaLink(url: String) {
@@ -22309,6 +22312,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             compRow.addView(inner)
                         }
                         mediaRowsContainer.addView(compRow)
+                        rebalanceVisualSlots()
                         return
                     }
 
