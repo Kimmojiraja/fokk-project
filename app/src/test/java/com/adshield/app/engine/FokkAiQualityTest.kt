@@ -769,7 +769,7 @@ class FokkAiQualityTest {
     }
 
     @Test
-    fun `org domain resolver, movie search expansion, and bottom slot fallback work cleanly`() {
+    fun `org domain resolver, multi-domain search expansion, and bottom slot fallback work cleanly`() {
         assertEquals("imdb.com", FokkSearchAggregator.resolveOrgDomain("IMDb"))
         assertEquals("rottentomatoes.com", FokkSearchAggregator.resolveOrgDomain("RT"))
         assertEquals("metacritic.com", FokkSearchAggregator.resolveOrgDomain("Metacritic"))
@@ -777,10 +777,18 @@ class FokkAiQualityTest {
         assertEquals("max.com", FokkSearchAggregator.resolveOrgDomain("Max"))
         assertEquals("primevideo.com", FokkSearchAggregator.resolveOrgDomain("Prime Video"))
         assertEquals("disneyplus.com", FokkSearchAggregator.resolveOrgDomain("Disney+"))
+        assertEquals("hotstar.com", FokkSearchAggregator.resolveOrgDomain("JioHotstar"))
         assertEquals("letterboxd.com", FokkSearchAggregator.resolveOrgDomain("letterboxd.com"))
+        assertEquals("gsmarena.com", FokkSearchAggregator.resolveOrgDomain("GSMArena"))
+        assertEquals("rtings.com", FokkSearchAggregator.resolveOrgDomain("RTINGS"))
+        assertEquals("tripadvisor.com", FokkSearchAggregator.resolveOrgDomain("TripAdvisor"))
+        assertEquals("github.com", FokkSearchAggregator.resolveOrgDomain("GitHub"))
 
         val movieQueries = FokkSearchAggregator.extractSearchQueries("Best DC movies to watch")
         assertTrue(movieQueries.any { it.contains("IMDb", ignoreCase = true) && it.contains("streaming", ignoreCase = true) })
+
+        val productQueries = FokkSearchAggregator.extractSearchQueries("Best noise cancelling headphones")
+        assertTrue(productQueries.any { it.contains("price", ignoreCase = true) && it.contains("reviews", ignoreCase = true) })
 
         val singleParagraph = "The Dark Knight set a benchmark for modern superhero cinema with Heath Ledger's iconic performance."
         val bottomOnlyPlan = FokkAiEngine.planVisualInterleaving(
