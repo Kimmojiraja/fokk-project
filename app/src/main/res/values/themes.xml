@@ -6,8 +6,8 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/background_dark</item>
-        <item name="android:fontFamily">@font/satoshi</item>
-        <item name="fontFamily">@font/satoshi</item>
+        <item name="android:fontFamily">@font/geist</item>
+        <item name="fontFamily">@font/geist</item>
     </style>
 
     <!-- Circular Shape Appearance for Profile Avatars -->

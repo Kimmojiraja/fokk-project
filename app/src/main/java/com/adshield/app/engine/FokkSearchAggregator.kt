@@ -900,6 +900,16 @@ object FokkSearchAggregator {
                     variants.add(ratingsWatchQuery)
                 }
             }
+
+            // 10. Multi-domain tech/product/app/place rating & pricing enrichment
+            val isProductOrPlaceRecommend = Regex("""\b(best|top|recommend(?:ed)?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q) &&
+                Regex("""\b(phones?|laptops?|cameras?|headphones?|watches?|cars?|bikes?|apps?|games?|software|tools?|restaurants?|cafes?|hotels?|places?|destinations?|cities)\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)
+            if (isProductOrPlaceRecommend && keywords.size >= 2 && !isScreenMediaInquiry) {
+                val enrichQuery = "$distilled rating price specs review"
+                if (!variants.contains(enrichQuery)) {
+                    variants.add(enrichQuery)
+                }
+            }
         }
 
         return variants.distinct().filter { it.isNotBlank() }
@@ -949,6 +959,13 @@ object FokkSearchAggregator {
             lower.contains("amazon") -> "amazon.com"
             lower.contains("wikipedia") -> "wikipedia.org"
             lower.contains("ign") -> "ign.com"
+            lower.contains("gsmarena") -> "gsmarena.com"
+            lower.contains("rtings") -> "rtings.com"
+            lower.contains("wirecutter") -> "nytimes.com"
+            lower.contains("tripadvisor") -> "tripadvisor.com"
+            lower.contains("github") -> "github.com"
+            lower.contains("booking") -> "booking.com"
+            lower.contains("flipkart") -> "flipkart.com"
             else -> {
                 val slug = lower.replace(Regex("""[^a-z0-9]+"""), "")
                 if (slug.length >= 2) "$slug.com" else ""

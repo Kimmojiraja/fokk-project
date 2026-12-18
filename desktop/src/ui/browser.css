@@ -2966,7 +2966,7 @@ body.theme-light .hud-footer-hint strong {
     display: flex;
     flex-direction: column;
     color: #E2E8F0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+    font-family: 'Geist', 'Geist Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
 }
 .fokk-ai-drawer.hidden {
     display: none !important;
