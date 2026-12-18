@@ -27801,7 +27801,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 orientation = LinearLayout.HORIZONTAL
                                 background = android.graphics.drawable.GradientDrawable().apply {
                                     cornerRadius = 99f
-                                    setColor(if (isLight) "#E2E8F0" else "#1B2435")
+                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1B2435"))
                                 }
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
